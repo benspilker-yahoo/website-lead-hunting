@@ -106,6 +106,24 @@ def recovery_run_key(candidate: dict, run_id: int | str) -> str:
     return f"direct-{slug}-{run_id}"
 
 
+def source_terminal_site_http_error(queue_path: Path, candidate: dict,
+                                    run_id: int | str) -> dict | None:
+    """Return a locally confirmed HTTP-error record that was terminally skipped as Pass."""
+    run_key = recovery_run_key(candidate, run_id)
+    repo_root = queue_path.resolve().parents[2]
+    ledger_path = repo_root / "runs" / run_key / "CANDIDATE_LEDGER.jsonl"
+    if not ledger_path.is_file():
+        return None
+    for line in ledger_path.read_text(encoding="utf-8-sig").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if (row.get("terminal_site_http_error") is True
+                and row.get("site_outcome") == "pass"):
+            return row
+    return None
+
+
 def latest_review_result(queue_path: Path, candidate: dict, run_id: int | str) -> tuple[str, dict] | None:
     """Read a completed review result committed by the visual-review workflow."""
     run_key = recovery_run_key(candidate, run_id)
@@ -190,6 +208,22 @@ def reconcile_latest_failed_assessment(queue: dict, queue_path: Path,
         if capture_job.get("conclusion") == "failure":
             failure_kind = "capture"
         elif capture_job.get("conclusion") == "success" and run.get("conclusion") == "success":
+            terminal_http_error = source_terminal_site_http_error(
+                queue_path, candidate, run["id"])
+            if terminal_http_error:
+                candidate.update({
+                    "status": "completed",
+                    "completed_at": now_utc().isoformat(timespec="seconds"),
+                    "site_outcome": "pass",
+                    "completion_source": "locally confirmed HTTP error; skipped without visual review",
+                    "skip_reason": terminal_http_error.get("site_outcome_reason"),
+                    "capture_http_status": terminal_http_error.get("capture_http_status"),
+                })
+                print(
+                    f"Marked {candidate['business_name']} Pass and completed after its "
+                    "local capture returned an HTTP error; visual review was skipped."
+                )
+                return True
             review_result = latest_review_result(queue_path, candidate, run["id"])
             if review_result is None:
                 continue

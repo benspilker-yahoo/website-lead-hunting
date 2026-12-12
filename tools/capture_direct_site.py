@@ -178,6 +178,18 @@ async def capture_one(args: argparse.Namespace) -> dict:
                 record["capture_http_status"] = exc.status
                 record["capture_retry_after"] = exc.retry_after or None
                 record["capture_attempts"] = exc.attempt
+                record.update({
+                    "site_check_status": "skipped",
+                    "site_outcome": "pass",
+                    "site_outcome_reason": "locally_confirmed_http_error",
+                    "site_outcome_details": (
+                        f"Local capture received HTTP {exc.status}; marked Pass and skipped "
+                        "without visual review."
+                    ),
+                    "visual_review_trigger": False,
+                    "automated_priority": "pass",
+                    "terminal_site_http_error": True,
+                })
             else:
                 record["capture_failure_class"] = "site_capture_error"
         finally:
@@ -192,24 +204,31 @@ async def capture_one(args: argparse.Namespace) -> dict:
                 "created_at": now_iso(), "target_count": 1,
                 "capture_method": "Playwright Chromium desktop/mobile screenshots and bounded homepage script audit",
                 "visual_review_dispatched": False,
-                "capture_status": "failed" if record.get("capture_error") else "loaded",
-                "capture_failure_class": record.get("capture_failure_class")}
+                "capture_status": ("skipped" if record.get("terminal_site_http_error") else
+                                   "failed" if record.get("capture_error") else "loaded"),
+                "capture_failure_class": record.get("capture_failure_class"),
+                "site_outcome": record.get("site_outcome"),
+                "terminal_site_http_error": bool(record.get("terminal_site_http_error"))}
     (run_dir / "RUN_MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as output:
             output.write(f"candidate_id={candidate_id}\n")
             if record.get("capture_failure_class"):
                 output.write(f"capture_failure_class={record['capture_failure_class']}\n")
+            if record.get("terminal_site_http_error"):
+                output.write("terminal_site_http_error=true\n")
     print(json.dumps({"run_key": args.run_key, "candidate_id": candidate_id,
                       "site_check_status": record["site_check_status"],
                       "capture_failure_class": record.get("capture_failure_class"),
                       "capture_http_status": record.get("capture_http_status"),
+                      "site_outcome": record.get("site_outcome"),
+                      "terminal_site_http_error": bool(record.get("terminal_site_http_error")),
                       "chatgpt_review_dispatched": False,
                       "automated_priority": record["automated_priority"],
                       "website_opportunity_score": record["website_opportunity_score"],
                       "hero_media_status": (record.get("hero_media") or {}).get("status"),
                       "site_checks_status": (record.get("site_checks") or {}).get("status")}, indent=2))
-    if record.get("capture_error"):
+    if record.get("capture_error") and not record.get("terminal_site_http_error"):
         raise RuntimeError(record["capture_error"])
     return record
 
