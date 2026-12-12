@@ -351,8 +351,14 @@ jobs:
         run: |
           ARTIFACT_RUN_DIR="artifacts/lead-hunt-source/runs/$REVIEW_RUN_KEY"
           if [[ ! -f "$ARTIFACT_RUN_DIR/CANDIDATE_LEDGER.jsonl" ]]; then
-            echo "Lead-hunt artifact is unavailable or expired; checked-out repository screenshots are not used as a fallback." >&2
-            exit 1
+            PRIVATE_CANDIDATE_DIR="private-scoring/runs/$REVIEW_RUN_KEY"
+            if [[ -n "$LOCAL_CAPTURE_DIR" && -f "$PRIVATE_CANDIDATE_DIR/CANDIDATE_LEDGER.jsonl" ]]; then
+              echo "Lead-hunt artifact is unavailable; using the durable private candidate ledger with the supplied fresh local captures."
+              ARTIFACT_RUN_DIR="$PRIVATE_CANDIDATE_DIR"
+            else
+              echo "Lead-hunt artifact is unavailable or expired and no durable candidate ledger is available for local captures." >&2
+              exit 1
+            fi
           fi
           prepare_args=()
           RECAPTURE_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/recaptured"
@@ -630,8 +636,12 @@ jobs:
             exit 0
           fi
           run_nim_review() {
+            SOURCE_RUN_DIR="artifacts/lead-hunt-source/runs/$REVIEW_RUN_KEY"
+            if [ ! -f "$SOURCE_RUN_DIR/CANDIDATE_LEDGER.jsonl" ]; then
+              SOURCE_RUN_DIR="private-scoring/runs/$REVIEW_RUN_KEY"
+            fi
             python tools/run_nim_visual_review.py \
-              --run-dir "artifacts/lead-hunt-source/runs/$REVIEW_RUN_KEY" \
+              --run-dir "$SOURCE_RUN_DIR" \
               --candidate-id "$REVIEW_CANDIDATE_ID" \
               --review-dir "artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID" \
               --skip-nim-on-high "$SKIP_NIM_ON_HIGH" \
