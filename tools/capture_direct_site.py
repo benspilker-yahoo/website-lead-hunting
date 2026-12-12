@@ -174,7 +174,7 @@ async def capture_one(args: argparse.Namespace) -> dict:
         except Exception as exc:
             record["capture_error"] = f"{type(exc).__name__}: {exc}"[:700]
             if isinstance(exc, SiteCaptureHTTPError):
-                record["capture_failure_class"] = "site_http_429"
+                record["capture_failure_class"] = f"site_http_{exc.status}"
                 record["capture_http_status"] = exc.status
                 record["capture_retry_after"] = exc.retry_after or None
                 record["capture_attempts"] = exc.attempt

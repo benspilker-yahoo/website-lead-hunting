@@ -101,6 +101,8 @@ async def capture(page, url: str, path: Path, width: int, height: int) -> dict:
             if response.status == 429:
                 raise SiteCaptureHTTPError(
                     response.status, response.headers.get("retry-after", ""), attempt + 1)
+            if 400 <= response.status < 500:
+                raise SiteCaptureHTTPError(response.status, "", attempt + 1)
             if response.status >= 500:
                 raise RuntimeError(f"Website returned HTTP {response.status} during screenshot capture")
             try:
@@ -115,6 +117,8 @@ async def capture(page, url: str, path: Path, width: int, height: int) -> dict:
                     )
             break
         except SiteCaptureHTTPError as exc:
+            if exc.status != 429:
+                raise
             if attempt == 2 or (exc.retry_after_seconds is not None
                                 and exc.retry_after_seconds > MAX_SITE_RETRY_AFTER_SECONDS):
                 raise
