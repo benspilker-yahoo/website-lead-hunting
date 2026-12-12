@@ -392,7 +392,7 @@ jobs:
 
       - name: Verify screenshot coverage and page scrolling
         id: validate_scroll
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         env:
@@ -410,7 +410,7 @@ jobs:
 
       - name: Assess the same validated captures in three fresh ChatGPT sessions
         id: review
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.validate_scroll.outcome == 'success' }}
+        if: ${{ always() && steps.prepare.outcome == 'success' && steps.validate_scroll.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         env:
@@ -601,7 +601,7 @@ jobs:
 
       - name: Run NVIDIA NIM after validated screenshot review
         id: nim
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.validate_scroll.outcome == 'success' }}
+        if: ${{ always() && steps.prepare.outcome == 'success' && steps.validate_scroll.outcome == 'success' }}
         continue-on-error: true
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
