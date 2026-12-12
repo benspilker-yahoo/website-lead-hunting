@@ -8,6 +8,8 @@ on:
     paths:
       - config/cities.csv
       - config/business_categories.csv
+      - tools/build_lead_dashboard.py
+      - .github/workflows/chatgpt-observability.yml
   workflow_run:
     workflows:
       - City-upload lead-hunt and visual-review campaign
