@@ -392,15 +392,20 @@ jobs:
 
       - name: Verify screenshot coverage and page scrolling
         id: validate_scroll
-        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        if: always()
         continue-on-error: true
         shell: bash
         env:
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
+          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
           RECAPTURE_OUTCOME: ${{ steps.recapture.outcome }}
         run: |
           REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID"
+          if [[ "$PREPARE_OUTCOME" != "success" ]]; then
+            echo "Screenshot preparation did not succeed; coverage validation cannot run." >&2
+            exit 1
+          fi
           validation_args=(--manifest "$REVIEW_DIR/website-review/input-manifest.json")
           if [[ "$RECAPTURE_REQUIRED" == "true" && "$RECAPTURE_OUTCOME" == "success" ]]; then
             validation_args+=(--recapture-manifest "$REVIEW_DIR/recaptured/recapture-manifest.json")
@@ -410,7 +415,7 @@ jobs:
 
       - name: Assess the same validated captures in three fresh ChatGPT sessions
         id: review
-        if: ${{ always() && steps.prepare.outcome == 'success' && steps.validate_scroll.outcome == 'success' }}
+        if: always()
         continue-on-error: true
         shell: bash
         env:
@@ -418,8 +423,14 @@ jobs:
           REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
           REVIEW_SOURCE_RUN_ID: ${{ needs.plan.outputs.source_run_id }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
+          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+          SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
           PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
         run: |
+          if [[ "$PREPARE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
+            echo "Screenshot preparation or validation did not succeed; ChatGPT review will not start." >&2
+            exit 1
+          fi
           REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID"
           ATTEMPT_ROOT="$REVIEW_DIR/attempts"
           mkdir -p "$ATTEMPT_ROOT"
@@ -601,16 +612,23 @@ jobs:
 
       - name: Run NVIDIA NIM after validated screenshot review
         id: nim
-        if: ${{ always() && steps.prepare.outcome == 'success' && steps.validate_scroll.outcome == 'success' }}
+        if: always()
         continue-on-error: true
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+          SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
           REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
           SKIP_NIM_ON_HIGH: ${{ inputs.SkipNimOnHigh }}
           PRIOR_REVIEW_RUN_ID: ${{ inputs.retry_source_review_run_id }}
           PRIOR_REVIEW_ARTIFACT_OUTCOME: ${{ steps.prior_review_artifact.outcome }}
         run: |
+          if [[ "$PREPARE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
+            echo "nim_status=not_run" >> "$GITHUB_OUTPUT"
+            echo "Screenshot preparation or validation did not succeed; skipping NIM."
+            exit 0
+          fi
           run_nim_review() {
             python tools/run_nim_visual_review.py \
               --run-dir "artifacts/lead-hunt-source/runs/$REVIEW_RUN_KEY" \
