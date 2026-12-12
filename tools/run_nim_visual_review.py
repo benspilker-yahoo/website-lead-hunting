@@ -156,7 +156,7 @@ def nim_replicate_review(candidate_id: str, item: dict,
 
 def capture_nim_screenshots_fresh(run_dir: Path, candidate_id: str, candidate: dict,
                                   review_dir: Path) -> tuple[Path, dict]:
-    """Capture the staged-scroll and text-detail NIM set without changing ChatGPT's four views."""
+    """Capture the staged-scroll and text-detail NIM set without changing ChatGPT's screenshot set."""
     def run_capture(command: list[str], label: str) -> None:
         completed = subprocess.run(command, check=False, env=env,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -201,11 +201,23 @@ def capture_nim_screenshots_fresh(run_dir: Path, candidate_id: str, candidate: d
     screenshots_dir = review_dir / "nim-screenshots"
     screenshots_dir.mkdir(parents=True, exist_ok=True)
     images = []
+    capture_coverage = {}
     for capture in fresh_manifest.get("screenshots", []):
         viewport = capture.get("viewport")
         if viewport not in {"desktop", "mobile"}:
             continue
-        if not (capture.get("scroll_validation") or {}).get("verified"):
+        scroll_check = capture.get("scroll_validation") or {}
+        short_page = (
+            scroll_check.get("short_page_no_mid_view") is True
+            and int(scroll_check.get("scrollable_range_px", -1)) == 0
+            and int(scroll_check.get("max_observed_scroll_px", -1)) == 0
+            and int(scroll_check.get("capture_scroll_px", -1)) == 0
+        )
+        capture_coverage[viewport] = {
+            "status": "short_page_no_mid_view" if short_page else "distinct_mid_view",
+            "vertical_scroll_range_px": int(scroll_check.get("scrollable_range_px", 0)),
+        }
+        if not scroll_check.get("verified") and not short_page:
             raise RuntimeError(f"NIM {viewport} recapture did not verify a distinct scrolled mid view.")
         for view, field in (("top", "path"), ("mid", "mid_path"), ("lower", "lower_path"),
                             ("bottom", "bottom_path")):
@@ -230,7 +242,9 @@ def capture_nim_screenshots_fresh(run_dir: Path, candidate_id: str, candidate: d
                 "scrollable_height_px": int((capture.get("scroll_validation") or {}).get("scrollable_range_px") or 0),
                 "source_dimensions": {"width": capture.get("width"),
                                       "height": 900 if viewport == "desktop" else 844},
-                "crop": "fresh browser viewport screenshot after verified scrolling",
+                "capture_status": capture_coverage[viewport]["status"],
+                "crop": ("top viewport reference; no separate mid/lower/bottom view exists because vertical scroll range is 0px"
+                         if short_page else "fresh browser viewport screenshot after verified scrolling"),
             })
     nav_capture = nav_probe_dir / "mobile_navigation_open.png"
     if nav_capture.is_file():
@@ -324,6 +338,7 @@ def capture_nim_screenshots_fresh(run_dir: Path, candidate_id: str, candidate: d
                            "scrollable_height_px": int((bottom_capture.get("scroll_validation") or {}).get("scrollable_range_px") or 0),
                            "crop": "2x enlarged lower half of the verified bottom viewport for text-legibility review"})
     manifest = {"method_version": "visual-only-v9.24", "images": images,
+                "capture_coverage": capture_coverage,
                 "recapture_manifest": fresh_manifest,
                 "mobile_navigation_audit": mobile_navigation_audit,
                 "desktop_scroll_capture": probe_manifest.get("desktop_scroll_capture"),
@@ -362,7 +377,11 @@ def reuse_prior_nim_screenshots(prior_screenshots_dir: Path, candidate_id: str,
     for viewport in ("desktop", "mobile"):
         capture = captures.get(viewport) or {}
         if (capture.get("status") != "captured"
-                or not (capture.get("scroll_validation") or {}).get("verified")
+                or (not (capture.get("scroll_validation") or {}).get("verified")
+                    and not ((capture.get("scroll_validation") or {}).get("short_page_no_mid_view") is True
+                             and int((capture.get("scroll_validation") or {}).get("scrollable_range_px", -1)) == 0
+                             and int((capture.get("scroll_validation") or {}).get("max_observed_scroll_px", -1)) == 0
+                             and int((capture.get("scroll_validation") or {}).get("capture_scroll_px", -1)) == 0))
                 or _normalized_host(str(capture.get("final_url") or "")) != expected_host):
             raise ValueError(f"Prior NIM {viewport} capture is incomplete, unverified, or for a different site.")
     if not isinstance(manifest.get("mobile_navigation_audit"), dict):
@@ -640,6 +659,17 @@ def run(run_dir: Path, candidate_id: str, review_dir: Path, skip_on_high: bool,
             "broken_images": broken_image_audit_factor(candidate),
         }
         page_flow_context = str(summarize_page_flow(nim_manifest.get("images", [])))
+        short_page_viewports = [
+            viewport for viewport, coverage in (nim_manifest.get("capture_coverage") or {}).items()
+            if isinstance(coverage, dict) and coverage.get("status") == "short_page_no_mid_view"
+        ]
+        if short_page_viewports:
+            page_flow_context += (
+                "\nCapture coverage note: " + ", ".join(sorted(short_page_viewports))
+                + " has no vertical scroll range. The files named mid/lower/bottom and staged scroll "
+                "frames for those viewport(s) were captured at the same zero-scroll position, not at "
+                "separate vertical page positions. Do not treat them as distinct vertical evidence or infer unseen content."
+            )
         # Use the same v9 question inventory, deterministic cue scoring, and
         # calibrated floors validated by the blinded v9 cohort replay; expanded
         # capture coverage and more specific navigation cues are development changes.
@@ -685,6 +715,7 @@ def run(run_dir: Path, candidate_id: str, review_dir: Path, skip_on_high: bool,
             mobile_navigation_audit,
         )
         nim["candidate_id"] = candidate_id
+        nim["capture_coverage"] = nim_manifest.get("capture_coverage") or {}
         if nim_manifest.get("capture_reuse"):
             nim["capture_reuse"] = nim_manifest["capture_reuse"]
         nim["views_used"] = [

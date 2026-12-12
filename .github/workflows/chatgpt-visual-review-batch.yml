@@ -337,7 +337,7 @@ jobs:
               --output-dir "$RECAPTURE_DIR" \
               > "$RECAPTURE_DIR/recapture.log" 2>&1
 
-      - name: Prepare this candidate's four desktop/mobile top and mid screenshots
+      - name: Prepare this candidate's desktop/mobile screenshot evidence
         id: prepare
         continue-on-error: true
         shell: bash
@@ -390,7 +390,7 @@ jobs:
             --output-dir "artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/website-review" \
             "${prepare_args[@]}"
 
-      - name: Verify the mid screenshots follow real page scrolling
+      - name: Verify screenshot coverage and page scrolling
         id: validate_scroll
         if: steps.prepare.outcome == 'success'
         continue-on-error: true
@@ -456,6 +456,19 @@ jobs:
           }
 
           MAX_REPLICATE_RETRIES=2
+          image_args=()
+          while IFS= read -r filename; do
+            case "$filename" in
+              desktop_top.jpg|desktop_mid.jpg|mobile_top.jpg|mobile_mid.jpg)
+                image_args+=(--image-file "$REVIEW_DIR/website-review/$filename") ;;
+              *) echo "Unexpected screenshot filename in candidate context: $filename" >&2; exit 1 ;;
+            esac
+          done < <(python -c 'import json,sys; context=json.load(open(sys.argv[1], encoding="utf-8")); print("\n".join(item["filename"] for item in context.get("screenshots", [])))' \
+            "$REVIEW_DIR/website-review/candidate-context.json")
+          if [[ "${#image_args[@]}" -eq 0 ]]; then
+            echo "Candidate context did not declare any screenshot evidence." >&2
+            exit 1
+          fi
           for replicate in 1 2 3; do
             ATTEMPT_DIR="$ATTEMPT_ROOT/$replicate"
             mkdir -p "$ATTEMPT_DIR/sessions"
@@ -493,10 +506,7 @@ jobs:
                 --response-settle-seconds 2 \
                 --max-settle-wait-seconds 30 \
                 --expect-review-score \
-                --image-file "$REVIEW_DIR/website-review/desktop_top.jpg" \
-                --image-file "$REVIEW_DIR/website-review/desktop_mid.jpg" \
-                --image-file "$REVIEW_DIR/website-review/mobile_top.jpg" \
-                --image-file "$REVIEW_DIR/website-review/mobile_mid.jpg" \
+                "${image_args[@]}" \
                 > "$SESSION_DIR/runner.log" 2>&1 || review_rc=$?
 
               if [[ "$review_rc" -eq 0 ]]; then

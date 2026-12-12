@@ -29,7 +29,6 @@ VIEWPORTS = {
     "mobile": {"width": 390, "height": 844},
 }
 MIN_VERIFIED_SCROLL_PX = 150
-MIN_SHORT_PAGE_SCROLL_PX = 75
 PAGE_DOWN_ATTEMPTS = 2
 NAVIGATION_ATTEMPTS = 3
 NAVIGATION_COMMIT_TIMEOUT_MS = 20_000
@@ -411,13 +410,11 @@ async def capture_viewport(browser, url: str, viewport_name: str, output_dir: Pa
             )
 
         def required_scroll(state: dict) -> int:
-            # Short pages may not have 150px of scrollable content. Require the
-            # full target when available, or require reaching the page end when
-            # at least a modest amount of scrolling is possible.
-            return min(
-                MIN_VERIFIED_SCROLL_PX,
-                max(MIN_SHORT_PAGE_SCROLL_PX, scroll_range(state)),
-            )
+            # Require all available movement on short pages, up to the normal
+            # target. A zero-range page is handled by the explicit short-page
+            # exception after capture.
+            available = scroll_range(state)
+            return min(MIN_VERIFIED_SCROLL_PX, available) if available > 0 else 0
 
         observed_positions = []
         if target_image:
@@ -536,7 +533,8 @@ async def capture_viewport(browser, url: str, viewport_name: str, output_dir: Pa
                 "capture_scroll_px": capture_scroll_px,
                 "scrollable_range_px": available_scroll_px,
                 "minimum_required_scroll_px": minimum_required_scroll_px,
-                "verified": (available_scroll_px >= MIN_SHORT_PAGE_SCROLL_PX
+                "short_page_no_mid_view": available_scroll_px == 0 and max_observed == 0,
+                "verified": (available_scroll_px > 0
                              and capture_scroll_px >= minimum_required_scroll_px),
                 "positions": observed_positions,
             },

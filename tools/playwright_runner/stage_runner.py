@@ -194,7 +194,7 @@ def run_stage_once(
             else:
                 followup_prompt = (
                     "Your previous response did not include the required explicit scorecard. Please retry the "
-                    "visual assessment using the four screenshots already attached and the candidate context "
+                    "visual assessment using the screenshots already attached and the candidate context "
                     "in this chat. Follow the original rubric and output format. Do not provide a score or "
                     "overall verdict; Python calculates both. Include confidence, observation sections, and all "
                     "seven factor assessments, each with state assessed/not_applicable/uncertain, severity only "

@@ -408,7 +408,7 @@ def enforce_script_audit_evidence(factors: dict, audit: dict, screenshots_availa
     elif fallback_available and _screenshot_explicitly_finds_no_broken_images(factor):
         factors["broken_images"] = {
             "state": "assessed", "severity": "none",
-            "evidence": ("The script audit had only unresolved or uncorrelated image evidence. All four screenshots "
+            "evidence": ("The script audit had only unresolved or uncorrelated image evidence. The supplied screenshots "
                          "were uploaded and show no visible broken image; this finding is limited to the captured views."),
             "source": "screenshots_and_script_audit",
         }

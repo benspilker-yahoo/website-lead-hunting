@@ -116,12 +116,28 @@ def main() -> int:
     attachment_records = metadata.get("image_attachments") or []
     uploaded_names = {item.get("filename") for item in attachment_records
                       if item.get("status") == "uploaded"}
-    expected_names = {item.get("filename") for item in context.get("screenshots", [])}
+    screenshot_records = context.get("screenshots", [])
+    expected_names = {item.get("filename") for item in screenshot_records
+                      if isinstance(item, dict) and item.get("filename")}
+    capture_coverage = context.get("capture_coverage") or {}
+    expected_names_from_coverage = set()
+    coverage_is_valid = isinstance(capture_coverage, dict)
+    for viewport in ("desktop", "mobile"):
+        state = (capture_coverage.get(viewport) or {}).get("status")
+        if state == "short_page_no_mid_view":
+            if int((capture_coverage.get(viewport) or {}).get("vertical_scroll_range_px", -1)) != 0:
+                coverage_is_valid = False
+            expected_names_from_coverage.add(f"{viewport}_top.jpg")
+        elif state == "mid_view_expected":
+            expected_names_from_coverage.update({f"{viewport}_top.jpg", f"{viewport}_mid.jpg"})
+        else:
+            coverage_is_valid = False
     screenshots_confirmed = (
-        len(expected_names) == 4
-        and expected_names == {"desktop_top.jpg", "desktop_mid.jpg", "mobile_top.jpg", "mobile_mid.jpg"}
+        coverage_is_valid
+        and len(screenshot_records) == len(expected_names)
+        and expected_names == expected_names_from_coverage
         and uploaded_names == expected_names
-        and len(attachment_records) == 4
+        and len(attachment_records) == len(expected_names)
     )
     errors: list[str] = []
     if not review:
@@ -229,11 +245,10 @@ def main() -> int:
             if not review.get(key):
                 errors.append(f"{key} must be non-empty")
     if uploaded_names != expected_names or len(attachment_records) != len(expected_names):
-        errors.append("all expected desktop/mobile top and mid screenshots were not confirmed uploaded")
-    if len(expected_names) != 4 or expected_names != {
-        "desktop_top.jpg", "desktop_mid.jpg", "mobile_top.jpg", "mobile_mid.jpg"
-    }:
-        errors.append("candidate context must list exactly the four desktop/mobile top and mid screenshots")
+        errors.append("all screenshots declared by the candidate context were not confirmed uploaded")
+    if (not coverage_is_valid or len(screenshot_records) != len(expected_names)
+            or expected_names != expected_names_from_coverage):
+        errors.append("candidate context screenshot list does not match its verified viewport coverage")
 
     if isinstance(review, dict) and errors:
         review["review_execution_status"] = "completed"

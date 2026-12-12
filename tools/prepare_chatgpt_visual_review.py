@@ -196,7 +196,7 @@ def script_audit_summary(candidate: dict) -> dict:
             "screenshot_fallback_allowed": image_classification["screenshot_fallback_allowed"],
             "lazy_loading": lazy_loading,
             "scope_note": images.get("scope_note") or (
-                "Automated image evidence was ambiguous; use only visible images in the four supplied screenshots as fallback, and do not infer that uncaptured page images were checked."
+                "Automated image evidence was ambiguous; use only visible images in the supplied screenshots as fallback, and do not infer that uncaptured page images were checked."
                 if image_classification["screenshot_fallback_allowed"] and
                 (image_classification["reported_failed_image_count"] or image_status not in {"clear", "sampled"}) else
                 f"All {lazy_loading.get('attempted', 0)} discovered lazy-loaded images were inspected; no confirmed failures were found."
@@ -293,12 +293,22 @@ def main() -> int:
     candidate = load_candidate(run_dir, args.candidate_id)
     screenshot_record = candidate.get("screenshots") or {}
     override_dir = args.screenshot_override_dir.resolve() if args.screenshot_override_dir else None
+    captures_by_viewport = {}
+    short_page_viewports = set()
     if override_dir is not None:
         recapture_manifest_path = override_dir / "recapture-manifest.json"
         if recapture_manifest_path.is_file():
             recapture_manifest = json.loads(recapture_manifest_path.read_text(encoding="utf-8"))
             captures = [item for item in recapture_manifest.get("screenshots", [])
                         if isinstance(item, dict) and item.get("viewport") in {"desktop", "mobile"}]
+            captures_by_viewport = {item["viewport"]: item for item in captures}
+            for capture in captures:
+                scroll_check = capture.get("scroll_validation") or {}
+                if (scroll_check.get("short_page_no_mid_view") is True
+                        and int(scroll_check.get("scrollable_range_px", -1)) == 0
+                        and int(scroll_check.get("max_observed_scroll_px", -1)) == 0
+                        and int(scroll_check.get("capture_scroll_px", -1)) == 0):
+                    short_page_viewports.add(capture["viewport"])
             refreshed_flow = {item["viewport"]: item.get("page_flow") or {}
                               for item in captures if item.get("page_flow")}
             refreshed_hero = {item["viewport"]: item.get("hero_media") or
@@ -344,6 +354,8 @@ def main() -> int:
             ) or 0)
             scrollable_range = int(scroll_check.get("scrollable_range_px") or actual_scroll)
             for view, live_path in (("top", live_top), ("mid", live_mid)):
+                if view == "mid" and viewport in short_page_viewports:
+                    continue
                 with Image.open(live_path) as image:
                     validate_source_viewport(viewport, image.width, image.height, live_path)
                     if image.size != (VIEWPORT_WIDTHS[viewport], viewport_crop_heights[viewport]):
@@ -365,6 +377,8 @@ def main() -> int:
                                             "height": viewport_crop_heights[viewport]},
                     "source_top_px": 0 if view == "top" else actual_scroll,
                     "scrollable_height_px": scrollable_range,
+                    "capture_status": ("short_page_no_mid_view"
+                                       if viewport in short_page_viewports else "distinct_mid_view"),
                     "crop": "fresh browser viewport screenshot targeted at page content or scrolled with keyboard/wheel",
                     "capture_target": capture.get("mid_capture_target") if view == "mid" else None,
                 })
@@ -405,14 +419,39 @@ def main() -> int:
         "website_url": candidate.get("final_url") or candidate.get("canonical_url"),
         "site_title": candidate.get("site_title"),
         "script_audit": script_audit_summary(candidate),
+        "capture_coverage": {
+            viewport: {
+                "status": ("short_page_no_mid_view" if viewport in short_page_viewports
+                           else "mid_view_expected"),
+                "vertical_scroll_range_px": int(
+                    ((captures_by_viewport.get(viewport) or {}).get("scroll_validation") or {})
+                    .get("scrollable_range_px", 0)
+                ),
+            }
+            for viewport in ("desktop", "mobile")
+        },
         "screenshots": [{"viewport": item["viewport"], "view": item["view"],
                          "filename": item["filename"],
                          "source_top_px": item["source_top_px"],
                          "scrollable_height_px": item["scrollable_height_px"],
+                         "capture_status": item.get("capture_status", "mid_view_expected"),
                          "capture_target": item.get("capture_target") or item.get("crop")}
                         for item in images],
     }
-    instructions = f"""Assess this local-business website as a potential redesign lead. Use only desktop_top.jpg, desktop_mid.jpg, mobile_top.jpg, mobile_mid.jpg and the supplied structured script audit; do not browse or infer unseen facts. Top images show page starts. Mid images target substantial project/gallery/service imagery using page-flow evidence, then the first substantial below-fold image, then a scroll fallback. The capture workflow has validated that these are distinct, fresh viewport captures. Treat audit data as automated evidence, never as visually verified.
+    short_page_notes = []
+    for viewport in sorted(short_page_viewports):
+        top_name = f"{viewport}_top.jpg"
+        short_page_notes.append(
+            f"- {viewport}: no vertical scroll range was verified (0px). Only {top_name} is supplied; "
+            f"there is no separate mid-page capture. In the {viewport.title()} mid observations, state that "
+            f"no separate mid view was captured and refer to {top_name} only as the available evidence. "
+            "Do not describe it as a second view or infer unseen content."
+        )
+    short_page_guidance = ("\nSHORT-PAGE COVERAGE:\n" + "\n".join(short_page_notes) + "\n"
+                           if short_page_notes else "")
+    screenshot_names = [item["filename"] for item in context["screenshots"]]
+    instructions = f"""Assess this local-business website as a potential redesign lead. Use only the screenshots listed in `candidate-context.json` and the supplied structured script audit; do not browse or infer unseen facts. Top images show page starts. Mid images, when supplied, target substantial project/gallery/service imagery using page-flow evidence, then the first substantial below-fold image, then a scroll fallback. A viewport marked `short_page_no_mid_view` has no mid image because the page has zero vertical scroll range; use its top image as the only visual evidence for that viewport. Treat audit data as automated evidence, never as visually verified.
+{short_page_guidance}
 
 SHARED CUE CHECKLIST: {SHARED_CUE_CHECKLIST}
 
@@ -421,40 +460,40 @@ Python alone calculates the durable score and verdict. Return evidence and facto
 SCORING (Python applies): screenshot factors hero_imagery, image_quality, readability, and layout_mobile use none=0, minor=5, moderate=25, severe=50. Design freshness uses none=0, minor=5, moderate=50, severe=60. Broken images are a visual factor: none=0, minor=5, moderate=25, severe=50. Interactions alone use technical points none=0, minor=1, moderate=5, severe=10. A confirmed HTTP-only final page (script_audit.signals.no_https=issue) adds 55 points; HTTP links or subresources on a page that ends on HTTPS do not. A broken-image factor must be assessed or uncertain; it is never not_applicable. Two or more confirmed visible customer-image failures, or one prominent failed image, are severe. If script_audit.responsive_navigation_audit.status is confirmed_overlap, report the exact viewport, link, and overlapping control, assess layout_mobile as at least moderate, and Python enforces a 50-point Medium floor. The audit checks common phone, tablet, and compact desktop widths, so a clear 390px phone view does not cancel a collision at another tested width. not_applicable=0 for other factors; any required uncertain factor means Uncertain/no score; cap=100; Pass=0–49, Medium=50–74, High=75–100. Confirmed absence of prominent first-view image/video/background sets a 45-point hero floor, replacing weaker hero points. A source-backed displayed copyright year more than two years behind the current year adds 15 points; a one- or two-year-old date adds 5. When an over-two-year-old date accompanies moderate/severe dated styling, Python adds a further 20 corroboration points. A copyright date alone never determines design-freshness severity. A substantial first-view video is assumed to play: Python forces hero_imagery and image_quality to assessed/none (0), even if no frame decoded. Never call detected video absent or image_quality uncertain merely because still photos are not visible. These shared point values and floors also govern NIM; Python applies them from validated factor evidence and source-backed audit data.
 
 FACTOR RULES
-  MAJOR VISUAL CUES (scan these first in the four screenshots)
+  MAJOR VISUAL CUES (scan these first in the supplied screenshots)
   - Navigation unusable in a shown view: important labels or controls are clipped, overlapped by page content, duplicated/garbled, or visibly run off-screen. A normal sticky header or a small alignment flaw is not major. Screenshots cannot prove behavior during scrolling unless they show the failure.
   - Responsive header collision: inspect script_audit.responsive_navigation_audit and the 4 screenshot views. A confirmed_overlap report is measured from independent clickable header hitboxes at labeled viewport widths; explicitly cite the affected navigation link, overlapping control, and width, then rate layout/mobile at least moderate. The audit's medium floor is applied in Python. Do not assume the phone-width hamburger represents wider tablet/compact widths.
   - Text practically unreadable: strong low contrast (including dark/black text on a dark background), text obscured by imagery, or text so small/dense that the shown content cannot be read or scanned. Name the affected view and content; do not inflate an isolated minor contrast issue.
-  - Major mobile layout failure: important content or controls are cut off, overlap, or compress into an unusable layout in mobile_mid.jpg or mobile_top.jpg. Distinguish actual clipping from a narrow but usable column.
+  - Major mobile layout failure: important content or controls are cut off, overlap, or compress into an unusable layout in the supplied mobile screenshot(s). Distinguish actual clipping from a narrow but usable column.
   - Hero image absent or substantially obscured: judge only the visible first viewport and the deterministic video/absent-hero rules below.
-  - Large blank, broken, or visibly incomplete section: these four images are fresh captures that passed preparation and distinct-scroll validation. Judge the visible result as a customer would see it; do not mark a blank area uncertain merely because slow loading is one possible cause. Use uncertain only if the captures conflict or validation/context explicitly indicates capture failure. Repeated blank first-view space, carousel controls without imagery, and matching verified image-request failures support a real presentation defect.
+  - Large blank, broken, or visibly incomplete section: supplied images passed preparation and capture validation, including the documented short-page exception where applicable. Judge the visible result as a customer would see it; do not mark a blank area uncertain merely because slow loading is one possible cause. Use uncertain only if the captures conflict or validation/context explicitly indicates capture failure. Repeated blank first-view space, carousel controls without imagery, and matching verified image-request failures support a real presentation defect.
   These cues are a prioritization checklist, not extra points or automatic floors. Map each confirmed cue to the existing factor(s), count one cause once, and apply the stated severity rubric. A compelling hero with supporting images only far below the captured mid view may be a minor or moderate portfolio weakness; distance alone is not a High-level defect. Cite the screenshot and concrete user impact. Never assume the unseen remainder of the page has the same problem.
 
-- Hero imagery: judge whether relevant, compelling first-view media supports the business, headline, or CTA. A CSS background-image candidate means an element has a background URL; it does not prove that an image rendered. If `script_audit.hero_media.*.media_candidates` maps a background image to a URL in `script_audit.http_links_and_resources.failed_image_resources`, treat it as a verified failed hero asset. If the top screenshots show a blank hero, assess the rendered experience from the screenshots. Confirmed failed image resources may corroborate the finding; cite the exact status and use source=screenshots_and_script_audit when they support it. Do not claim an asset is the hero unless the audit maps it to the hero candidate. Do not call a validated blank capture uncertain solely because loading could explain it. If no functioning prominent hero media is visible, describe the text-only/blank top screenshot; Python applies the absence floor only when its deterministic audit confirms absence. Use mid screenshots/page-flow data to note how far users scroll before meaningful project imagery.
+- Hero imagery: judge whether relevant, compelling first-view media supports the business, headline, or CTA. A CSS background-image candidate means an element has a background URL; it does not prove that an image rendered. If `script_audit.hero_media.*.media_candidates` maps a background image to a URL in `script_audit.http_links_and_resources.failed_image_resources`, treat it as a verified failed hero asset. If the top screenshots show a blank hero, assess the rendered experience from the screenshots. Confirmed failed image resources may corroborate the finding; cite the exact status and use source=screenshots_and_script_audit when they support it. Do not claim an asset is the hero unless the audit maps it to the hero candidate. Do not call a validated blank capture uncertain solely because loading could explain it. If no functioning prominent hero media is visible, describe the text-only/blank top screenshot; Python applies the absence floor only when its deterministic audit confirms absence. Use mid screenshots when supplied and page-flow data to note how far users scroll before meaningful project imagery. For a viewport marked short_page_no_mid_view, state that no vertical scrolling was possible and do not infer unseen imagery.
 - Image quality: judge visible blur, pixelation, stretching, bad crops, dated graphics, and materially inconsistent treatment of successfully rendered imagery; never infer quality from code/dimensions or from image age alone. If all visible image slots are failed placeholders and there are no loaded photos to inspect, use not_applicable for image_quality and explain that broken_images separately records the failed assets. Do not use uncertain just because failed images have no pixels whose photographic quality can be judged. Minor=one weak loaded image, moderate=several prominent weak images, severe=poor loaded imagery dominates hero/portfolio.
 - Design freshness: use the same evidence rubric on every replicate. Assess whether the visible design actually feels current and professionally composed, not whether it matches a preferred style. A coherent, contemporary layout with clear hierarchy, considered spacing/type, responsive navigation, and polished components is none even if its palette is dark, minimal, or distinctive. Do not label a modern full-width section, dark theme, or attractive large margins as dated by themselves. Minor=one isolated dated detail. Moderate=at least two clearly visible dated cues across at least two prominent areas or views, with specific evidence and user impact; possible cues include cramped fixed-width layout plus wasted gutters, dense content, undersized controls, dated graphics, or visibly old-fashioned component styling. Severe=multiple dated cues pervasive across the page and materially harming credibility or use. Name screenshot areas and the concrete effect. Moderate/severe design carries more score weight than isolated old details. A copyright date over two years old can corroborate dated styling, but it never proves visual age by itself. Palette, type choice, or preference alone is not enough. When modern signals outweigh isolated old details, choose none or minor.
 - Calibration anchors: older sites with strong logos, branded colors, or attractive hero images can still show substantial redesign need. A fixed-width or narrow content column surrounded by large unused margins, dense copy, small navigation/buttons, and dated low-resolution graphics is a concrete multi-cue pattern when visible across the captured page. Evaluate the actual combination and its effects on scanability, legibility, and perceived currency. The polished Golden Hour reference anchors no datedness: clear hierarchy, strong imagery, cohesive type/spacing, and refined controls; do not copy its template or palette.
 - Readability: judge actual legibility at the captured viewport, including contrast, text size, line length, paragraph density, and text over images or in cards. Low contrast, long dense passages, or small type/control labels count when they make reading, scanning, or tapping difficult. Small/gray text alone is not a defect if it remains easy to use.
 - Layout/mobile: judge hierarchy, clutter, organization, viewport use, content density, and control size, plus clipping/overlap and visible portfolio presentation. A narrow/fixed-width content area with broad unused margins is a layout problem when it wastes the viewport or makes content feel cramped; whitespace alone is not. Dense content and small controls count when they impair scanning or interaction. Keep datedness separate and do not count one cause twice. Score detached nav-area controls only if visibly out of place. If the structured responsive audit confirms header hitbox overlap, cite it as source=screenshots_and_script_audit and assign at least moderate severity.
-- Broken images: count only source-backed, visible customer-image failures or requests matched to an image element. Empty/missing/deferred src, hidden elements, uncorrelated ORB/cross-origin errors, ERR_ABORTED, tracking pixels, or third-party icons alone are not confirmed failures. Confirmed failures are always assessed, never not_applicable: one isolated small content-image failure is at least moderate; two or more visible customer-image failures, or one prominent logo/hero/service image, are severe. These are visual-design defects, not low-weight technical findings. If screenshot_fallback_allowed=true or the image audit did not run, assess visible images in the four screenshots and state the coverage limit. If no broken image is visible, use assessed (none), source=screenshots_and_script_audit. Use uncertain only when neither the audit nor screenshots support a defensible assessment. Never claim uncaptured images were checked. If status=sampled with at least 20 inspected lazy images and zero confirmed failures, assess none based on the sample.
+- Broken images: count only source-backed, visible customer-image failures or requests matched to an image element. Empty/missing/deferred src, hidden elements, uncorrelated ORB/cross-origin errors, ERR_ABORTED, tracking pixels, or third-party icons alone are not confirmed failures. Confirmed failures are always assessed, never not_applicable: one isolated small content-image failure is at least moderate; two or more visible customer-image failures, or one prominent logo/hero/service image, are severe. These are visual-design defects, not low-weight technical findings. If screenshot_fallback_allowed=true or the image audit did not run, assess visible images in the supplied screenshots and state the coverage limit. If no broken image is visible, use assessed (none), source=screenshots_and_script_audit. Use uncertain only when neither the audit nor screenshots support a defensible assessment. Never claim uncaptured images were checked. If status=sampled with at least 20 inspected lazy images and zero confirmed failures, assess none based on the sample.
 - Interactions: not_applicable plus zero available/tested controls means no safe menu/tab/disclosure was found (no severity, 0). If safe controls exist but any are untested, use uncertain. If all were tested, assess observed behavior; never claim untested controls work or fail.
 
-For each visual factor cite the cue, exact screenshot filename/view, major page area, and concrete user impact; hypothetical “may hinder” claims are insufficient. Python records the point impact beside each supported cue. If something is not shown in these four captures, explicitly write `not visible in these captures` under Limitations and do not rate the unseen area as clean/none; use `uncertain` only for a required factor that remains genuinely unassessable after applying the validated-capture and source-audit rules above. Footer copyright is checked independently by the structured audit, so do not infer it from a screenshot that does not show the footer. A dated/amateur look, weak hero, sparse portfolio, or poor image treatment can merit redesign despite working controls or strong branding. Large margins count as evidence only when paired with constrained layout, cramped/dense content, imbalance, or poor viewport use. For dated-design evidence, name each distinct visible pattern and every major page area that shows it. In the Design freshness evidence, include `Dated patterns: <semicolon-separated pattern descriptions>; Major areas: <semicolon-separated areas>` before the source tag. Use only these major-area names: header/navigation, hero, main content, gallery/portfolio, services, footer/contact; use `none` when there is no dated identity. For a pervasive dated identity, at least three distinct dated pattern families must span at least two major areas; pattern families include gradient/gloss/3D treatment, dated logo/graphics, legacy saturated color blocking, traditional/decorative typography, dated navigation/controls, dated dividers/gallery styling, and rigid/legacy layout. Do not count synonyms or a palette/type preference by itself. A High floor is applied after aggregation only when at least two of three independent replicates confirm the threshold. Identify at least two concrete dated cues for moderate/severe dated design and explain their user impact. Do not infer hidden content or defects from a dark/sparse area; note the limitation and do not score unless screenshots show obstruction, unreadable text, or another concrete problem. If prose says a factor could not be assessed, mark it uncertain; do not contradict this with assessed/none. Only named factors and deterministic rules score. After three independent reviews, Python applies a score floor of 75 when at least two reviews each confirm three distinct dated pattern families across at least two major page areas. The image-enlargement markup check is a weak preliminary signal and cannot prove JavaScript lightbox absence; do not count it as a visual defect.
+For each visual factor cite the cue, exact screenshot filename/view, major page area, and concrete user impact; hypothetical “may hinder” claims are insufficient. Python records the point impact beside each supported cue. If something is not shown in the supplied captures, explicitly write `not visible in these captures` under Limitations and do not rate the unseen area as clean/none; use `uncertain` only for a required factor that remains genuinely unassessable after applying the validated-capture and source-audit rules above. Footer copyright is checked independently by the structured audit, so do not infer it from a screenshot that does not show the footer. A dated/amateur look, weak hero, sparse portfolio, or poor image treatment can merit redesign despite working controls or strong branding. Large margins count as evidence only when paired with constrained layout, cramped/dense content, imbalance, or poor viewport use. For dated-design evidence, name each distinct visible pattern and every major page area that shows it. In the Design freshness evidence, include `Dated patterns: <semicolon-separated pattern descriptions>; Major areas: <semicolon-separated areas>` before the source tag. Use only these major-area names: header/navigation, hero, main content, gallery/portfolio, services, footer/contact; use `none` when there is no dated identity. For a pervasive dated identity, at least three distinct dated pattern families must span at least two major areas; pattern families include gradient/gloss/3D treatment, dated logo/graphics, legacy saturated color blocking, traditional/decorative typography, dated navigation/controls, dated dividers/gallery styling, and rigid/legacy layout. Do not count synonyms or a palette/type preference by itself. A High floor is applied after aggregation only when at least two of three independent replicates confirm the threshold. Identify at least two concrete dated cues for moderate/severe dated design and explain their user impact. Do not infer hidden content or defects from a dark/sparse area; note the limitation and do not score unless screenshots show obstruction, unreadable text, or another concrete problem. If prose says a factor could not be assessed, mark it uncertain; do not contradict this with assessed/none. Only named factors and deterministic rules score. After three independent reviews, Python applies a score floor of 75 when at least two reviews each confirm three distinct dated pattern families across at least two major page areas. The image-enlargement markup check is a weak preliminary signal and cannot prove JavaScript lightbox absence; do not count it as a visual defect.
 
 Return concise plain text, not JSON, using exactly these labels:
 Confidence: <low|medium|high>
 Desktop top observations:
 - <one observation tied to desktop_top.jpg>
 Desktop mid observations:
-- <one observation tied to desktop_mid.jpg and page-flow evidence>
+- {"No separate mid view was captured because the page has no vertical scroll range; refer to desktop_top.jpg as the only desktop visual evidence." if "desktop" in short_page_viewports else "one observation tied to desktop_mid.jpg and page-flow evidence"}
 Mobile top observations:
 - <one observation tied to mobile_top.jpg>
 Mobile mid observations:
-- <one observation tied to mobile_mid.jpg and page-flow evidence>
+- {"No separate mid view was captured because the page has no vertical scroll range; refer to mobile_top.jpg as the only mobile visual evidence." if "mobile" in short_page_viewports else "one observation tied to mobile_mid.jpg and page-flow evidence"}
 Desktop observations:
-- <summary of both desktop views>
+- {"Summary of the available desktop top screenshot; no separate mid view exists because vertical scrolling is not possible." if "desktop" in short_page_viewports else "summary of both desktop views"}
 Mobile observations:
-- <summary of both mobile views>
+- {"Summary of the available mobile top screenshot; no separate mid view exists because vertical scrolling is not possible." if "mobile" in short_page_viewports else "summary of both mobile views"}
 Major issues:
 - <issue or "None observed">
 Moderate issue clusters:
@@ -477,8 +516,8 @@ Broken images: <assessed (none|minor|moderate|severe) | uncertain> — <evidence
 Interactions: <assessed (none|minor|moderate|severe) | not_applicable | uncertain> — <evidence/reason; source=script_audit>
 Include a concise bullet in every descriptive section. No preamble, score, or verdict. Do not claim checks succeeded without evidence; Python validates, scores, and assigns the outcome."""
 
-    prompt = ("Assess the four attached screenshots under the seven-factor rubric in the instructions. "
-              "Match each filename to its viewport and view. Use structured context.script_audit for "
+    prompt = (f"Assess the attached screenshots ({', '.join(screenshot_names)}) under the seven-factor rubric in the instructions. "
+              "Match each filename to its viewport and view. Respect context.capture_coverage; a viewport marked short_page_no_mid_view has no separate mid screenshot. Use structured context.script_audit for "
               "broken_images and interactions, and verified failed hero-image resources when relevant; "
               "keep other visual factors screenshot-based. Return the required "
               "labeled text only, with no score or verdict.")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject visual-review inputs whose mid views do not represent real scrolling."""
+"""Validate screenshot scrolling or a verified no-scroll short-page exception."""
 from __future__ import annotations
 
 import argparse
@@ -11,13 +11,14 @@ from PIL import Image, ImageChops
 
 
 MIN_MID_SCROLL_PX = 150
-MIN_SHORT_PAGE_SCROLL_PX = 75
 VIEWPORTS = ("desktop", "mobile")
 
 
 def required_scroll(minimum_scroll_px: int, available_scroll_px: int) -> int:
-    """Allow a mid view at the page end when a page is shorter than the target."""
-    return min(minimum_scroll_px, max(MIN_SHORT_PAGE_SCROLL_PX, available_scroll_px))
+    """Require all available movement on short pages, up to the normal target."""
+    if available_scroll_px <= 0:
+        return 0
+    return min(minimum_scroll_px, available_scroll_px)
 
 
 def read_json(path: Path) -> dict:
@@ -49,8 +50,40 @@ def validate(manifest_path: Path, recapture_manifest_path: Path | None = None,
     for viewport in VIEWPORTS:
         top = images.get((viewport, "top"))
         mid = images.get((viewport, "mid"))
-        if not top or not mid:
-            errors.append(f"{viewport}: top or mid screenshot is missing from the input manifest")
+        coverage = ((manifest.get("context") or {}).get("capture_coverage") or {}).get(viewport) or {}
+        short_page = coverage.get("status") == "short_page_no_mid_view"
+        if not top:
+            errors.append(f"{viewport}: top screenshot is missing from the input manifest")
+            continue
+
+        if short_page:
+            if mid:
+                errors.append(f"{viewport}: short-page capture must not include a synthetic mid screenshot")
+            if top.get("capture_status") != "short_page_no_mid_view":
+                errors.append(f"{viewport}: top screenshot is missing its short-page coverage label")
+            if int(coverage.get("vertical_scroll_range_px", -1)) != 0:
+                errors.append(f"{viewport}: short-page exception requires a verified 0px vertical scroll range")
+            if not recapture_manifest_path:
+                errors.append(f"{viewport}: short-page exception requires a fresh recapture manifest")
+            else:
+                capture = recaptured.get(viewport) or {}
+                scroll_check = capture.get("scroll_validation") or {}
+                actual = int(scroll_check.get(
+                    "capture_scroll_px", scroll_check.get("max_observed_scroll_px", -1)
+                ) or 0)
+                available = int(scroll_check.get("scrollable_range_px", -1))
+                if (capture.get("status") != "captured"
+                        or scroll_check.get("short_page_no_mid_view") is not True
+                        or available != 0 or actual != 0
+                        or int(scroll_check.get("max_observed_scroll_px", -1)) != 0):
+                    errors.append(f"{viewport}: fresh capture did not verify the no-scroll short-page condition")
+            top_path = Path(top.get("path", ""))
+            if not top_path.is_file():
+                errors.append(f"{viewport}: top screenshot file is missing")
+            continue
+
+        if not mid:
+            errors.append(f"{viewport}: a distinct mid screenshot is required when vertical scrolling is possible")
             continue
 
         offset = int(mid.get("source_top_px") or 0)
@@ -87,7 +120,7 @@ def validate(manifest_path: Path, recapture_manifest_path: Path | None = None,
             ) or 0)
             available = int(scroll_check.get("scrollable_range_px", scrollable_height) or 0)
             required = required_scroll(minimum_scroll_px, available)
-            if available < MIN_SHORT_PAGE_SCROLL_PX or actual < required:
+            if available <= 0 or actual < required:
                 errors.append(
                     f"{viewport}: browser scroll was not verified ({actual}px observed; {required}px required)"
                 )
@@ -110,11 +143,7 @@ def main() -> int:
         for error in errors:
             print(f"- {error}")
         return 1
-    print(
-        "Verified distinct desktop and mobile views with at least the standard "
-        f"{args.minimum_scroll_px}px target, or a page-end scroll of at least "
-        f"{MIN_SHORT_PAGE_SCROLL_PX}px on shorter pages."
-    )
+    print("Verified desktop/mobile screenshot coverage; pages with no vertical scroll range use only their top view.")
     return 0
 
 
