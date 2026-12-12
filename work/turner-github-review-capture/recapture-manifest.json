@@ -1,0 +1,461 @@
+{
+  "status": "captured",
+  "screenshots": [
+    {
+      "status": "captured",
+      "viewport": "desktop",
+      "width": 1440,
+      "height": 900,
+      "bytes": 1873680,
+      "http_status": 200,
+      "final_url": "https://www.turnerappliancerepair.com/",
+      "navigation_attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-12-12T20:50:13.028+00:00",
+          "status": "ready",
+          "stage": "domcontentloaded",
+          "elapsed_ms": 720,
+          "response_commit_ms": 216,
+          "domcontentloaded_wait_ms": 504,
+          "http_status": 200,
+          "final_url": "https://www.turnerappliancerepair.com/",
+          "response_headers": {
+            "server": "cloudflare",
+            "date": "Sat, 12 Dec 2026 20:50:13 GMT"
+          },
+          "domcontentloaded": true,
+          "document_ready_state": null
+        }
+      ],
+      "path": "desktop_top.png",
+      "mid_path": "desktop_mid.png",
+      "lower_path": "desktop_lower.png",
+      "bottom_path": "desktop_bottom.png",
+      "lower_capture_scroll_px": 1747,
+      "bottom_capture_scroll_px": 4843,
+      "page_flow": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "meaningful_image_count": 1,
+        "first_content_image": {
+          "document_y": 1225,
+          "x": 0,
+          "width": 1425,
+          "height": 650,
+          "type": "img",
+          "alt": "",
+          "src": "https://static.wixstatic.com/media/55d0c1_ac36f7386da44459be15d79284eb6717~mv2.jpg/v1/fill/w_1280,h_584,al_c,q_85,enc_avif,quality_auto/55d0c1_ac36f7386da44459be15d79284eb6717~mv2.jpg",
+          "frame_loaded": true,
+          "viewport_transitions": 2
+        },
+        "content_images": [
+          {
+            "document_y": 1225,
+            "x": 0,
+            "width": 1425,
+            "height": 650,
+            "type": "img",
+            "alt": "",
+            "src": "https://static.wixstatic.com/media/55d0c1_ac36f7386da44459be15d79284eb6717~mv2.jpg/v1/fill/w_1280,h_584,al_c,q_85,enc_avif,quality_auto/55d0c1_ac36f7386da44459be15d79284eb6717~mv2.jpg",
+            "frame_loaded": true,
+            "viewport_transitions": 2
+          }
+        ],
+        "first_contact_form": null,
+        "hero_media": {
+          "status": "uncertain",
+          "headline": null,
+          "prominent_media_count": 1,
+          "media_candidates": [
+            {
+              "type": "img",
+              "document_y": 648,
+              "x": 247,
+              "width": 517,
+              "height": 438,
+              "viewport_area_percent": 10.1,
+              "loaded": true,
+              "video_present": false
+            }
+          ]
+        },
+        "buttons": [
+          {
+            "text": "Skip to Main Content",
+            "document_y": 60,
+            "x": 619,
+            "width": 48,
+            "height": 0
+          },
+          {
+            "text": "More APPLIANCE REPAIR pages",
+            "document_y": 73,
+            "x": 325,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "text": "More BRANDS WE SERVICE pages",
+            "document_y": 73,
+            "x": 909,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "text": "Previous",
+            "document_y": 1535,
+            "x": 100,
+            "width": 14,
+            "height": 30
+          },
+          {
+            "text": "Next",
+            "document_y": 1535,
+            "x": 1311,
+            "width": 14,
+            "height": 30
+          }
+        ],
+        "note": "Image and form positions are script-measured; possible select clipping is a heuristic and needs visual confirmation."
+      },
+      "page_flow_analysis_status": "complete",
+      "hero_media": {
+        "status": "uncertain",
+        "headline": null,
+        "prominent_media_count": 1,
+        "media_candidates": [
+          {
+            "type": "img",
+            "document_y": 648,
+            "x": 247,
+            "width": 517,
+            "height": 438,
+            "viewport_area_percent": 10.1,
+            "loaded": true,
+            "video_present": false
+          }
+        ]
+      },
+      "mid_capture_target": {
+        "type": "img",
+        "document_y": 1225,
+        "alt": "",
+        "scroll_target_px": 973,
+        "lazy_load_discovery_steps": 0,
+        "strategy": "first_meaningful_content_image"
+      },
+      "scroll_validation": {
+        "method": "content-image-target",
+        "max_window_scroll_px": 973,
+        "max_observed_scroll_px": 973,
+        "capture_scroll_px": 973,
+        "scrollable_range_px": 6171,
+        "minimum_required_scroll_px": 150,
+        "short_page_no_mid_view": false,
+        "verified": true,
+        "positions": [
+          {
+            "method": "content-image-target",
+            "frames": [
+              {
+                "url": "https://www.turnerappliancerepair.com/",
+                "name": "",
+                "windowY": 973,
+                "rootY": 973,
+                "nested": [
+                  {
+                    "top": 0,
+                    "max": 6171,
+                    "tag": "body",
+                    "id": "",
+                    "className": ""
+                  }
+                ],
+                "rootMax": 6171
+              }
+            ],
+            "windowY": 973,
+            "rootY": 973,
+            "rootMax": 6171,
+            "nested": [
+              {
+                "frame_url": "https://www.turnerappliancerepair.com/",
+                "top": 0,
+                "max": 6171,
+                "tag": "body",
+                "id": "",
+                "className": ""
+              }
+            ]
+          },
+          {
+            "method": "screenshot-capture",
+            "frames": [
+              {
+                "url": "https://www.turnerappliancerepair.com/",
+                "name": "",
+                "windowY": 973,
+                "rootY": 973,
+                "nested": [
+                  {
+                    "top": 0,
+                    "max": 6171,
+                    "tag": "body",
+                    "id": "",
+                    "className": ""
+                  }
+                ],
+                "rootMax": 6171
+              }
+            ],
+            "windowY": 973,
+            "rootY": 973,
+            "rootMax": 6171,
+            "nested": [
+              {
+                "frame_url": "https://www.turnerappliancerepair.com/",
+                "top": 0,
+                "max": 6171,
+                "tag": "body",
+                "id": "",
+                "className": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "status": "captured",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "bytes": 644753,
+      "http_status": 200,
+      "final_url": "https://www.turnerappliancerepair.com/",
+      "navigation_attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-12-12T20:50:19.726+00:00",
+          "status": "ready",
+          "stage": "domcontentloaded",
+          "elapsed_ms": 883,
+          "response_commit_ms": 157,
+          "domcontentloaded_wait_ms": 726,
+          "http_status": 200,
+          "final_url": "https://www.turnerappliancerepair.com/",
+          "response_headers": {
+            "server": "cloudflare",
+            "date": "Sat, 12 Dec 2026 20:50:20 GMT"
+          },
+          "domcontentloaded": true,
+          "document_ready_state": null
+        }
+      ],
+      "path": "mobile_top.png",
+      "mid_path": "mobile_mid.png",
+      "lower_path": "mobile_lower.png",
+      "bottom_path": "mobile_bottom.png",
+      "lower_capture_scroll_px": 1713,
+      "bottom_capture_scroll_px": 4613,
+      "page_flow": {
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "meaningful_image_count": 1,
+        "first_content_image": {
+          "document_y": 1225,
+          "x": 0,
+          "width": 980,
+          "height": 650,
+          "type": "img",
+          "alt": "",
+          "src": "https://static.wixstatic.com/media/55d0c1_ac36f7386da44459be15d79284eb6717~mv2.jpg/v1/fill/w_980,h_650,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/55d0c1_ac36f7386da44459be15d79284eb6717~mv2.jpg",
+          "frame_loaded": true,
+          "viewport_transitions": 2
+        },
+        "content_images": [
+          {
+            "document_y": 1225,
+            "x": 0,
+            "width": 980,
+            "height": 650,
+            "type": "img",
+            "alt": "",
+            "src": "https://static.wixstatic.com/media/55d0c1_ac36f7386da44459be15d79284eb6717~mv2.jpg/v1/fill/w_980,h_650,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/55d0c1_ac36f7386da44459be15d79284eb6717~mv2.jpg",
+            "frame_loaded": true,
+            "viewport_transitions": 2
+          }
+        ],
+        "first_contact_form": null,
+        "hero_media": {
+          "status": "uncertain",
+          "headline": null,
+          "prominent_media_count": 1,
+          "media_candidates": [
+            {
+              "type": "img",
+              "document_y": 648,
+              "x": 24,
+              "width": 517,
+              "height": 438,
+              "viewport_area_percent": 21.8,
+              "loaded": true,
+              "video_present": false
+            }
+          ]
+        },
+        "buttons": [
+          {
+            "text": "Skip to Main Content",
+            "document_y": 60,
+            "x": 94,
+            "width": 48,
+            "height": 0
+          },
+          {
+            "text": "More APPLIANCE REPAIR pages",
+            "document_y": 73,
+            "x": 102,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "text": "More BRANDS WE SERVICE pages",
+            "document_y": 73,
+            "x": 686,
+            "width": 24,
+            "height": 24
+          },
+          {
+            "text": "Previous",
+            "document_y": 1535,
+            "x": 100,
+            "width": 14,
+            "height": 30
+          },
+          {
+            "text": "Next",
+            "document_y": 1535,
+            "x": 866,
+            "width": 14,
+            "height": 30
+          }
+        ],
+        "note": "Image and form positions are script-measured; possible select clipping is a heuristic and needs visual confirmation."
+      },
+      "page_flow_analysis_status": "complete",
+      "hero_media": {
+        "status": "uncertain",
+        "headline": null,
+        "prominent_media_count": 1,
+        "media_candidates": [
+          {
+            "type": "img",
+            "document_y": 648,
+            "x": 24,
+            "width": 517,
+            "height": 438,
+            "viewport_area_percent": 21.8,
+            "loaded": true,
+            "video_present": false
+          }
+        ]
+      },
+      "mid_capture_target": {
+        "type": "img",
+        "document_y": 1225,
+        "alt": "",
+        "scroll_target_px": 988,
+        "lazy_load_discovery_steps": 0,
+        "strategy": "first_meaningful_content_image"
+      },
+      "scroll_validation": {
+        "method": "content-image-target",
+        "max_window_scroll_px": 988,
+        "max_observed_scroll_px": 988,
+        "capture_scroll_px": 988,
+        "scrollable_range_px": 6227,
+        "minimum_required_scroll_px": 150,
+        "short_page_no_mid_view": false,
+        "verified": true,
+        "positions": [
+          {
+            "method": "content-image-target",
+            "frames": [
+              {
+                "url": "https://www.turnerappliancerepair.com/",
+                "name": "",
+                "windowY": 988,
+                "rootY": 988,
+                "nested": [
+                  {
+                    "top": 0,
+                    "max": 6227,
+                    "tag": "body",
+                    "id": "",
+                    "className": ""
+                  }
+                ],
+                "rootMax": 6227
+              }
+            ],
+            "windowY": 988,
+            "rootY": 988,
+            "rootMax": 6227,
+            "nested": [
+              {
+                "frame_url": "https://www.turnerappliancerepair.com/",
+                "top": 0,
+                "max": 6227,
+                "tag": "body",
+                "id": "",
+                "className": ""
+              }
+            ]
+          },
+          {
+            "method": "screenshot-capture",
+            "frames": [
+              {
+                "url": "https://www.turnerappliancerepair.com/",
+                "name": "",
+                "windowY": 988,
+                "rootY": 988,
+                "nested": [
+                  {
+                    "top": 0,
+                    "max": 6227,
+                    "tag": "body",
+                    "id": "",
+                    "className": ""
+                  }
+                ],
+                "rootMax": 6227
+              }
+            ],
+            "windowY": 988,
+            "rootY": 988,
+            "rootMax": 6227,
+            "nested": [
+              {
+                "frame_url": "https://www.turnerappliancerepair.com/",
+                "top": 0,
+                "max": 6227,
+                "tag": "body",
+                "id": "",
+                "className": ""
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "candidate_id": "direct-turnerappliancerepair-com-49023401560",
+  "requested_url": "https://www.turnerappliancerepair.com/"
+}
