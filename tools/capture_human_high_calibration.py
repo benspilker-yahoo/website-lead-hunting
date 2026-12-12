@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
+from email.utils import parsedate_to_datetime
 import json
 import re
 import socket
@@ -51,6 +52,38 @@ def candidate_id(index: int, host: str, label: str = "high") -> str:
     return f"cal-{label}-{index:03d}-{slug}"
 
 
+MAX_SITE_RETRY_AFTER_SECONDS = 30
+
+
+class SiteCaptureHTTPError(RuntimeError):
+    """HTTP failure returned by the target website during screenshot capture."""
+
+    def __init__(self, status: int, retry_after: str, attempt: int):
+        self.status = status
+        self.retry_after = retry_after
+        self.attempt = attempt
+        self.retry_after_seconds = None
+        if retry_after:
+            try:
+                self.retry_after_seconds = max(0.0, float(retry_after))
+            except ValueError:
+                try:
+                    retry_at = parsedate_to_datetime(retry_after)
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=timezone.utc)
+                    self.retry_after_seconds = max(
+                        0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        detail = f"Website returned HTTP {status} during screenshot capture"
+        if retry_after:
+            detail += f" (Retry-After: {retry_after})"
+        if self.retry_after_seconds is not None and self.retry_after_seconds > MAX_SITE_RETRY_AFTER_SECONDS:
+            detail += (f"; requested wait exceeds the {MAX_SITE_RETRY_AFTER_SECONDS}s retry budget, "
+                       "so automatic capture stopped")
+        super().__init__(detail)
+
+
 async def capture(page, url: str, path: Path, width: int, height: int) -> dict:
     await page.set_viewport_size({"width": width, "height": height})
     response = None
@@ -65,7 +98,10 @@ async def capture(page, url: str, path: Path, width: int, height: int) -> dict:
             response = await page.goto(url, wait_until="commit", timeout=20000)
             if response is None:
                 raise RuntimeError("Website navigation returned no main-document response")
-            if response.status == 429 or response.status >= 500:
+            if response.status == 429:
+                raise SiteCaptureHTTPError(
+                    response.status, response.headers.get("retry-after", ""), attempt + 1)
+            if response.status >= 500:
                 raise RuntimeError(f"Website returned HTTP {response.status} during screenshot capture")
             try:
                 await page.wait_for_load_state("domcontentloaded", timeout=10000)
@@ -78,6 +114,13 @@ async def capture(page, url: str, path: Path, width: int, height: int) -> dict:
                         "after the bounded DOMContentLoaded wait."
                     )
             break
+        except SiteCaptureHTTPError as exc:
+            if attempt == 2 or (exc.retry_after_seconds is not None
+                                and exc.retry_after_seconds > MAX_SITE_RETRY_AFTER_SECONDS):
+                raise
+            delay = (exc.retry_after_seconds if exc.retry_after_seconds is not None
+                     else float(2 ** attempt))
+            await page.wait_for_timeout(int(min(delay, MAX_SITE_RETRY_AFTER_SECONDS) * 1000))
         except Exception as exc:
             if attempt == 2:
                 raise RuntimeError(

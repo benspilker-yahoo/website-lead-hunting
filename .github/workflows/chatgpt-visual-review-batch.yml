@@ -620,6 +620,7 @@ jobs:
         id: nim
         if: always()
         continue-on-error: true
+        shell: bash
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           PREPARE_OUTCOME: ${{ steps.prepare.outcome }}

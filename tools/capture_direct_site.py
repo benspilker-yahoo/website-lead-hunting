@@ -13,12 +13,14 @@ from urllib.parse import urlsplit
 from playwright.async_api import async_playwright
 
 try:
-    from .capture_human_high_calibration import capture, public_host, safe_url
+    from .capture_human_high_calibration import (
+        SiteCaptureHTTPError, capture, public_host, safe_url,
+    )
     from .lead_hunt import score_signals
     from .page_flow import inspect_page_flow
     from .site_audit import PageObserver, load_lazy_images, run_site_checks
 except ImportError:
-    from capture_human_high_calibration import capture, public_host, safe_url
+    from capture_human_high_calibration import SiteCaptureHTTPError, capture, public_host, safe_url
     from lead_hunt import score_signals
     from page_flow import inspect_page_flow
     from site_audit import PageObserver, load_lazy_images, run_site_checks
@@ -115,6 +117,7 @@ async def capture_one(args: argparse.Namespace) -> dict:
         observer = PageObserver(desktop_page)
         try:
             desktop = await capture(desktop_page, requested_url, desktop_path, 1440, 1000)
+            record["screenshots"]["desktop"] = desktop
             final_url = desktop_page.url
             final_host = (urlsplit(final_url).hostname or "").lower().removeprefix("www.")
             if not final_host or not public_hosts.get(final_host, await asyncio.to_thread(public_host, final_host)):
@@ -129,6 +132,7 @@ async def capture_one(args: argparse.Namespace) -> dict:
                 site_checks = {"status": "unknown",
                     "error": f"{type(audit_error).__name__}: {audit_error}"[:500]}
             mobile = await capture(mobile_page, final_url, mobile_path, 390, 844)
+            record["screenshots"]["mobile"] = mobile
             final_host = (urlsplit(desktop_page.url).hostname or "").lower().removeprefix("www.")
             if not final_host or not public_hosts.get(final_host, await asyncio.to_thread(public_host, final_host)):
                 raise ValueError("Final mobile page host is not publicly resolvable")
@@ -167,6 +171,15 @@ async def capture_one(args: argparse.Namespace) -> dict:
                 "evidence": signals["evidence"],
                 "evidence_confidence": signals["evidence_confidence"],
             })
+        except Exception as exc:
+            record["capture_error"] = f"{type(exc).__name__}: {exc}"[:700]
+            if isinstance(exc, SiteCaptureHTTPError):
+                record["capture_failure_class"] = "site_http_429"
+                record["capture_http_status"] = exc.status
+                record["capture_retry_after"] = exc.retry_after or None
+                record["capture_attempts"] = exc.attempt
+            else:
+                record["capture_failure_class"] = "site_capture_error"
         finally:
             observer.close()
             await desktop_context.close()
@@ -178,17 +191,26 @@ async def capture_one(args: argparse.Namespace) -> dict:
     manifest = {"run_key": args.run_key, "run_type": "direct_url_assessment",
                 "created_at": now_iso(), "target_count": 1,
                 "capture_method": "Playwright Chromium desktop/mobile screenshots and bounded homepage script audit",
-                "visual_review_dispatched": False}
+                "visual_review_dispatched": False,
+                "capture_status": "failed" if record.get("capture_error") else "loaded",
+                "capture_failure_class": record.get("capture_failure_class")}
     (run_dir / "RUN_MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as output:
             output.write(f"candidate_id={candidate_id}\n")
+            if record.get("capture_failure_class"):
+                output.write(f"capture_failure_class={record['capture_failure_class']}\n")
     print(json.dumps({"run_key": args.run_key, "candidate_id": candidate_id,
                       "site_check_status": record["site_check_status"],
+                      "capture_failure_class": record.get("capture_failure_class"),
+                      "capture_http_status": record.get("capture_http_status"),
+                      "chatgpt_review_dispatched": False,
                       "automated_priority": record["automated_priority"],
                       "website_opportunity_score": record["website_opportunity_score"],
                       "hero_media_status": (record.get("hero_media") or {}).get("status"),
                       "site_checks_status": (record.get("site_checks") or {}).get("status")}, indent=2))
+    if record.get("capture_error"):
+        raise RuntimeError(record["capture_error"])
     return record
 
 

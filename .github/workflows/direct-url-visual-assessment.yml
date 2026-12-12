@@ -87,6 +87,7 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
       - name: Commit the text candidate record to private ChatGPT results
+        if: ${{ always() && steps.capture.outputs.run_key != '' }}
         env:
           RUN_KEY: ${{ steps.capture.outputs.run_key }}
           PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
@@ -98,11 +99,13 @@ jobs:
             --message "Queue direct URL assessment: $RUN_KEY"
 
       - name: Redact contact values from the public backup artifact
+        if: ${{ always() && steps.capture.outputs.run_key != '' }}
         env:
           RUN_KEY: ${{ steps.capture.outputs.run_key }}
         run: python tools/redact_contacts_for_public_artifact.py --run-dir "runs/$RUN_KEY"
 
       - name: Upload source screenshots and candidate artifact
+        if: ${{ always() && steps.capture.outputs.run_key != '' }}
         uses: actions/upload-artifact@v6
         with:
           name: lead-hunt-${{ steps.capture.outputs.run_key }}-${{ github.run_id }}
@@ -111,9 +114,11 @@ jobs:
           retention-days: 7
 
       - name: Summarize capture
+        if: always()
         env:
           RUN_KEY: ${{ steps.capture.outputs.run_key }}
           CANDIDATE_ID: ${{ steps.capture.outputs.candidate_id }}
+          CAPTURE_FAILURE_CLASS: ${{ steps.capture.outputs.capture_failure_class }}
           WEBSITE_URL: ${{ inputs.website_url }}
         run: |
           {
@@ -122,6 +127,11 @@ jobs:
             echo "- URL: $WEBSITE_URL"
             echo "- Private run key: `$RUN_KEY`"
             echo "- Source artifact: `lead-hunt-$RUN_KEY-${{ github.run_id }}`"
+            if [[ -n "$CAPTURE_FAILURE_CLASS" ]]; then
+              echo "- Capture result: **$CAPTURE_FAILURE_CLASS**"
+              echo '- ChatGPT was not sent screenshots; this is a target-site capture failure.'
+              echo '- If the site remains blocked from GitHub runners, supply fresh local captures with `local_capture_dir` to the ChatGPT visual-review batch workflow.'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   dispatch_visual_review:
