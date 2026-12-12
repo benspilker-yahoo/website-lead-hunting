@@ -29,7 +29,24 @@ def website_key(website_url: str) -> str:
 def capture_fingerprint(capture_directory: Path) -> str:
     digest = hashlib.sha256()
     optional = ("desktop_bottom.jpg", "mobile_bottom.jpg")
-    filenames = (*CAPTURE_FILES, *(name for name in optional if (capture_directory / name).is_file()))
+    required = set(CAPTURE_FILES)
+    context_path = capture_directory / "candidate-context.json"
+    if context_path.is_file():
+        try:
+            context = json.loads(context_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Could not read capture coverage from {context_path}: {exc}") from exc
+        coverage = context.get("capture_coverage") if isinstance(context, dict) else None
+        if isinstance(coverage, dict):
+            for viewport in ("desktop", "mobile"):
+                view = coverage.get(viewport)
+                if (isinstance(view, dict)
+                        and view.get("status") == "short_page_no_mid_view"
+                        and view.get("vertical_scroll_range_px") == 0):
+                    required.discard(f"{viewport}_mid.jpg")
+
+    filenames = (*[name for name in CAPTURE_FILES if name in required],
+                 *(name for name in optional if (capture_directory / name).is_file()))
     for filename in filenames:
         path = capture_directory / filename
         if not path.is_file():
