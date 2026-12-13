@@ -27,6 +27,11 @@ on:
         required: false
         default: ""
         type: string
+      diagnose_http_access:
+        description: Run a read-only HTTP preflight and log only status and block-related response metadata
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: write
@@ -64,6 +69,56 @@ jobs:
 
       - name: Install pinned Python dependencies
         run: python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Diagnose target HTTP access
+        if: ${{ inputs.diagnose_http_access }}
+        env:
+          WEBSITE_URL: ${{ inputs.website_url }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import urllib.error
+          import urllib.request
+          from urllib.parse import urlsplit
+
+          url = os.environ["WEBSITE_URL"]
+          request = urllib.request.Request(url, headers={
+              "User-Agent": (
+                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                  "AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/131.0.0.0 Safari/537.36"
+              ),
+              "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+              "Accept-Language": "en-US,en;q=0.9",
+          })
+          try:
+              response = urllib.request.urlopen(request, timeout=30)
+          except urllib.error.HTTPError as exc:
+              response = exc
+          except Exception as exc:
+              print(f"preflight_transport_error={type(exc).__name__}")
+              raise
+
+          body = response.read(131072).decode("utf-8", errors="replace")
+          title_match = re.search(r"<title[^>]*>(.*?)</title>", body, re.I | re.S)
+          title = re.sub(r"\s+", " ", title_match.group(1)).strip()[:120] if title_match else ""
+          lowered = body.casefold()
+          markers = [marker for marker, needles in {
+              "cloudflare": ("cloudflare ray id", "cf-error-details", "attention required"),
+              "access_denied": ("access denied", "you have been blocked", "request blocked"),
+              "captcha": ("captcha", "verify you are human"),
+          }.items() if any(needle in lowered for needle in needles)]
+          final_host = (urlsplit(response.geturl()).hostname or "").lower()
+          print(f"preflight_status={response.status}")
+          print(f"preflight_final_host={final_host}")
+          print(f"preflight_server={response.headers.get('Server', '')[:120]}")
+          print(f"preflight_cf_ray={response.headers.get('CF-Ray', '')[:120]}")
+          print(f"preflight_cf_cache_status={response.headers.get('CF-Cache-Status', '')[:80]}")
+          print(f"preflight_response_title={title}")
+          print(f"preflight_block_markers={','.join(markers) or 'none'}")
+          response.close()
+          PY
 
       - name: Capture the site and run the initial script audit
         id: capture
