@@ -32,6 +32,11 @@ on:
         required: false
         default: false
         type: boolean
+      diagnose_only:
+        description: Run access diagnostics only; skip site capture and visual review
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: write
@@ -71,7 +76,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r requirements.txt
 
       - name: Diagnose target HTTP access
-        if: ${{ inputs.diagnose_http_access }}
+        if: ${{ inputs.diagnose_http_access || inputs.diagnose_only }}
         env:
           WEBSITE_URL: ${{ inputs.website_url }}
         run: |
@@ -120,8 +125,45 @@ jobs:
           response.close()
           PY
 
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python - <<'PY'
+          import asyncio
+          import os
+          from urllib.parse import urlsplit
+          from playwright.async_api import async_playwright
+
+          async def main():
+              async with async_playwright() as playwright:
+                  browser = await playwright.chromium.launch(headless=False)
+                  page = await browser.new_page(viewport={"width": 1440, "height": 1000})
+                  try:
+                      response = await page.goto(os.environ["WEBSITE_URL"], wait_until="commit", timeout=30000)
+                      if response is None:
+                          print("browser_status=no_main_document_response")
+                          return
+                      headers = await response.all_headers()
+                      print(f"browser_status={response.status}")
+                      print(f"browser_final_host={(urlsplit(page.url).hostname or '').lower()}")
+                      print(f"browser_server={headers.get('server', '')[:120]}")
+                      print(f"browser_cf_ray={headers.get('cf-ray', '')[:120]}")
+                      print(f"browser_cf_mitigated={headers.get('cf-mitigated', '')[:120]}")
+                      print(f"browser_content_type={headers.get('content-type', '')[:120]}")
+                      try:
+                          print(f"browser_title={(await page.title())[:120]}")
+                          print(f"browser_user_agent={await page.evaluate('() => navigator.userAgent')}")
+                          print(f"browser_webdriver={await page.evaluate('() => String(navigator.webdriver)')}")
+                      except Exception as exc:
+                          print(f"browser_page_metadata_error={type(exc).__name__}")
+                  except Exception as exc:
+                      print(f"browser_navigation_error={type(exc).__name__}")
+                  finally:
+                      await browser.close()
+
+          asyncio.run(main())
+          PY
+
       - name: Capture the site and run the initial script audit
         id: capture
+        if: ${{ !inputs.diagnose_only }}
         env:
           BUSINESS_NAME: ${{ inputs.business_name }}
           WEBSITE_URL: ${{ inputs.website_url }}
@@ -193,6 +235,7 @@ jobs:
 
   dispatch_visual_review:
     needs: capture
+    if: ${{ !inputs.diagnose_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
