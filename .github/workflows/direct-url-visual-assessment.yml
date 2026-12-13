@@ -47,7 +47,6 @@ jobs:
     outputs:
       run_key: ${{ steps.capture.outputs.run_key }}
       candidate_id: ${{ steps.capture.outputs.candidate_id }}
-      terminal_site_http_error: ${{ steps.capture.outputs.terminal_site_http_error }}
     steps:
       - name: Check out public workflow code
         uses: actions/checkout@v5
@@ -129,20 +128,14 @@ jobs:
             echo "- Private run key: `$RUN_KEY`"
             echo "- Source artifact: `lead-hunt-$RUN_KEY-${{ github.run_id }}`"
             if [[ -n "$CAPTURE_FAILURE_CLASS" ]]; then
-              if [[ "${{ steps.capture.outputs.terminal_site_http_error }}" == "true" ]]; then
-                echo "- Capture result: **Pass — skipped after local HTTP error ($CAPTURE_FAILURE_CLASS)**"
-                echo '- No visual review or provider assessment was attempted.'
-              else
-                echo "- Capture result: **$CAPTURE_FAILURE_CLASS**"
-                echo '- ChatGPT was not sent screenshots; this is a target-site capture failure.'
-                echo '- If the site remains blocked from GitHub runners, supply fresh local captures with `local_capture_dir` to the ChatGPT visual-review batch workflow.'
-              fi
+              echo "- Capture result: **$CAPTURE_FAILURE_CLASS**"
+              echo '- ChatGPT was not sent screenshots; this is a target-site capture failure.'
+              echo '- If the site remains blocked from GitHub runners, supply fresh local captures with `local_capture_dir` to the ChatGPT visual-review batch workflow.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   dispatch_visual_review:
     needs: capture
-    if: ${{ needs.capture.outputs.terminal_site_http_error != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
