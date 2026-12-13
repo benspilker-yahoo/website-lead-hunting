@@ -28,6 +28,22 @@ def parse_time(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def capture_retry_bypasses_rate_gate(candidate: dict) -> bool:
+    """Allow a fresh capture retry when no later ChatGPT assessment failed."""
+    if not candidate.get("last_capture_failure_run_id"):
+        return False
+
+    capture_failed_at = parse_time(candidate.get("last_capture_failure_at"))
+    assessment_failed_at = parse_time(candidate.get("last_assessment_failure_at"))
+    assessment_failure_recorded = bool(candidate.get("last_assessment_failure_run_id"))
+
+    if assessment_failure_recorded and assessment_failed_at is None:
+        return False
+    if assessment_failed_at is None:
+        return True
+    return capture_failed_at is not None and capture_failed_at > assessment_failed_at
+
+
 def dispatch(token: str, repository: str, ref: str, queue_key: str, candidate: dict) -> None:
     payload = {
         "ref": ref,
@@ -265,9 +281,10 @@ def reconcile_latest_failed_assessment(queue: dict, queue_path: Path,
             if failure_kind == "capture":
                 candidate["retry_reason"] = (
                     f"Capture job {run.get('id')} failed before visual assessment; "
-                    f"retry {retries}/{MAX_CAPTURE_RETRIES} after the one-site-per-hour rate gate."
+                    f"retry {retries}/{MAX_CAPTURE_RETRIES} may run immediately because "
+                    "ChatGPT did not receive screenshots."
                 )
-                print(f"Requeued {candidate['business_name']} after its failed capture; hourly rate gate remains in effect.")
+                print(f"Requeued {candidate['business_name']} after its failed capture; the hourly rate gate does not apply.")
             else:
                 candidate["retry_reason"] = (
                     f"Visual review run {review_run_id} ended without a valid completed scorecard; "
@@ -311,14 +328,6 @@ def process(queue_path: Path, repository: str, ref: str, token: str, *,
     queue_changed = skip_completed_queued_entries(queue, queue_path) or queue_changed
     if queue_changed and not dry_run:
         queue_path.write_text(json.dumps(queue, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    last_dispatched = parse_time(queue.get("last_dispatched_at"))
-    current = now_utc()
-    if bypass_rate_limit:
-        print("Rate gate bypass enabled for this manual recovery dispatch.")
-    elif last_dispatched and current < last_dispatched + timedelta(hours=interval_hours):
-        due = last_dispatched + timedelta(hours=interval_hours)
-        print(f"Rate gate closed until {due.isoformat(timespec='minutes')}.")
-        return False
 
     candidate = next((entry for entry in queue.get("entries", [])
                       if entry.get("status") == "queued"), None)
@@ -326,10 +335,28 @@ def process(queue_path: Path, repository: str, ref: str, token: str, *,
         print("No queued legacy recovery sites remain.")
         return False
 
+    last_dispatched = parse_time(queue.get("last_dispatched_at"))
+    current = now_utc()
+    capture_retry_bypass = capture_retry_bypasses_rate_gate(candidate)
+    if bypass_rate_limit:
+        print("Rate gate bypass enabled for this manual recovery dispatch.")
+    elif capture_retry_bypass:
+        print(f"Hourly rate gate bypassed for {candidate['business_name']}; its latest failure was before ChatGPT received screenshots.")
+    elif last_dispatched and current < last_dispatched + timedelta(hours=interval_hours):
+        due = last_dispatched + timedelta(hours=interval_hours)
+        print(f"Rate gate closed until {due.isoformat(timespec='minutes')}.")
+        return False
+
     if dry_run:
         print(f"Would dispatch {candidate['business_name']} ({candidate['website_url']}).")
         return True
 
+    if capture_retry_bypass:
+        candidate["retry_reason"] = (
+            f"Capture job {candidate.get('last_capture_failure_run_id')} failed before visual assessment; "
+            f"immediate retry {candidate.get('capture_retry_count', 0)}/{MAX_CAPTURE_RETRIES} dispatched "
+            "because ChatGPT did not receive screenshots."
+        )
     dispatch(token, repository, ref, queue["queue_key"], candidate)
     dispatched_at = current.isoformat(timespec="seconds")
     candidate["status"] = "dispatched"
@@ -341,11 +368,17 @@ def process(queue_path: Path, repository: str, ref: str, token: str, *,
         "candidate_id": candidate["candidate_id"],
         "business_name": candidate["business_name"],
         "dispatched_at": dispatched_at,
-        "rate_limit_bypassed": bypass_rate_limit,
+        "rate_limit_bypassed": bypass_rate_limit or capture_retry_bypass,
+        "rate_limit_bypass_reason": (
+            "manual_override" if bypass_rate_limit else
+            "capture_failed_before_chatgpt" if capture_retry_bypass else None
+        ),
     })
     queue_path.write_text(json.dumps(queue, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if bypass_rate_limit:
-        print(f"Dispatched {candidate['business_name']} with the temporary rate-gate override.")
+        print(f"Dispatched {candidate['business_name']} with the manual rate-gate override.")
+    elif capture_retry_bypass:
+        print(f"Dispatched {candidate['business_name']} without the hourly gate after a pre-assessment capture failure.")
     else:
         print(f"Dispatched {candidate['business_name']}; next site is eligible in {interval_hours} hour(s).")
     return True
