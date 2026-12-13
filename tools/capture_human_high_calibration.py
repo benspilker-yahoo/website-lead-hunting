@@ -58,10 +58,21 @@ MAX_SITE_RETRY_AFTER_SECONDS = 30
 class SiteCaptureHTTPError(RuntimeError):
     """HTTP failure returned by the target website during screenshot capture."""
 
-    def __init__(self, status: int, retry_after: str, attempt: int):
+    def __init__(self, status: int, retry_after: str, attempt: int,
+                 response_headers: dict | None = None, response_url: str = ""):
         self.status = status
         self.retry_after = retry_after
         self.attempt = attempt
+        response_host = (urlsplit(response_url).hostname or "").lower()
+        self.response_metadata = {
+            "status": status,
+            "host": response_host,
+            "server": (response_headers or {}).get("server", "")[:120],
+            "cf_ray": (response_headers or {}).get("cf-ray", "")[:120],
+            "cf_mitigated": (response_headers or {}).get("cf-mitigated", "")[:120],
+            "cf_cache_status": (response_headers or {}).get("cf-cache-status", "")[:80],
+            "content_type": (response_headers or {}).get("content-type", "")[:120],
+        }
         self.retry_after_seconds = None
         if retry_after:
             try:
@@ -100,9 +111,12 @@ async def capture(page, url: str, path: Path, width: int, height: int) -> dict:
                 raise RuntimeError("Website navigation returned no main-document response")
             if response.status == 429:
                 raise SiteCaptureHTTPError(
-                    response.status, response.headers.get("retry-after", ""), attempt + 1)
+                    response.status, response.headers.get("retry-after", ""), attempt + 1,
+                    dict(response.headers), response.url)
             if 400 <= response.status < 500:
-                raise SiteCaptureHTTPError(response.status, "", attempt + 1)
+                raise SiteCaptureHTTPError(
+                    response.status, "", attempt + 1,
+                    dict(response.headers), response.url)
             if response.status >= 500:
                 raise RuntimeError(f"Website returned HTTP {response.status} during screenshot capture")
             try:

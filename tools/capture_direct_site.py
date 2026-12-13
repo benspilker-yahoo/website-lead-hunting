@@ -218,6 +218,7 @@ async def capture_one(args: argparse.Namespace) -> dict:
                 record["capture_http_status"] = exc.status
                 record["capture_retry_after"] = exc.retry_after or None
                 record["capture_attempts"] = exc.attempt
+                record["capture_response_metadata"] = exc.response_metadata
             else:
                 record["capture_failure_class"] = "site_capture_error"
         finally:
