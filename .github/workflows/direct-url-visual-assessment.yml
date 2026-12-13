@@ -73,10 +73,12 @@ jobs:
           CATEGORY: ${{ inputs.category }}
           CITY: ${{ inputs.city }}
           RUN_ID: ${{ github.run_id }}
+          PLAYWRIGHT_HEADLESS: "false"
         shell: bash
         run: |
           RUN_KEY="direct-$(python -c 'import re,sys; from urllib.parse import urlsplit; host=(urlsplit(sys.argv[1]).hostname or "site").lower().removeprefix("www."); print(re.sub(r"[^a-z0-9]+", "-", host).strip("-")[:40] or "site")' "$WEBSITE_URL")-$RUN_ID"
           echo "run_key=$RUN_KEY" >> "$GITHUB_OUTPUT"
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
           python tools/capture_direct_site.py \
             --run-key "$RUN_KEY" \
             --run-id "$RUN_ID" \

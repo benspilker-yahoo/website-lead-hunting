@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -110,7 +111,10 @@ async def capture_one(args: argparse.Namespace) -> dict:
     }
 
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True)
+        headless = os.environ.get("PLAYWRIGHT_HEADLESS", "true").strip().casefold() not in {
+            "0", "false", "no", "off",
+        }
+        browser = await playwright.chromium.launch(headless=headless)
         desktop_context = await browser.new_context(ignore_https_errors=False,
             viewport={"width": 1440, "height": 1000})
         mobile_context = await browser.new_context(ignore_https_errors=False,
