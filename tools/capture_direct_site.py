@@ -8,7 +8,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from playwright.async_api import async_playwright
 
@@ -32,6 +32,20 @@ def now_iso() -> str:
 
 def compact_slug(value: str, limit: int = 72) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")[:limit] or "site"
+
+
+def tls_certificate_error(exc: Exception) -> str | None:
+    """Return Chromium's certificate error code when HTTPS validation failed."""
+    match = re.search(r"\bERR_CERT_[A-Z0-9_]+\b", str(exc))
+    return match.group(0) if match else None
+
+
+def http_fallback_url(url: str) -> str:
+    """Keep the requested origin and path while changing HTTPS to HTTP."""
+    parts = urlsplit(url)
+    if parts.scheme.lower() != "https":
+        raise ValueError("HTTP fallback is only available for HTTPS URLs")
+    return urlunsplit(("http", parts.netloc, parts.path or "/", parts.query, parts.fragment))
 
 
 async def viewport_metrics(page, final_url: str) -> dict:
@@ -116,7 +130,29 @@ async def capture_one(args: argparse.Namespace) -> dict:
         mobile_page = await mobile_context.new_page()
         observer = PageObserver(desktop_page)
         try:
-            desktop = await capture(desktop_page, requested_url, desktop_path, 1440, 1000)
+            try:
+                desktop = await capture(desktop_page, requested_url, desktop_path, 1440, 1000)
+            except Exception as exc:
+                cert_error = tls_certificate_error(exc)
+                if not cert_error or not requested_url.lower().startswith("https://"):
+                    raise
+                fallback_url = http_fallback_url(requested_url)
+                fallback = {
+                    "status": "attempting",
+                    "reason": "tls_certificate_validation_failure",
+                    "certificate_error": cert_error,
+                    "host": (urlsplit(requested_url).hostname or "").lower(),
+                    "requested_protocol": "https",
+                    "fallback_protocol": "http",
+                }
+                record["capture_protocol_fallback"] = fallback
+                try:
+                    desktop = await capture(desktop_page, fallback_url, desktop_path, 1440, 1000)
+                except Exception as fallback_exc:
+                    fallback["status"] = "failed"
+                    fallback["http_capture_error"] = f"{type(fallback_exc).__name__}: {fallback_exc}"[:500]
+                    raise
+                fallback["status"] = "used"
             record["screenshots"]["desktop"] = desktop
             final_url = desktop_page.url
             final_host = (urlsplit(final_url).hostname or "").lower().removeprefix("www.")
