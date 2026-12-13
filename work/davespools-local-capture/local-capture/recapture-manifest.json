@@ -1,0 +1,719 @@
+{
+  "status": "captured",
+  "screenshots": [
+    {
+      "status": "captured",
+      "viewport": "desktop",
+      "width": 1440,
+      "height": 900,
+      "bytes": 3207357,
+      "http_status": 200,
+      "final_url": "https://www.davespools.com/",
+      "navigation_attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-12-13T05:26:15.349+00:00",
+          "status": "ready",
+          "stage": "domcontentloaded",
+          "elapsed_ms": 494,
+          "response_commit_ms": 319,
+          "domcontentloaded_wait_ms": 176,
+          "http_status": 200,
+          "final_url": "https://www.davespools.com/",
+          "response_headers": {
+            "server": "cloudflare",
+            "date": "Sun, 13 Dec 2026 05:26:16 GMT"
+          },
+          "domcontentloaded": true,
+          "document_ready_state": null
+        }
+      ],
+      "path": "desktop_top.png",
+      "mid_path": "desktop_mid.png",
+      "lower_path": "desktop_lower.png",
+      "bottom_path": "desktop_bottom.png",
+      "lower_capture_scroll_px": 2012,
+      "bottom_capture_scroll_px": 2220,
+      "page_flow": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "meaningful_image_count": 5,
+        "first_content_image": {
+          "document_y": 102,
+          "x": 0,
+          "width": 1440,
+          "height": 769,
+          "type": "video",
+          "alt": "",
+          "src": "https://video.wixstatic.com/video/cfccfc_eef90a23196b43a2a4e2f616710916b6/1080p/mp4/file.mp4",
+          "frame_loaded": true,
+          "viewport_transitions": 1
+        },
+        "content_images": [
+          {
+            "document_y": 102,
+            "x": 0,
+            "width": 1440,
+            "height": 769,
+            "type": "video",
+            "alt": "",
+            "src": "https://video.wixstatic.com/video/cfccfc_eef90a23196b43a2a4e2f616710916b6/1080p/mp4/file.mp4",
+            "frame_loaded": true,
+            "viewport_transitions": 1
+          },
+          {
+            "document_y": 102,
+            "x": 0,
+            "width": 1440,
+            "height": 769,
+            "type": "img",
+            "alt": "",
+            "src": "https://static.wixstatic.com/media/cfccfc_eef90a23196b43a2a4e2f616710916b6f000.jpg/v1/fill/w_1440,h_769,al_c,q_85,usm_0.33_1.00_0.00,enc_avif,quality_auto/cfccfc_eef90a23196b43a2a4e2f616710916b6f000.jpg",
+            "frame_loaded": true,
+            "viewport_transitions": 1
+          },
+          {
+            "document_y": 172,
+            "x": 374,
+            "width": 690,
+            "height": 353,
+            "type": "img",
+            "alt": "Dave's Pools Logo",
+            "src": "https://static.wixstatic.com/media/cfccfc_64b74d2570274be69b8894821129b8f2~mv2.png/v1/fill/w_690,h_353,al_c,lg_1,q_85,enc_avif,quality_auto/cfccfc_64b74d2570274be69b8894821129b8f2~mv2.png",
+            "frame_loaded": true,
+            "viewport_transitions": 1
+          },
+          {
+            "document_y": 1477,
+            "x": 0,
+            "width": 1440,
+            "height": 517,
+            "type": "img",
+            "alt": "Screenshot 2022-11-09 at 3.28.40 PM.png",
+            "src": "https://static.wixstatic.com/media/cfccfc_6ef9de4d154641628e028b4635be5dfd~mv2.png/v1/fill/w_1440,h_517,al_c,q_90,usm_0.66_1.00_0.01,enc_avif,quality_auto/cfccfc_6ef9de4d154641628e028b4635be5dfd~mv2.png",
+            "frame_loaded": true,
+            "viewport_transitions": 2
+          },
+          {
+            "document_y": 1995,
+            "x": 0,
+            "width": 1440,
+            "height": 400,
+            "type": "img",
+            "alt": "wave 4_edited.jpg",
+            "src": "https://static.wixstatic.com/media/cfccfc_0e306a53c3e24a7190c3ebfc692a7782~mv2.jpg/v1/fill/w_1440,h_400,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/cfccfc_0e306a53c3e24a7190c3ebfc692a7782~mv2.jpg",
+            "frame_loaded": true,
+            "viewport_transitions": 3
+          }
+        ],
+        "first_contact_form": {
+          "document_y": 2315,
+          "x": 748,
+          "width": 460,
+          "height": 598,
+          "viewport_transitions": 3,
+          "select_count": 0,
+          "selects": []
+        },
+        "hero_media": {
+          "status": "present",
+          "headline": "Dive Into Your  New Pool",
+          "prominent_media_count": 3,
+          "media_candidates": [
+            {
+              "type": "video",
+              "document_y": 102,
+              "x": 0,
+              "width": 1440,
+              "height": 769,
+              "viewport_area_percent": 85.5,
+              "loaded": true,
+              "video_present": true
+            },
+            {
+              "type": "img",
+              "document_y": 102,
+              "x": 0,
+              "width": 1440,
+              "height": 769,
+              "viewport_area_percent": 85.4,
+              "loaded": true,
+              "video_present": false
+            },
+            {
+              "type": "img",
+              "document_y": 172,
+              "x": 374,
+              "width": 690,
+              "height": 353,
+              "viewport_area_percent": 18.8,
+              "loaded": true,
+              "video_present": false
+            }
+          ]
+        },
+        "buttons": [
+          {
+            "text": "Skip to Main Content",
+            "document_y": 60,
+            "x": 626,
+            "width": 48,
+            "height": 0
+          },
+          {
+            "text": "Services",
+            "document_y": 16,
+            "x": 380,
+            "width": 170,
+            "height": 63
+          },
+          {
+            "text": "Toggle Services",
+            "document_y": 12,
+            "x": 554,
+            "width": 0,
+            "height": 0
+          },
+          {
+            "text": "Products",
+            "document_y": 16,
+            "x": 558,
+            "width": 180,
+            "height": 63
+          },
+          {
+            "text": "Toggle Products",
+            "document_y": 12,
+            "x": 742,
+            "width": 0,
+            "height": 0
+          },
+          {
+            "text": "Previous",
+            "document_y": 1717,
+            "x": 100,
+            "width": 18,
+            "height": 38
+          },
+          {
+            "text": "Next",
+            "document_y": 1717,
+            "x": 1322,
+            "width": 18,
+            "height": 38
+          },
+          {
+            "text": "Submit",
+            "document_y": 2789,
+            "x": 748,
+            "width": 460,
+            "height": 47
+          }
+        ],
+        "note": "Image and form positions are script-measured; possible select clipping is a heuristic and needs visual confirmation."
+      },
+      "page_flow_analysis_status": "complete",
+      "hero_media": {
+        "status": "present",
+        "headline": "Dive Into Your  New Pool",
+        "prominent_media_count": 3,
+        "media_candidates": [
+          {
+            "type": "video",
+            "document_y": 102,
+            "x": 0,
+            "width": 1440,
+            "height": 769,
+            "viewport_area_percent": 85.5,
+            "loaded": true,
+            "video_present": true
+          },
+          {
+            "type": "img",
+            "document_y": 102,
+            "x": 0,
+            "width": 1440,
+            "height": 769,
+            "viewport_area_percent": 85.4,
+            "loaded": true,
+            "video_present": false
+          },
+          {
+            "type": "img",
+            "document_y": 172,
+            "x": 374,
+            "width": 690,
+            "height": 353,
+            "viewport_area_percent": 18.8,
+            "loaded": true,
+            "video_present": false
+          }
+        ]
+      },
+      "mid_capture_target": {
+        "type": "img",
+        "document_y": 1477,
+        "alt": "Screenshot 2022-11-09 at 3.28.40 PM.png",
+        "scroll_target_px": 1225,
+        "lazy_load_discovery_steps": 0,
+        "strategy": "first_meaningful_content_image"
+      },
+      "scroll_validation": {
+        "method": "content-image-target",
+        "max_window_scroll_px": 1225,
+        "max_observed_scroll_px": 1225,
+        "capture_scroll_px": 1225,
+        "scrollable_range_px": 2220,
+        "minimum_required_scroll_px": 150,
+        "short_page_no_mid_view": false,
+        "verified": true,
+        "positions": [
+          {
+            "method": "content-image-target",
+            "frames": [
+              {
+                "url": "https://www.davespools.com/",
+                "name": "",
+                "windowY": 1225,
+                "rootY": 1225,
+                "nested": [
+                  {
+                    "top": 0,
+                    "max": 2220,
+                    "tag": "body",
+                    "id": "",
+                    "className": ""
+                  }
+                ],
+                "rootMax": 2220
+              },
+              {
+                "url": "https://static.parastorage.com/services/editor-elements-library/dist/thunderbolt/media/googleMap.f3347ff6.html?defaultLocation=0&showZoom=true&showStreetView=true&showMapType=true&language=en&region=US&id=dataItem-l9svkaud&clientKey=[REDACTED]&googleMapsScriptPath=%2Fservices%2Feditor-elements-library%2Fdist%2Fthunderbolt%2Fmedia%2Fgoogle-map.min.bbee2f73.js&origin=https%3A%2F%2Fwww.davespools.com&hasFocus=true",
+                "name": "",
+                "windowY": 0,
+                "rootY": 0,
+                "nested": [],
+                "rootMax": 0
+              }
+            ],
+            "windowY": 1225,
+            "rootY": 1225,
+            "rootMax": 2220,
+            "nested": [
+              {
+                "frame_url": "https://www.davespools.com/",
+                "top": 0,
+                "max": 2220,
+                "tag": "body",
+                "id": "",
+                "className": ""
+              }
+            ]
+          },
+          {
+            "method": "screenshot-capture",
+            "frames": [
+              {
+                "url": "https://www.davespools.com/",
+                "name": "",
+                "windowY": 1225,
+                "rootY": 1225,
+                "nested": [
+                  {
+                    "top": 0,
+                    "max": 2220,
+                    "tag": "body",
+                    "id": "",
+                    "className": ""
+                  }
+                ],
+                "rootMax": 2220
+              },
+              {
+                "url": "https://static.parastorage.com/services/editor-elements-library/dist/thunderbolt/media/googleMap.f3347ff6.html?defaultLocation=0&showZoom=true&showStreetView=true&showMapType=true&language=en&region=US&id=dataItem-l9svkaud&clientKey=[REDACTED]&googleMapsScriptPath=%2Fservices%2Feditor-elements-library%2Fdist%2Fthunderbolt%2Fmedia%2Fgoogle-map.min.bbee2f73.js&origin=https%3A%2F%2Fwww.davespools.com&hasFocus=true",
+                "name": "",
+                "windowY": 0,
+                "rootY": 0,
+                "nested": [],
+                "rootMax": 0
+              }
+            ],
+            "windowY": 1225,
+            "rootY": 1225,
+            "rootMax": 2220,
+            "nested": [
+              {
+                "frame_url": "https://www.davespools.com/",
+                "top": 0,
+                "max": 2220,
+                "tag": "body",
+                "id": "",
+                "className": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "status": "captured",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "bytes": 1021381,
+      "http_status": 200,
+      "final_url": "https://www.davespools.com/",
+      "navigation_attempts": [
+        {
+          "attempt": 1,
+          "started_at": "2026-12-13T05:26:21.057+00:00",
+          "status": "ready",
+          "stage": "domcontentloaded",
+          "elapsed_ms": 503,
+          "response_commit_ms": 323,
+          "domcontentloaded_wait_ms": 180,
+          "http_status": 200,
+          "final_url": "https://www.davespools.com/",
+          "response_headers": {
+            "server": "cloudflare",
+            "date": "Sun, 13 Dec 2026 05:26:21 GMT"
+          },
+          "domcontentloaded": true,
+          "document_ready_state": null
+        }
+      ],
+      "path": "mobile_top.png",
+      "mid_path": "mobile_mid.png",
+      "lower_path": "mobile_lower.png",
+      "bottom_path": "mobile_bottom.png",
+      "lower_capture_scroll_px": 1978,
+      "bottom_capture_scroll_px": 2276,
+      "page_flow": {
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "meaningful_image_count": 5,
+        "first_content_image": {
+          "document_y": 102,
+          "x": 0,
+          "width": 980,
+          "height": 769,
+          "type": "video",
+          "alt": "",
+          "src": "https://video.wixstatic.com/video/cfccfc_eef90a23196b43a2a4e2f616710916b6/1080p/mp4/file.mp4",
+          "frame_loaded": true,
+          "viewport_transitions": 1
+        },
+        "content_images": [
+          {
+            "document_y": 102,
+            "x": 0,
+            "width": 980,
+            "height": 769,
+            "type": "video",
+            "alt": "",
+            "src": "https://video.wixstatic.com/video/cfccfc_eef90a23196b43a2a4e2f616710916b6/1080p/mp4/file.mp4",
+            "frame_loaded": true,
+            "viewport_transitions": 1
+          },
+          {
+            "document_y": 102,
+            "x": 0,
+            "width": 980,
+            "height": 769,
+            "type": "img",
+            "alt": "",
+            "src": "https://static.wixstatic.com/media/cfccfc_eef90a23196b43a2a4e2f616710916b6f000.jpg/v1/fill/w_980,h_769,al_c,q_85,usm_0.33_1.00_0.00,enc_avif,quality_auto/cfccfc_eef90a23196b43a2a4e2f616710916b6f000.jpg",
+            "frame_loaded": true,
+            "viewport_transitions": 1
+          },
+          {
+            "document_y": 172,
+            "x": 144,
+            "width": 690,
+            "height": 353,
+            "type": "img",
+            "alt": "Dave's Pools Logo",
+            "src": "https://static.wixstatic.com/media/cfccfc_64b74d2570274be69b8894821129b8f2~mv2.png/v1/fill/w_690,h_353,al_c,lg_1,q_85,enc_avif,quality_auto/cfccfc_64b74d2570274be69b8894821129b8f2~mv2.png",
+            "frame_loaded": true,
+            "viewport_transitions": 1
+          },
+          {
+            "document_y": 1477,
+            "x": 0,
+            "width": 980,
+            "height": 517,
+            "type": "img",
+            "alt": "Screenshot 2022-11-09 at 3.28.40 PM.png",
+            "src": "https://static.wixstatic.com/media/cfccfc_6ef9de4d154641628e028b4635be5dfd~mv2.png/v1/fill/w_980,h_517,al_c,q_90,usm_0.66_1.00_0.01,enc_avif,quality_auto/cfccfc_6ef9de4d154641628e028b4635be5dfd~mv2.png",
+            "frame_loaded": true,
+            "viewport_transitions": 2
+          },
+          {
+            "document_y": 1995,
+            "x": 0,
+            "width": 980,
+            "height": 400,
+            "type": "img",
+            "alt": "wave 4_edited.jpg",
+            "src": "https://static.wixstatic.com/media/cfccfc_0e306a53c3e24a7190c3ebfc692a7782~mv2.jpg/v1/fill/w_980,h_400,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/cfccfc_0e306a53c3e24a7190c3ebfc692a7782~mv2.jpg",
+            "frame_loaded": true,
+            "viewport_transitions": 3
+          }
+        ],
+        "first_contact_form": {
+          "document_y": 2315,
+          "x": 518,
+          "width": 460,
+          "height": 598,
+          "viewport_transitions": 3,
+          "select_count": 0,
+          "selects": []
+        },
+        "hero_media": {
+          "status": "present",
+          "headline": "Dive Into Your  New Pool",
+          "prominent_media_count": 3,
+          "media_candidates": [
+            {
+              "type": "video",
+              "document_y": 102,
+              "x": 0,
+              "width": 980,
+              "height": 769,
+              "viewport_area_percent": 87.9,
+              "loaded": true,
+              "video_present": true
+            },
+            {
+              "type": "img",
+              "document_y": 102,
+              "x": 0,
+              "width": 980,
+              "height": 769,
+              "viewport_area_percent": 87.9,
+              "loaded": true,
+              "video_present": false
+            },
+            {
+              "type": "img",
+              "document_y": 172,
+              "x": 144,
+              "width": 690,
+              "height": 353,
+              "viewport_area_percent": 26.4,
+              "loaded": true,
+              "video_present": false
+            }
+          ]
+        },
+        "buttons": [
+          {
+            "text": "Skip to Main Content",
+            "document_y": 60,
+            "x": 101,
+            "width": 48,
+            "height": 0
+          },
+          {
+            "text": "Services",
+            "document_y": 16,
+            "x": 150,
+            "width": 170,
+            "height": 63
+          },
+          {
+            "text": "Toggle Services",
+            "document_y": 12,
+            "x": 324,
+            "width": 0,
+            "height": 0
+          },
+          {
+            "text": "Products",
+            "document_y": 16,
+            "x": 328,
+            "width": 180,
+            "height": 63
+          },
+          {
+            "text": "Toggle Products",
+            "document_y": 12,
+            "x": 512,
+            "width": 0,
+            "height": 0
+          },
+          {
+            "text": "Previous",
+            "document_y": 1717,
+            "x": 100,
+            "width": 18,
+            "height": 38
+          },
+          {
+            "text": "Next",
+            "document_y": 1717,
+            "x": 862,
+            "width": 18,
+            "height": 38
+          },
+          {
+            "text": "Submit",
+            "document_y": 2789,
+            "x": 518,
+            "width": 460,
+            "height": 47
+          }
+        ],
+        "note": "Image and form positions are script-measured; possible select clipping is a heuristic and needs visual confirmation."
+      },
+      "page_flow_analysis_status": "complete",
+      "hero_media": {
+        "status": "present",
+        "headline": "Dive Into Your  New Pool",
+        "prominent_media_count": 3,
+        "media_candidates": [
+          {
+            "type": "video",
+            "document_y": 102,
+            "x": 0,
+            "width": 980,
+            "height": 769,
+            "viewport_area_percent": 87.9,
+            "loaded": true,
+            "video_present": true
+          },
+          {
+            "type": "img",
+            "document_y": 102,
+            "x": 0,
+            "width": 980,
+            "height": 769,
+            "viewport_area_percent": 87.9,
+            "loaded": true,
+            "video_present": false
+          },
+          {
+            "type": "img",
+            "document_y": 172,
+            "x": 144,
+            "width": 690,
+            "height": 353,
+            "viewport_area_percent": 26.4,
+            "loaded": true,
+            "video_present": false
+          }
+        ]
+      },
+      "mid_capture_target": {
+        "type": "img",
+        "document_y": 1477,
+        "alt": "Screenshot 2022-11-09 at 3.28.40 PM.png",
+        "scroll_target_px": 1240,
+        "lazy_load_discovery_steps": 0,
+        "strategy": "first_meaningful_content_image"
+      },
+      "scroll_validation": {
+        "method": "content-image-target",
+        "max_window_scroll_px": 1240,
+        "max_observed_scroll_px": 1240,
+        "capture_scroll_px": 1240,
+        "scrollable_range_px": 2276,
+        "minimum_required_scroll_px": 150,
+        "short_page_no_mid_view": false,
+        "verified": true,
+        "positions": [
+          {
+            "method": "content-image-target",
+            "frames": [
+              {
+                "url": "https://www.davespools.com/",
+                "name": "",
+                "windowY": 1240,
+                "rootY": 1240,
+                "nested": [
+                  {
+                    "top": 0,
+                    "max": 2276,
+                    "tag": "body",
+                    "id": "",
+                    "className": ""
+                  }
+                ],
+                "rootMax": 2276
+              },
+              {
+                "url": "https://static.parastorage.com/services/editor-elements-library/dist/thunderbolt/media/googleMap.f3347ff6.html?defaultLocation=0&showZoom=true&showStreetView=true&showMapType=true&language=en&region=US&id=dataItem-l9svkaud&clientKey=[REDACTED]&googleMapsScriptPath=%2Fservices%2Feditor-elements-library%2Fdist%2Fthunderbolt%2Fmedia%2Fgoogle-map.min.bbee2f73.js&origin=https%3A%2F%2Fwww.davespools.com&hasFocus=true",
+                "name": "",
+                "windowY": 0,
+                "rootY": 0,
+                "nested": [],
+                "rootMax": 0
+              }
+            ],
+            "windowY": 1240,
+            "rootY": 1240,
+            "rootMax": 2276,
+            "nested": [
+              {
+                "frame_url": "https://www.davespools.com/",
+                "top": 0,
+                "max": 2276,
+                "tag": "body",
+                "id": "",
+                "className": ""
+              }
+            ]
+          },
+          {
+            "method": "screenshot-capture",
+            "frames": [
+              {
+                "url": "https://www.davespools.com/",
+                "name": "",
+                "windowY": 1240,
+                "rootY": 1240,
+                "nested": [
+                  {
+                    "top": 0,
+                    "max": 2276,
+                    "tag": "body",
+                    "id": "",
+                    "className": ""
+                  }
+                ],
+                "rootMax": 2276
+              },
+              {
+                "url": "https://static.parastorage.com/services/editor-elements-library/dist/thunderbolt/media/googleMap.f3347ff6.html?defaultLocation=0&showZoom=true&showStreetView=true&showMapType=true&language=en&region=US&id=dataItem-l9svkaud&clientKey=[REDACTED]&googleMapsScriptPath=%2Fservices%2Feditor-elements-library%2Fdist%2Fthunderbolt%2Fmedia%2Fgoogle-map.min.bbee2f73.js&origin=https%3A%2F%2Fwww.davespools.com&hasFocus=true",
+                "name": "",
+                "windowY": 0,
+                "rootY": 0,
+                "nested": [],
+                "rootMax": 0
+              }
+            ],
+            "windowY": 1240,
+            "rootY": 1240,
+            "rootMax": 2276,
+            "nested": [
+              {
+                "frame_url": "https://www.davespools.com/",
+                "top": 0,
+                "max": 2276,
+                "tag": "body",
+                "id": "",
+                "className": ""
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "candidate_id": "direct-davespools-com-49061038254",
+  "requested_url": "https://davespools.com"
+}
