@@ -180,6 +180,10 @@ def main() -> int:
                     .resolve().relative_to(Path.cwd().resolve()).as_posix(),
                 "mid_path": (base_dir / viewport / manifest["views"]["mid"]["file"])
                     .resolve().relative_to(Path.cwd().resolve()).as_posix(),
+                "lower_path": (base_dir / viewport / manifest["views"]["lower"]["file"])
+                    .resolve().relative_to(Path.cwd().resolve()).as_posix(),
+                "bottom_path": (base_dir / viewport / manifest["views"]["bottom"]["file"])
+                    .resolve().relative_to(Path.cwd().resolve()).as_posix(),
                 "scroll_position_verified": False,
             }
             for viewport, manifest in manifests.items()
