@@ -130,6 +130,17 @@ def main() -> int:
             expected_names_from_coverage.add(f"{viewport}_top.jpg")
         elif state == "mid_view_expected":
             expected_names_from_coverage.update({f"{viewport}_top.jpg", f"{viewport}_mid.jpg"})
+        elif state == "scroll_position_unverified":
+            # Stock Chrome/Xvfb does not expose DOM scroll geometry. The capture
+            # runner verifies each declared screenshot is present and readable;
+            # accept its top/mid/lower/bottom set while keeping positions
+            # explicitly unverified in the candidate context.
+            if (capture_coverage.get(viewport) or {}).get("vertical_scroll_range_px") is not None:
+                coverage_is_valid = False
+            view_names = {"top", "mid"}
+            if context.get("capture_method") == "google_chrome_xvfb_screenshot_fallback":
+                view_names.update({"lower", "bottom"})
+            expected_names_from_coverage.update({f"{viewport}_{view}.jpg" for view in view_names})
         else:
             coverage_is_valid = False
     screenshots_confirmed = (

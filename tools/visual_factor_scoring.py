@@ -446,7 +446,15 @@ def enforce_script_audit_evidence(factors: dict, audit: dict, screenshots_availa
     tested_count = interaction_audit.get("tested_count", 0)
     no_controls_to_test = (interaction_not_applicable and
                            (available_count == 0 or available_count is None))
-    if interactions_status in {"clear", "issues_found"} and no_controls_to_test:
+    screenshot_only_capture = audit.get("capture_method") == "google_chrome_xvfb_screenshot_fallback"
+    if screenshot_only_capture and interactions_status == "not_run":
+        factors["interactions"] = {
+            "state": "not_applicable", "severity": None,
+            "evidence": ("The Chrome/Xvfb fallback captured screenshots without testing links or control behavior; "
+                         "interaction behavior is outside this screenshot-only assessment."),
+            "source": "capture_limitations",
+        }
+    elif interactions_status in {"clear", "issues_found"} and no_controls_to_test:
         # No safe controls is explicitly not applicable and contributes zero points.
         factors["interactions"] = {
             "state": "not_applicable", "severity": None,

@@ -40,7 +40,7 @@ def chatgpt_attempt_reviews(review_dir: Path, result: dict) -> list[dict]:
     return reviews
 
 
-def broken_image_audit_factor(candidate: dict) -> dict:
+def broken_image_audit_factor(candidate: dict, visual_reviews: list[dict] | None = None) -> dict:
     images = (candidate.get("site_checks") or {}).get("broken_images") or {}
     classification = classify_broken_image_audit(images)
     count = classification["confirmed_failed_image_count"]
@@ -57,6 +57,31 @@ def broken_image_audit_factor(candidate: dict) -> dict:
             "state": "assessed", "severity": "none", "source": "script_audit",
             "evidence": "The completed source-backed image audit found no confirmed broken content images.",
         }
+    if images.get("screenshot_fallback_allowed") and visual_reviews:
+        screenshot_factors = [
+            (item.get("factor_assessments") or {}).get("broken_images")
+            for item in visual_reviews
+            if isinstance(item, dict)
+        ]
+        if (len(screenshot_factors) == 3
+                and all(isinstance(item, dict)
+                        and item.get("state") == "assessed"
+                        and item.get("severity") in {"none", "minor", "moderate", "severe"}
+                        for item in screenshot_factors)):
+            # NIM has no request-audit evidence on a Chrome/Xvfb capture. Reuse
+            # the three validated screenshot-only image assessments instead of
+            # making every NIM scorecard uncertain for an unavailable audit.
+            rank = {"none": 0, "minor": 1, "moderate": 2, "severe": 3}
+            severity = max((item["severity"] for item in screenshot_factors), key=rank.__getitem__)
+            return {
+                "state": "assessed", "severity": severity,
+                "source": "validated_screenshot_review",
+                "evidence": (
+                    "The three validated ChatGPT scorecards assessed visible image slots in the supplied "
+                    f"screenshots as {severity}. No image-request audit ran, so this finding is limited "
+                    "to captured views."
+                ),
+            }
     return {
         "state": "uncertain", "severity": None, "source": "script_audit",
         "evidence": f"The image audit status is {classification.get('status')}; no clean or failed result is established.",
@@ -747,7 +772,7 @@ def run(run_dir: Path, candidate_id: str, review_dir: Path, skip_on_high: bool,
         # Interactions are excluded from visual-design labels. Broken customer
         # images remain a scored visual defect and require source-backed audit evidence.
         audit_factors = {
-            "broken_images": broken_image_audit_factor(candidate),
+            "broken_images": broken_image_audit_factor(candidate, chatgpt_replicates),
         }
         page_flow_context = str(summarize_page_flow(nim_manifest.get("images", [])))
         if nim_manifest.get("capture_method") == "Google Chrome stable GUI under Xvfb; screenshots captured with X11 tools":
