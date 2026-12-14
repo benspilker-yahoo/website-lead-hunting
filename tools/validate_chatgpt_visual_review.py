@@ -121,7 +121,7 @@ def main() -> int:
                       if isinstance(item, dict) and item.get("filename")}
     capture_coverage = context.get("capture_coverage") or {}
     expected_names_from_coverage = set()
-    expected_supplemental_names = set()
+    expected_supplemental_sources = set()
     coverage_is_valid = isinstance(capture_coverage, dict)
     for viewport in ("desktop", "mobile"):
         state = (capture_coverage.get(viewport) or {}).get("status")
@@ -135,13 +135,19 @@ def main() -> int:
             # Stock Chrome/Xvfb does not expose DOM scroll geometry. The capture
             # runner verifies each declared screenshot is present and readable;
             # accept the canonical top/mid upload set while keeping positions
-            # explicitly unverified. Lower/bottom remain supplemental inputs
-            # for NIM, since the logged-out ChatGPT composer blocks later uploads.
+            # explicitly unverified. Supplemental records account for the other
+            # Chrome captures kept for the NIM review.
             if (capture_coverage.get(viewport) or {}).get("vertical_scroll_range_px") is not None:
                 coverage_is_valid = False
             if context.get("capture_method") == "google_chrome_xvfb_screenshot_fallback":
-                expected_supplemental_names.update(
-                    f"{viewport}_{view}.jpg" for view in ("lower", "bottom")
+                attached_sources = {
+                    item.get("source_capture_view", item.get("view"))
+                    for item in screenshot_records
+                    if isinstance(item, dict) and item.get("viewport") == viewport
+                }
+                expected_supplemental_sources.update(
+                    (viewport, view) for view in ("top", "mid", "lower", "bottom")
+                    if view not in attached_sources
                 )
             view_names = {"top", "mid"}
             expected_names_from_coverage.update({f"{viewport}_{view}.jpg" for view in view_names})
@@ -149,8 +155,9 @@ def main() -> int:
             coverage_is_valid = False
     screenshots_confirmed = (
         coverage_is_valid
-        and {item.get("filename") for item in context.get("supplemental_screenshots", [])}
-        == expected_supplemental_names
+        and {(item.get("viewport"), item.get("source_capture_view", item.get("view")))
+             for item in context.get("supplemental_screenshots", [])}
+        == expected_supplemental_sources
         and len(screenshot_records) == len(expected_names)
         and expected_names == expected_names_from_coverage
         and uploaded_names == expected_names

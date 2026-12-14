@@ -335,6 +335,7 @@ def main() -> int:
     viewport_crop_heights = {"desktop": 900, "mobile": 844}
     chrome_capture = candidate.get("chrome_xvfb_capture") or {}
     chrome_viewports = chrome_capture.get("viewports") or {}
+    chatgpt_source_views = {"desktop": "lower", "mobile": "mid"}
     chrome_manifest_views = {}
     manifest_relative_path = chrome_capture.get("manifest_path")
     if manifest_relative_path:
@@ -377,15 +378,20 @@ def main() -> int:
                     validate_source_viewport(viewport, image.width, image.height, image_path)
                     if image.height < viewport_crop_heights[viewport]:
                         raise ValueError(f"Chrome fallback {viewport} {view} screenshot is too short")
+                    alias_view = ("mid" if view == chatgpt_source_views[viewport] and view != "mid"
+                                  else "mid_source" if view == "mid" and view != chatgpt_source_views[viewport]
+                                  else view)
+                    output_filename = f"{viewport}_{alias_view}.jpg"
                     image.crop((0, 0, image.width, viewport_crop_heights[viewport])).convert("RGB").save(
-                        output_dir / f"{viewport}_{view}.jpg", format="JPEG", quality=90, optimize=True
+                        output_dir / output_filename, format="JPEG", quality=90, optimize=True
                     )
-                target = output_dir / f"{viewport}_{view}.jpg"
+                target = output_dir / output_filename
                 with Image.open(image_path) as source_image:
                     source_size = source_image.size
                 image_record = {
                     "viewport": viewport,
-                    "view": view,
+                    "view": alias_view,
+                    "source_capture_view": view,
                     "path": str(target),
                     "filename": target.name,
                     "source_path": str(image_path),
@@ -400,11 +406,11 @@ def main() -> int:
                     "crop": ("stock Chrome Xvfb top viewport screenshot" if view == "top" else
                              f"stock Chrome Xvfb {view} viewport screenshot; exact document offset unverified"),
                 }
-                # The logged-out ChatGPT composer accepts the two canonical
-                # views per viewport. Keep Chrome's lower/bottom captures in
-                # the source evidence for NIM, without making the upload step
-                # exceed that composer limit.
-                (images if view in {"top", "mid"} else supplemental_images).append(image_record)
+                # The logged-out ChatGPT composer accepts two views per
+                # viewport. Prefer the lower desktop capture to include more
+                # main-page content; keep the full set for NIM.
+                attached_view = view == "top" or view == chatgpt_source_views[viewport]
+                (images if attached_view else supplemental_images).append(image_record)
             continue
         live_top = override_dir / f"{viewport}_top.png" if override_dir else None
         live_mid = override_dir / f"{viewport}_mid.png" if override_dir else None
@@ -488,6 +494,7 @@ def main() -> int:
         "capture_limitations": chrome_capture.get("limitations", []),
         "supplemental_screenshots": [
             {"viewport": item["viewport"], "view": item["view"],
+             "source_capture_view": item.get("source_capture_view", item["view"]),
              "filename": item["filename"], "capture_status": item["capture_status"]}
             for item in supplemental_images
         ],
@@ -507,6 +514,7 @@ def main() -> int:
             for viewport in ("desktop", "mobile")
         },
         "screenshots": [{"viewport": item["viewport"], "view": item["view"],
+                         "source_capture_view": item.get("source_capture_view", item["view"]),
                          "filename": item["filename"],
                          "source_top_px": item["source_top_px"],
                          "scrollable_height_px": item["scrollable_height_px"],
@@ -527,9 +535,10 @@ def main() -> int:
                            if short_page_notes else "")
     if chrome_viewports:
         view_capture_guidance = (
-            "Chrome fallback captured top, mid, lower, and bottom screenshots per viewport. Only the top and mid "
-            "screenshots are attached for this review; lower and bottom remain supplemental source evidence for "
-            "the NIM review. The attached mid views are separate X11 PageDown/End views, but exact document offsets "
+            "Chrome fallback captured top, mid, lower, and bottom screenshots per viewport. The attached desktop_mid.jpg "
+            "is sourced from the Chrome lower view so the review includes more main-page content; mobile_mid.jpg "
+            "uses the Chrome mid view. Other captured views are retained as supplemental source evidence for NIM. "
+            "Scrolled views are separate X11 PageDown/End captures, but exact document offsets "
             "and total page height were not verified. Treat them as visible views only. "
             "Do not claim full-page coverage or that unseen sections are clear. The browser DOM, image requests, "
             "and menu interactions were not audited.")
