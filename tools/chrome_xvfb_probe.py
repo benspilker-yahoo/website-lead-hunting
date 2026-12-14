@@ -60,7 +60,8 @@ def main() -> int:
     safe_manifest_url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
     profile = Path(tempfile.mkdtemp(prefix="chrome-xvfb-profile-"))
     chrome = subprocess.Popen([
-        "google-chrome", "--no-first-run", "--no-default-browser-check",
+        "google-chrome", "--no-sandbox", "--disable-dev-shm-usage",
+        "--no-first-run", "--no-default-browser-check",
         "--disable-session-crashed-bubble", "--user-data-dir=" + str(profile),
         f"--window-size={args.width},{args.height}", "--kiosk", "--app=" + args.url,
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=os.environ.copy())

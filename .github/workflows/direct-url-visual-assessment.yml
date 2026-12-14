@@ -268,6 +268,7 @@ jobs:
 
       - name: Summarize capture
         if: always()
+        shell: bash
         env:
           RUN_KEY: ${{ steps.capture.outputs.run_key }}
           CANDIDATE_ID: ${{ steps.capture.outputs.candidate_id }}
@@ -279,8 +280,8 @@ jobs:
             echo '## Direct URL capture'
             echo "- Candidate: **$CANDIDATE_ID**"
             echo "- URL: $WEBSITE_URL"
-            echo "- Private run key: `$RUN_KEY`"
-            echo "- Source artifact: `lead-hunt-$RUN_KEY-${{ github.run_id }}`"
+            echo "- Private run key: $RUN_KEY"
+            echo "- Source artifact: lead-hunt-$RUN_KEY-${{ github.run_id }}"
             echo "- Capture method: **${CAPTURE_METHOD:-unknown}**"
             if [[ "$CAPTURE_METHOD" == "google_chrome_xvfb_screenshot_fallback" ]]; then
               echo '- Playwright returned HTTP 403; stock Chrome captured the desktop/mobile views.'
