@@ -44,6 +44,11 @@ LEVELS = {
 }
 POINTS = {"none": 0, "minor": 5, "moderate": 25, "severe": 50}
 SCREEN_NAMES = ("desktop_top", "desktop_mid", "mobile_top", "mobile_mid")
+FOCUSED_RECHECK_CUES = (
+    "fixed_width_desktop", "constrained_column_desktop", "small_body_text",
+    "dense_paragraphs", "mobile_horizontal_clipping", "horizontal_scroll_needed",
+    "mobile_navigation_clipped",
+)
 
 
 def design_freshness_evidence(cue_answers: dict, cue_evidence: dict,
@@ -66,6 +71,81 @@ def design_freshness_evidence(cue_answers: dict, cue_evidence: dict,
     if evidence_notes:
         return "; ".join(evidence_notes[:4])
     return justification or "No dated-design cues were identified in the desktop or mobile views."
+
+
+def request_nim_focused_recheck(api_key: str, state: dict, assets: dict) -> tuple[dict, dict]:
+    """Reassess likely layout/readability misses when the broad checklist says no to everything."""
+    prompt = (
+        "A broad visual checklist produced no positive cues. Independently inspect these screenshots from scratch; "
+        "do not copy or assume those earlier answers. Focus only on the seven listed cues. Compare the desktop "
+        "content bounds with the screenshot edges, and inspect whether mobile content or navigation is cut off at "
+        "the left/right image boundary. A narrow centered desktop page with broad empty side margins can be a "
+        "constrained-column cue even if the site also adapts to mobile. Visible text cut by the mobile screenshot "
+        "edge is horizontal clipping even if the page can scroll vertically. Answer NO only when the visible image "
+        "shows that the cue is absent; use not_visible only when the relevant area is not shown. Provide evidence "
+        "for every answer, including NO, citing the screenshot and what you see. Return JSON only in this shape: "
+        '{"cue_answers":{"fixed_width_desktop":"yes|no|not_visible",'
+        '"constrained_column_desktop":"yes|no|not_visible",'
+        '"small_body_text":"yes|no|not_visible",'
+        '"dense_paragraphs":"yes|no|not_visible",'
+        '"mobile_horizontal_clipping":"yes|no|not_visible",'
+        '"horizontal_scroll_needed":"yes|no|not_visible",'
+        '"mobile_navigation_clipped":"yes|no|not_visible"},'
+        '"cue_evidence":{"fixed_width_desktop":"...",'
+        '"constrained_column_desktop":"...","small_body_text":"...",'
+        '"dense_paragraphs":"...","mobile_horizontal_clipping":"...",'
+        '"horizontal_scroll_needed":"...","mobile_navigation_clipped":"..."}}'
+    )
+    screen_names = tuple(name for name in ("desktop_top", "desktop_mid", "mobile_top", "mobile_mid")
+                         if name in state.get("screenshots", {}))
+    content = [{"type": "text", "text": prompt}]
+    for name in screen_names:
+        ref = state["screenshots"][name]
+        content.append({"type": "text", "text": f"Screenshot: {name}"})
+        content.append({"type": "image_url", "image_url": {
+            "url": "data:image/jpeg;base64," + assets[ref]["data_base64"]
+        }})
+    body = {
+        "model": REQUESTED_MODEL,
+        "messages": [{"role": "user", "content": content}],
+        "temperature": 0.0, "top_p": 1.0, "max_tokens": 1200,
+        "stream": False, "chat_template_kwargs": {"enable_thinking": False},
+    }
+    request = Request(API_URL, data=json.dumps(body).encode("utf-8"), headers={
+        "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+        "Accept": "application/json",
+    }, method="POST")
+    try:
+        with urlopen(request, timeout=180) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        raise RuntimeError(f"NVIDIA NIM focused visual recheck returned HTTP {exc.code}; response body suppressed.") from None
+    except URLError as exc:
+        raise RuntimeError(f"NVIDIA NIM focused visual recheck failed ({type(exc.reason).__name__}).") from None
+    choices = payload.get("choices") if isinstance(payload, dict) else None
+    if not choices:
+        raise ValueError("NVIDIA NIM focused visual recheck returned no completion.")
+    response_text = (choices[0].get("message") or {}).get("content") or ""
+    if isinstance(response_text, list):
+        response_text = "".join(part.get("text", "") for part in response_text if isinstance(part, dict))
+    parsed = parse_json_object(response_text, lambda obj: "cue_answers" in obj and "cue_evidence" in obj)
+    answers = parsed.get("cue_answers") or {}
+    evidence = parsed.get("cue_evidence") or {}
+    for cue_id in FOCUSED_RECHECK_CUES:
+        choice = str(answers.get(cue_id) or "").strip().lower()
+        if choice not in {"yes", "no", "not_visible"}:
+            raise ValueError(f"NVIDIA NIM focused recheck returned invalid {cue_id} answer.")
+        note = str(evidence.get(cue_id) or "").strip()
+        if not note:
+            raise ValueError(f"NVIDIA NIM focused recheck omitted evidence for {cue_id}.")
+        answers[cue_id] = choice
+        evidence[cue_id] = note[:500]
+    return {
+        "model": payload.get("model") or body["model"],
+        "cue_answers": answers,
+        "cue_evidence": evidence,
+        "merged_positive_cues": [],
+    }, payload.get("usage") or {}
 
 
 def request_nim(api_key: str, state: dict, assets: dict) -> dict:
@@ -137,6 +217,28 @@ def request_nim(api_key: str, state: dict, assets: dict) -> dict:
         if choice not in {"yes", "no", "not_visible"}:
             raise ValueError(f"NVIDIA NIM returned invalid {cue_id} answer.")
         cue_answers[cue_id] = choice
+    focused_recheck = None
+    focused_recheck_usage = {}
+    if all(cue_answers[cue_id] == "no" for cue_id in all_cue_ids):
+        try:
+            focused_recheck, focused_recheck_usage = request_nim_focused_recheck(
+                api_key, state, assets
+            )
+            for cue_id in FOCUSED_RECHECK_CUES:
+                if focused_recheck["cue_answers"][cue_id] == "yes":
+                    cue_answers[cue_id] = "yes"
+                    cue_evidence[cue_id] = focused_recheck["cue_evidence"][cue_id]
+                    focused_recheck["merged_positive_cues"].append(cue_id)
+            focused_recheck["status"] = (
+                "positive_cues_merged" if focused_recheck["merged_positive_cues"]
+                else "completed_no_positive_cues"
+            )
+        except Exception as exc:
+            focused_recheck = {
+                "status": "failed",
+                "error": f"{type(exc).__name__}: {exc}",
+                "merged_positive_cues": [],
+            }
     missing_positive_evidence = [cue_id for cue_id in all_cue_ids
                                  if cue_answers[cue_id] == "yes"
                                  and not str(cue_evidence.get(cue_id) or "").strip()]
@@ -245,6 +347,8 @@ def request_nim(api_key: str, state: dict, assets: dict) -> dict:
     return {
         "model": payload.get("model") or body["model"],
         "usage": payload.get("usage") or {},
+        "focused_recheck": focused_recheck,
+        "focused_recheck_usage": focused_recheck_usage,
         "answers": answers,
         "calibration_cues": calibration_cues,
         "cue_answers": cue_answers,
@@ -609,6 +713,8 @@ def evaluate(record: dict, screenshot_dir: Path, api_key: str, replicate_count: 
             "answers": answers,
             "cue_answers": response.get("cue_answers"),
             "cue_evidence": response.get("cue_evidence"),
+            "focused_recheck": response.get("focused_recheck"),
+            "focused_recheck_usage": response.get("focused_recheck_usage"),
             "design_freshness_justification": response.get("design_freshness_justification"),
             "factors": factors,
             "scoring": scored,
@@ -631,6 +737,8 @@ def evaluate(record: dict, screenshot_dir: Path, api_key: str, replicate_count: 
                         "usage": response.get("usage"), "answers": answers,
                         "cue_answers": response.get("cue_answers"),
                         "cue_evidence": response.get("cue_evidence"),
+                        "focused_recheck": response.get("focused_recheck"),
+                        "focused_recheck_usage": response.get("focused_recheck_usage"),
                         "design_freshness_justification": response.get("design_freshness_justification"),
                         "calibration_cues": response.get("calibration_cues"),
                         "scoring": scored})

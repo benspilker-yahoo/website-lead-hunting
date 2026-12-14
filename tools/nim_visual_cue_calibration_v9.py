@@ -143,8 +143,9 @@ def make_cue_prompt(business: str, website: str, page_flow_context: str) -> str:
         "Inspect desktop_mid, mobile_mid, desktop_lower, and mobile_lower when supplied.",
     )
     prompt += (
-        "\nOUTPUT COMPACTNESS: include every requested cue key exactly once. For YES or NOT_VISIBLE cues, keep each evidence note "
-        "to at most 20 words and cite the screenshot plus visible element, or identify the missing area/view. NO cues need no evidence. "
+        "\nOUTPUT COMPACTNESS: include every requested cue key exactly once. Keep every evidence note to at most 20 words. "
+        "For YES, cite the screenshot plus visible cue; for NO, cite the visible detail that rules it out; for NOT_VISIBLE, "
+        "identify the missing area/view. Never answer NO by default. "
         "Keep the design_freshness_justification under 25 words. Do not omit later cue groups."
     )
     return prompt

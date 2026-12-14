@@ -543,6 +543,30 @@ def reuse_chrome_xvfb_nim_screenshots(run_dir: Path, candidate: dict,
                   f"{viewport}_bottom_text_detail",
                   "2x enlarged lower half of the bottom screenshot; scroll position unverified")
 
+    # Share the exact validated top/mid images used by ChatGPT. NIM still gets
+    # its additional lower/bottom and scroll-sequence evidence, but provider
+    # comparisons no longer mix different desktop viewport heights or mid crops.
+    shared_dir = review_dir / "website-review"
+    image_by_name = {
+        f"{item.get('viewport')}_{item.get('view')}": item
+        for item in images if isinstance(item, dict)
+    }
+    for view in ("desktop_top", "desktop_mid", "mobile_top", "mobile_mid"):
+        shared = shared_dir / f"{view}.jpg"
+        if not shared.is_file():
+            continue
+        target = screenshots_dir / f"{view}.jpg"
+        shutil.copy2(shared, target)
+        from PIL import Image
+        with Image.open(target) as image:
+            width, height = image.size
+        image_by_name[view].update({
+            "path": str(target),
+            "source_dimensions": {"width": width, "height": height},
+            "capture_status": "shared_chatgpt_validated_capture",
+            "crop": "identical validated screenshot supplied to the ChatGPT review",
+        })
+
     desktop_manifest = source_manifest.get("viewports", {}).get("desktop") or {}
     desktop_scroll = (desktop_manifest.get("views") or {}).get("desktop_scroll") or {}
     save_jpeg(source_image("desktop", desktop_scroll.get("file") or "desktop_scroll.png"),
