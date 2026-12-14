@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import time
 from urllib.parse import urlparse
 
@@ -51,7 +52,7 @@ def main() -> int:
             raise RuntimeError(f"Required command not found: {command}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    profile = args.output_dir / "chrome-profile"
+    profile = Path(tempfile.mkdtemp(prefix="chrome-xvfb-profile-"))
     chrome = subprocess.Popen([
         "google-chrome", "--no-first-run", "--no-default-browser-check",
         "--disable-session-crashed-bubble", "--user-data-dir=" + str(profile),
@@ -126,6 +127,7 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             chrome.kill()
             chrome.wait()
+        shutil.rmtree(profile, ignore_errors=True)
     return 0
 
 

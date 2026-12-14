@@ -76,6 +76,8 @@ jobs:
               "${viewport}_scroll_3.png" "${viewport}_scroll_4.png" \
               -tile 2x2 -geometry 720x500+8+24 -set label '%f' \
               "${viewport}_scroll_sequence.jpg"
+            convert "${viewport}_bottom.png" -gravity south -crop '100%x50%+0+0' +repage \
+              -resize 200% "${viewport}_bottom_text_detail.jpg"
             cd - >/dev/null
           done
       - name: Upload Chrome screenshots and probe reports
