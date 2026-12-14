@@ -80,7 +80,9 @@ def request_nim_focused_recheck(api_key: str, state: dict, assets: dict) -> tupl
         "do not copy or assume those earlier answers. Focus only on the seven listed cues. Compare the desktop "
         "content bounds with the screenshot edges, and inspect whether mobile content or navigation is cut off at "
         "the left/right image boundary. A narrow centered desktop page with broad empty side margins can be a "
-        "constrained-column cue even if the site also adapts to mobile. Visible text cut by the mobile screenshot "
+        "constrained-column cue even if the site also adapts to mobile. Mark fixed_width_desktop yes only when the "
+        "desktop evidence and mobile screenshots together show a rigid content width that does not fit the phone; "
+        "a narrow but responsive desktop column alone is not enough. Visible text cut by the mobile screenshot "
         "edge is horizontal clipping even if the page can scroll vertically. Answer NO only when the visible image "
         "shows that the cue is absent; use not_visible only when the relevant area is not shown. Provide evidence "
         "for every answer, including NO, citing the screenshot and what you see. Return JSON only in this shape: "
@@ -219,7 +221,7 @@ def request_nim(api_key: str, state: dict, assets: dict) -> dict:
         cue_answers[cue_id] = choice
     focused_recheck = None
     focused_recheck_usage = {}
-    if all(cue_answers[cue_id] == "no" for cue_id in all_cue_ids):
+    if not any(cue_answers[cue_id] == "yes" for cue_id in all_cue_ids):
         try:
             focused_recheck, focused_recheck_usage = request_nim_focused_recheck(
                 api_key, state, assets
