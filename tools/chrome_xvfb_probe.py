@@ -1,85 +1,132 @@
 #!/usr/bin/env python3
-"""Open Woody's public homepage in stock Chrome under Xvfb and save the screen."""
+"""Capture ordinary stock-Chrome page views from an Xvfb desktop."""
+
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
+from pathlib import Path
 import shutil
 import subprocess
-import tempfile
 import time
-from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlparse
 
 
-def chrome_window_titles() -> list[str]:
-    result = subprocess.run(["wmctrl", "-l"], check=False, capture_output=True, text=True)
-    return [line.split(maxsplit=3)[-1] for line in result.stdout.splitlines() if line.strip()]
+ALLOWED_HOSTS = {
+    "woodyscarmel.com", "www.woodyscarmel.com",
+    "fisherslandscapelighting.com", "www.fisherslandscapelighting.com",
+    "hometownredesign.com", "www.hometownredesign.com",
+}
+
+
+def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, check=check, text=True, capture_output=True)
+
+
+def capture(path: Path) -> dict:
+    result = run("import", "-window", "root", str(path), check=False)
+    if result.returncode != 0 or not path.is_file():
+        raise RuntimeError(f"X11 screenshot failed: {result.stderr.strip()}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    dimensions = run("identify", "-format", "%wx%h", str(path)).stdout
+    return {"file": path.name, "sha256": digest, "image_dimensions": dimensions}
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default="https://www.woodyscarmel.com/")
-    parser.add_argument("--output-dir", type=Path, default=Path("artifacts/chrome-xvfb"))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--viewport", choices=("desktop", "mobile"), required=True)
+    parser.add_argument("--width", type=int, required=True)
+    parser.add_argument("--height", type=int, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
 
-    parts = urlsplit(args.url)
-    if (parts.scheme != "https" or (parts.hostname or "").lower() not in
-            {"woodyscarmel.com", "www.woodyscarmel.com"}):
-        parser.error("This diagnostic is restricted to Woody's Carmel HTTPS homepage")
+    parsed = urlparse(args.url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
+        parser.error("URL must be HTTPS on one of the configured diagnostic hosts")
+    for command in ("google-chrome", "xdotool", "import", "identify"):
+        if shutil.which(command) is None:
+            raise RuntimeError(f"Required command not found: {command}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    screenshot = args.output_dir / "chrome-xvfb.png"
-    profile = Path(tempfile.mkdtemp(prefix="chrome-xvfb-profile-"))
-    chrome = shutil.which("google-chrome") or shutil.which("google-chrome-stable")
-    if not chrome:
-        raise RuntimeError("Google Chrome executable was not found")
+    profile = args.output_dir / "chrome-profile"
+    chrome = subprocess.Popen([
+        "google-chrome", "--no-first-run", "--no-default-browser-check",
+        "--disable-session-crashed-bubble", "--user-data-dir=" + str(profile),
+        f"--window-size={args.width},{args.height}", "--kiosk", "--app=" + args.url,
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=os.environ.copy())
 
-    process = subprocess.Popen([
-        chrome,
-        "--no-first-run",
-        "--no-default-browser-check",
-        f"--user-data-dir={profile}",
-        "--window-size=1440,1000",
-        f"--app={args.url}",
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    title = ""
-    deadline = time.monotonic() + 30
     try:
-        while time.monotonic() < deadline:
-            titles = chrome_window_titles()
-            page_titles = [value for value in titles
-                           if value and "Google Chrome" not in value and "New Tab" not in value]
-            if page_titles:
-                title = page_titles[0]
-                break
-            if process.poll() is not None:
+        window_id = None
+        for _ in range(60):
+            if chrome.poll() is not None:
+                raise RuntimeError(f"Chrome exited early with status {chrome.returncode}")
+            found = run("xdotool", "search", "--onlyvisible", "--class", "chrome", check=False)
+            if found.returncode == 0 and found.stdout.strip():
+                window_id = found.stdout.strip().splitlines()[-1]
                 break
             time.sleep(0.5)
+        if window_id is None:
+            raise RuntimeError("Could not find the visible Chrome window")
+        run("xdotool", "windowactivate", "--sync", window_id, check=False)
+        time.sleep(12)  # Allow ordinary page scripts and images to settle.
+        run("xdotool", "mousemove", str(args.width // 2), str(args.height // 2))
 
-        time.sleep(2)
-        subprocess.run(["import", "-window", "root", str(screenshot)], check=True, timeout=20)
+        # Capture four sequential scroll stages, retaining every individual frame.
+        sequence = []
+        for index in range(1, 5):
+            run("xdotool", "click", "5")
+            time.sleep(1.5)
+            sequence.append(capture(args.output_dir / f"{args.viewport}_scroll_{index}.png"))
+
+        # Reset, then take the canonical top/mid/lower/bottom views.
+        run("xdotool", "key", "Home")
+        time.sleep(1.5)
+        views = {"top": capture(args.output_dir / f"{args.viewport}_top.png")}
+        for name in ("mid", "lower"):
+            run("xdotool", "key", "Page_Down")
+            time.sleep(1.5)
+            views[name] = capture(args.output_dir / f"{args.viewport}_{name}.png")
+        run("xdotool", "key", "End")
+        time.sleep(1.5)
+        views["bottom"] = capture(args.output_dir / f"{args.viewport}_bottom.png")
+
+        # Extra desktop-only view expected in NIM's expanded set.
+        if args.viewport == "desktop":
+            run("xdotool", "key", "Home")
+            time.sleep(1)
+            run("xdotool", "key", "Page_Down")
+            time.sleep(1.5)
+            views["desktop_scroll"] = capture(args.output_dir / "desktop_scroll.png")
+
+        manifest = {
+            "url": args.url,
+            "viewport": args.viewport,
+            "requested_screen_dimensions": f"{args.width}x{args.height}",
+            "capture_method": "Stock Google Chrome GUI under Xvfb; X11 root-window screenshots; xdotool keyboard/wheel scrolling",
+            "views": views,
+            "scroll_sequence": sequence,
+            "limitations": [
+                "Mobile uses a narrow desktop Chrome window; no mobile user agent or touch emulation was applied.",
+                "Scroll positions are driven by X11 input and are not DOM-verified; short pages can repeat views.",
+                "This probe does not run the assessment, broken-image audit, or mobile-navigation interaction audit.",
+            ],
+        }
+        (args.output_dir / "capture-manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({"url": args.url, "viewport": args.viewport,
+                          "views": len(views), "scroll_frames": len(sequence),
+                          "manifest": str(args.output_dir / "capture-manifest.json")}, indent=2))
     finally:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
-
-    report = {
-        "browser": "Google Chrome launched directly, without Playwright or WebDriver",
-        "display": "Xvfb headed GUI",
-        "url": args.url,
-        "window_title": title or None,
-        "screenshot": screenshot.as_posix(),
-        "screenshot_saved": screenshot.is_file(),
-        "blocked_page_title": bool(title and "cloudflare" in title.casefold()),
-    }
-    (args.output_dir / "probe.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(report, indent=2))
-    return 0 if screenshot.is_file() else 1
+        chrome.terminate()
+        try:
+            chrome.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            chrome.kill()
+            chrome.wait()
+    return 0
 
 
 if __name__ == "__main__":

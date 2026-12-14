@@ -2,6 +2,15 @@ name: Chrome Xvfb website probe
 
 on:
   workflow_dispatch:
+    inputs:
+      site:
+        description: Site to capture
+        required: true
+        type: choice
+        options:
+          - woodys
+          - fishers
+          - hometown
 
 permissions:
   contents: read
@@ -9,7 +18,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Check out workflow code
         uses: actions/checkout@v5
@@ -20,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install --yes ca-certificates curl gnupg imagemagick xvfb x11-apps wmctrl
+          sudo apt-get install --yes ca-certificates curl gnupg imagemagick xvfb x11-apps xdotool
           curl --fail --silent --show-error https://dl.google.com/linux/linux_signing_key.pub \
             | gpg --dearmor \
             | sudo tee /usr/share/keyrings/google-chrome.gpg >/dev/null
@@ -42,16 +51,38 @@ jobs:
           else
             echo 'ipify_reported_ip=unavailable'
           fi
-      - name: Open Woody's homepage in stock Chrome under Xvfb
+      - name: Capture desktop and mobile views in stock Chrome
+        shell: bash
+        env:
+          SITE: ${{ inputs.site }}
         run: |
-          mkdir -p artifacts/chrome-xvfb
+          set -euo pipefail
+          case "$SITE" in
+            woodys) URL='https://www.woodyscarmel.com/' ;;
+            fishers) URL='https://fisherslandscapelighting.com/' ;;
+            hometown) URL='https://hometownredesign.com/' ;;
+            *) echo "Unknown site: $SITE" >&2; exit 2 ;;
+          esac
+          mkdir -p artifacts/chrome-xvfb/desktop artifacts/chrome-xvfb/mobile
           xvfb-run --auto-servernum --server-args='-screen 0 1440x1000x24' \
-            python tools/chrome_xvfb_probe.py --output-dir artifacts/chrome-xvfb
-      - name: Upload Chrome screenshot and probe report
+            python tools/chrome_xvfb_probe.py --url "$URL" --viewport desktop --width 1440 --height 1000 \
+              --output-dir artifacts/chrome-xvfb/desktop
+          xvfb-run --auto-servernum --server-args='-screen 0 390x844x24' \
+            python tools/chrome_xvfb_probe.py --url "$URL" --viewport mobile --width 390 --height 844 \
+              --output-dir artifacts/chrome-xvfb/mobile
+          for viewport in desktop mobile; do
+            cd "artifacts/chrome-xvfb/$viewport"
+            montage "${viewport}_scroll_1.png" "${viewport}_scroll_2.png" \
+              "${viewport}_scroll_3.png" "${viewport}_scroll_4.png" \
+              -tile 2x2 -geometry 720x500+8+24 -set label '%f' \
+              "${viewport}_scroll_sequence.jpg"
+            cd - >/dev/null
+          done
+      - name: Upload Chrome screenshots and probe reports
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: chrome-xvfb-woody-${{ github.run_id }}
+          name: chrome-xvfb-${{ inputs.site }}-${{ github.run_id }}
           path: artifacts/chrome-xvfb/
           if-no-files-found: warn
           retention-days: 7
