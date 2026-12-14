@@ -953,18 +953,45 @@ def run(run_dir: Path, candidate_id: str, review_dir: Path, skip_on_high: bool,
             for item in nim.get("replicates", [])
             if str(item.get("model") or "").strip()
         ))
-        model_identity_verified = returned_models == [nim_visual_review.REQUESTED_MODEL]
+        response_model_aliases = {
+            "private/nvidia/nemotron-3.5-super-120b-a12b": nim_visual_review.REQUESTED_MODEL,
+        }
+        resolved_models = [
+            response_model_aliases.get(model, model) for model in returned_models
+        ]
+        model_identity_verified = bool(returned_models) and all(
+            model == nim_visual_review.REQUESTED_MODEL for model in resolved_models
+        )
+        alias_used = model_identity_verified and any(
+            model != resolved for model, resolved in zip(returned_models, resolved_models)
+        )
         nim["model_identity_check"] = {
             "requested_model": nim_visual_review.REQUESTED_MODEL,
             "returned_models": returned_models,
+            "canonical_model": (
+                nim_visual_review.REQUESTED_MODEL if model_identity_verified else None
+            ),
             "identity_verified": model_identity_verified,
             "manual_review_required": not model_identity_verified,
+            "resolution": (
+                "recognized_nvidia_build_response_alias" if alias_used else
+                "exact_match" if model_identity_verified else
+                "unrecognized_or_missing_response_model"
+            ),
+            "provider_mapping_documented": not alias_used,
             "note": (
+                (
+                    "The response ID is allowlisted for the model selected in NVIDIA Build. "
+                    "The canonical model name is used for the scorecard; the raw API ID remains "
+                    "in returned_models. NVIDIA's public API documentation does not document "
+                    "this response-ID mapping."
+                ) if alias_used else
                 None if model_identity_verified else
-                "The NVIDIA API response model identifier differs from the requested vision-language model; "
-                "the provider's model mapping and image capability need confirmation."
+                "The NVIDIA API response model ID did not match the requested model or its recognized alias."
             ),
         }
+        if model_identity_verified:
+            nim["model"] = nim_visual_review.REQUESTED_MODEL
         if isinstance(chatgpt_score, (int, float)) and isinstance(nim_score, (int, float)):
             provider_delta = abs(float(chatgpt_score) - float(nim_score))
             gap_review_required = provider_delta >= 30

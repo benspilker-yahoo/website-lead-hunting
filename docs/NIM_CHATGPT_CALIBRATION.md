@@ -4,6 +4,8 @@
 
 Measure how closely NIM agrees with ChatGPT on the same visual evidence, while separately measuring whether NIM's additional screenshot views improve the assessment. Do not tune scoring rules against a candidate and then count that same candidate as independent validation.
 
+The requested NIM model is `nvidia/nemotron-3.5-super-vl-120b-a12b`, matching NVIDIA Build's displayed model name. Its hosted completion response currently reports `private/nvidia/nemotron-3.5-super-120b-a12b`. The workflow recognizes only this exact response ID as an alias for the configured model, records the canonical name in the scorecard, and preserves the raw ID in `returned_models`. NVIDIA's public API documentation does not document the alias; other or missing response IDs remain unverified and require manual review.
+
 ## Why a paired run is needed
 
 The normal GitHub review gives ChatGPT four screenshots (desktop/mobile top and mid). NIM uses nine fresh views (those four plus desktop/mobile lower and true bottom views, and a scrolled desktop view). Differences between those scores can come from the model, the screenshots, or both. Compare the models on identical files first; then compare NIM's four-view and nine-view results to measure the added-view effect.
