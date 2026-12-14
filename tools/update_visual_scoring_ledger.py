@@ -375,7 +375,11 @@ def commit_update(repo: Path, branch: str, event: dict) -> dict:
                 raise RuntimeError(f"Could not refresh private scoring branch: {fetched.stderr.strip()}")
             git(repo, "reset", "--hard", "FETCH_HEAD")
         update = apply_event(repo, event)
-        paths = ["scores/SCORING_MASTER.csv", "scores/HIGH_MEDIUM_CANDIDATES.csv"]
+        prefix = f"{event['provider'].upper()}_" if event["provider"] in {"Jev", "NIM"} else ""
+        paths = [
+            f"scores/{prefix}SCORING_MASTER.csv",
+            f"scores/{prefix}HIGH_MEDIUM_CANDIDATES.csv",
+        ]
         if (repo / "scores" / "visual_review_replicates").is_dir():
             paths.append("scores/visual_review_replicates")
         git(repo, "add", "--", *paths)

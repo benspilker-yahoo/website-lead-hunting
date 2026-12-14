@@ -99,31 +99,57 @@ def merge(ledger_path: Path, results_dir: Path, candidate_ids: list[str],
         chatgpt_aggregate = (final_review.get("chatgpt_aggregate")
                             if isinstance(final_review, dict) else None)
         has_provider_comparison = isinstance(chatgpt_aggregate, dict)
+        nim_fallback_slots = (final_review.get("nim_fallback_slots") or []
+                              if isinstance(final_review, dict) else [])
+        has_valid_nim_fallback = bool(
+            has_provider_comparison
+            and nim_fallback_slots
+            and final_review.get("final_scoring_provider") == "ChatGPT+NIM"
+            and final_review.get("scorecard_validation_status") == "valid"
+            and final_review.get("site_outcome") in {"pass", "medium", "high"}
+            and result.get("status") == "passed"
+        )
         if has_provider_comparison:
-            review = {
-                "candidate_id": candidate_id,
-                "visual_opportunity_score": chatgpt_aggregate.get("visual_opportunity_score"),
-                "site_outcome": chatgpt_aggregate.get("site_outcome", "uncertain"),
-                "replicate_scores": chatgpt_aggregate.get("replicate_scores"),
-                "replicate_reviews": chatgpt_aggregate.get("replicate_reviews"),
-                "replicate_count_required": chatgpt_aggregate.get("replicate_count_required", 3),
-                "replicates_completed": chatgpt_aggregate.get("replicates_completed"),
-                "replicate_statuses": chatgpt_aggregate.get("replicate_statuses"),
-                "successful_partial_replicates": chatgpt_aggregate.get("successful_partial_replicates", []),
-                "scorecard_validation_status": chatgpt_aggregate.get("scorecard_validation_status"),
-                "review_execution_status": chatgpt_aggregate.get("review_execution_status"),
-                "errors": chatgpt_aggregate.get("errors", []),
-            }
             chatgpt_status = envelope.get("chatgpt_status") or chatgpt_aggregate.get("status") or "retry-needed"
-            status = chatgpt_status if chatgpt_status in {"passed", "failed", "retry-needed"} else "retry-needed"
-            result = {
-                "status": chatgpt_aggregate.get("status", status),
-                "review_execution_status": chatgpt_aggregate.get("review_execution_status"),
-                "scorecard_validation_status": chatgpt_aggregate.get("scorecard_validation_status"),
-                "site_outcome": chatgpt_aggregate.get("site_outcome", "uncertain"),
-                "errors": chatgpt_aggregate.get("errors", []),
-                "review": review,
-            }
+            if has_valid_nim_fallback:
+                # The NIM runner has already built and validated the effective
+                # three-slot result. Keep the provider-specific ChatGPT
+                # aggregate nested for provenance, but use the effective
+                # ChatGPT+NIM scorecard as the site's final assessment.
+                review = final_review
+                status = "passed"
+                result = {
+                    "status": "passed",
+                    "review_execution_status": final_review.get("review_execution_status"),
+                    "scorecard_validation_status": final_review.get("scorecard_validation_status"),
+                    "site_outcome": final_review.get("site_outcome"),
+                    "errors": final_review.get("errors", []),
+                    "review": review,
+                }
+            else:
+                review = {
+                    "candidate_id": candidate_id,
+                    "visual_opportunity_score": chatgpt_aggregate.get("visual_opportunity_score"),
+                    "site_outcome": chatgpt_aggregate.get("site_outcome", "uncertain"),
+                    "replicate_scores": chatgpt_aggregate.get("replicate_scores"),
+                    "replicate_reviews": chatgpt_aggregate.get("replicate_reviews"),
+                    "replicate_count_required": chatgpt_aggregate.get("replicate_count_required", 3),
+                    "replicates_completed": chatgpt_aggregate.get("replicates_completed"),
+                    "replicate_statuses": chatgpt_aggregate.get("replicate_statuses"),
+                    "successful_partial_replicates": chatgpt_aggregate.get("successful_partial_replicates", []),
+                    "scorecard_validation_status": chatgpt_aggregate.get("scorecard_validation_status"),
+                    "review_execution_status": chatgpt_aggregate.get("review_execution_status"),
+                    "errors": chatgpt_aggregate.get("errors", []),
+                }
+                status = chatgpt_status if chatgpt_status in {"passed", "failed", "retry-needed"} else "retry-needed"
+                result = {
+                    "status": chatgpt_aggregate.get("status", status),
+                    "review_execution_status": chatgpt_aggregate.get("review_execution_status"),
+                    "scorecard_validation_status": chatgpt_aggregate.get("scorecard_validation_status"),
+                    "site_outcome": chatgpt_aggregate.get("site_outcome", "uncertain"),
+                    "errors": chatgpt_aggregate.get("errors", []),
+                    "review": review,
+                }
         else:
             review = final_review
             status = envelope.get("chatgpt_status") or envelope.get("status")
@@ -146,7 +172,7 @@ def merge(ledger_path: Path, results_dir: Path, candidate_ids: list[str],
             final_score = final_review.get("visual_opportunity_score") if isinstance(final_review, dict) else None
             row["visual_review_comparison_last"] = {
                 "overall_status": envelope.get("overall_status") or envelope.get("status"),
-                "chatgpt_status": status,
+                "chatgpt_status": envelope.get("chatgpt_status") or status,
                 "nim_status": envelope.get("nim_status") or (
                     (final_review.get("nim_assessment") or {}).get("status") if has_nim_record else "not_run"),
                 "nim_score": envelope.get("nim_score"),
@@ -183,11 +209,20 @@ def merge(ledger_path: Path, results_dir: Path, candidate_ids: list[str],
             "review_workflow_run_id": str(review_run_id),
             "automatic_retry_round": automatic_retry_round,
             "retry_request_id": retry_request_id or None,
-            "failure_class": (envelope.get("chatgpt_failure_class") if has_provider_comparison
+            "failure_class": (None if has_valid_nim_fallback else
+                              envelope.get("chatgpt_failure_class") if has_provider_comparison
                               else envelope.get("failure_class")),
+            "chatgpt_status": envelope.get("chatgpt_status") if has_provider_comparison else None,
+            "chatgpt_failure_class": envelope.get("chatgpt_failure_class") if has_provider_comparison else None,
+            "chatgpt_error": envelope.get("chatgpt_error") if has_provider_comparison else None,
+            "nim_status": envelope.get("nim_status") if has_provider_comparison else None,
+            "final_scoring_provider": (final_review.get("final_scoring_provider")
+                                       if has_provider_comparison and isinstance(final_review, dict) else None),
+            "nim_fallback_slots": nim_fallback_slots or None,
             "retry_scope": envelope.get("retry_scope"),
-            "error": ((envelope.get("chatgpt_error") or envelope.get("error")) if has_provider_comparison
-                      else envelope.get("error")) or (result.get("errors") if valid_result else None),
+            "error": (None if has_valid_nim_fallback else
+                      ((envelope.get("chatgpt_error") or envelope.get("error")) if has_provider_comparison
+                       else envelope.get("error")) or (result.get("errors") if valid_result else None)),
         }
         if isinstance(envelope.get("attempts"), list):
             attempt["attempts"] = envelope["attempts"]
