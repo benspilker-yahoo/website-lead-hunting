@@ -121,6 +121,7 @@ def main() -> int:
                       if isinstance(item, dict) and item.get("filename")}
     capture_coverage = context.get("capture_coverage") or {}
     expected_names_from_coverage = set()
+    expected_supplemental_names = set()
     coverage_is_valid = isinstance(capture_coverage, dict)
     for viewport in ("desktop", "mobile"):
         state = (capture_coverage.get(viewport) or {}).get("status")
@@ -133,18 +134,23 @@ def main() -> int:
         elif state == "scroll_position_unverified":
             # Stock Chrome/Xvfb does not expose DOM scroll geometry. The capture
             # runner verifies each declared screenshot is present and readable;
-            # accept its top/mid/lower/bottom set while keeping positions
-            # explicitly unverified in the candidate context.
+            # accept the canonical top/mid upload set while keeping positions
+            # explicitly unverified. Lower/bottom remain supplemental inputs
+            # for NIM, since the logged-out ChatGPT composer blocks later uploads.
             if (capture_coverage.get(viewport) or {}).get("vertical_scroll_range_px") is not None:
                 coverage_is_valid = False
-            view_names = {"top", "mid"}
             if context.get("capture_method") == "google_chrome_xvfb_screenshot_fallback":
-                view_names.update({"lower", "bottom"})
+                expected_supplemental_names.update(
+                    f"{viewport}_{view}.jpg" for view in ("lower", "bottom")
+                )
+            view_names = {"top", "mid"}
             expected_names_from_coverage.update({f"{viewport}_{view}.jpg" for view in view_names})
         else:
             coverage_is_valid = False
     screenshots_confirmed = (
         coverage_is_valid
+        and {item.get("filename") for item in context.get("supplemental_screenshots", [])}
+        == expected_supplemental_names
         and len(screenshot_records) == len(expected_names)
         and expected_names == expected_names_from_coverage
         and uploaded_names == expected_names

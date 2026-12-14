@@ -331,6 +331,7 @@ def main() -> int:
     page_flow = script_audit_summary(candidate).get("visual_page_flow") or {}
     output_dir.mkdir(parents=True, exist_ok=True)
     images: list[dict] = []
+    supplemental_images: list[dict] = []
     viewport_crop_heights = {"desktop": 900, "mobile": 844}
     chrome_capture = candidate.get("chrome_xvfb_capture") or {}
     chrome_viewports = chrome_capture.get("viewports") or {}
@@ -382,7 +383,7 @@ def main() -> int:
                 target = output_dir / f"{viewport}_{view}.jpg"
                 with Image.open(image_path) as source_image:
                     source_size = source_image.size
-                images.append({
+                image_record = {
                     "viewport": viewport,
                     "view": view,
                     "path": str(target),
@@ -398,7 +399,12 @@ def main() -> int:
                                        else "chrome_xvfb_scroll_unverified"),
                     "crop": ("stock Chrome Xvfb top viewport screenshot" if view == "top" else
                              f"stock Chrome Xvfb {view} viewport screenshot; exact document offset unverified"),
-                })
+                }
+                # The logged-out ChatGPT composer accepts the two canonical
+                # views per viewport. Keep Chrome's lower/bottom captures in
+                # the source evidence for NIM, without making the upload step
+                # exceed that composer limit.
+                (images if view in {"top", "mid"} else supplemental_images).append(image_record)
             continue
         live_top = override_dir / f"{viewport}_top.png" if override_dir else None
         live_mid = override_dir / f"{viewport}_mid.png" if override_dir else None
@@ -480,6 +486,11 @@ def main() -> int:
         "script_audit": script_audit_summary(candidate),
         "capture_method": (candidate.get("capture_method") or "saved_full_page_screenshot"),
         "capture_limitations": chrome_capture.get("limitations", []),
+        "supplemental_screenshots": [
+            {"viewport": item["viewport"], "view": item["view"],
+             "filename": item["filename"], "capture_status": item["capture_status"]}
+            for item in supplemental_images
+        ],
         "capture_coverage": {
             viewport: {
                 "status": (
@@ -516,9 +527,9 @@ def main() -> int:
                            if short_page_notes else "")
     if chrome_viewports:
         view_capture_guidance = (
-            "Chrome fallback supplies top, mid, lower, and bottom screenshots for each viewport. The lower and "
-            "bottom images include additional visible page sections; cite their exact filenames when identifying "
-            "content or empty image areas. These are separate X11 PageDown/End views, but exact document offsets "
+            "Chrome fallback captured top, mid, lower, and bottom screenshots per viewport. Only the top and mid "
+            "screenshots are attached for this review; lower and bottom remain supplemental source evidence for "
+            "the NIM review. The attached mid views are separate X11 PageDown/End views, but exact document offsets "
             "and total page height were not verified. Treat them as visible views only. "
             "Do not claim full-page coverage or that unseen sections are clear. The browser DOM, image requests, "
             "and menu interactions were not audited.")
@@ -563,11 +574,11 @@ Confidence: <low|medium|high>
 Desktop top observations:
 - <one observation tied to desktop_top.jpg>
 Desktop mid observations:
-- {"No separate mid view was captured because the page has no vertical scroll range; refer to desktop_top.jpg as the only desktop visual evidence." if "desktop" in short_page_viewports else "one observation tied to the supplied desktop_mid.jpg and any additional lower/bottom desktop captures"}
+- {"No separate mid view was captured because the page has no vertical scroll range; refer to desktop_top.jpg as the only desktop visual evidence." if "desktop" in short_page_viewports else "one observation tied to the supplied desktop_mid.jpg"}
 Mobile top observations:
 - <one observation tied to mobile_top.jpg>
 Mobile mid observations:
-- {"No separate mid view was captured because the page has no vertical scroll range; refer to mobile_top.jpg as the only mobile visual evidence." if "mobile" in short_page_viewports else "one observation tied to the supplied mobile_mid.jpg and any additional lower/bottom mobile captures"}
+- {"No separate mid view was captured because the page has no vertical scroll range; refer to mobile_top.jpg as the only mobile visual evidence." if "mobile" in short_page_viewports else "one observation tied to the supplied mobile_mid.jpg"}
 Desktop observations:
 - {"Summary of the available desktop top screenshot; no separate mid view exists because vertical scrolling is not possible." if "desktop" in short_page_viewports else "summary of both desktop views"}
 Mobile observations:
