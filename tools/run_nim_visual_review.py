@@ -444,6 +444,8 @@ def capture_nim_screenshots(run_dir: Path, candidate_id: str, candidate: dict,
                             review_dir: Path, prior_screenshots_dir: Path | None = None,
                             prior_run_id: str | None = None) -> tuple[Path, dict]:
     """Prefer fresh captures and fall back to a validated prior artifact on capture errors."""
+    if candidate.get("chrome_xvfb_capture"):
+        return reuse_chrome_xvfb_nim_screenshots(run_dir, candidate, review_dir)
     try:
         return capture_nim_screenshots_fresh(run_dir, candidate_id, candidate, review_dir)
     except (RuntimeError, OSError, ValueError, json.JSONDecodeError,
@@ -460,6 +462,95 @@ def capture_nim_screenshots(run_dir: Path, candidate_id: str, candidate: dict,
                 f"Fresh NIM capture failed ({type(fresh_error).__name__}: {fresh_error}); "
                 f"prior screenshots were unavailable or invalid ({type(fallback_error).__name__}: {fallback_error})."
             ) from fresh_error
+
+
+def reuse_chrome_xvfb_nim_screenshots(run_dir: Path, candidate: dict,
+                                      review_dir: Path) -> tuple[Path, dict]:
+    """Build the NIM image set from the direct-URL Chrome fallback artifact."""
+    fallback = candidate.get("chrome_xvfb_capture") or {}
+    manifest_path = (run_dir / str(fallback.get("manifest_path") or "")).resolve()
+    manifest_path.relative_to(run_dir.resolve())
+    source_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    screenshots_dir = review_dir / "nim-screenshots"
+    screenshots_dir.mkdir(parents=True, exist_ok=True)
+    images = []
+
+    def source_image(viewport: str, filename: str) -> Path:
+        path = (manifest_path.parent / viewport / filename).resolve()
+        path.relative_to(run_dir.resolve())
+        if not path.is_file():
+            raise FileNotFoundError(f"Chrome fallback NIM image is missing: {path.name}")
+        return path
+
+    def save_jpeg(source: Path, name: str, viewport: str, view: str,
+                  crop: str, **metadata) -> Path:
+        from PIL import Image
+        target = screenshots_dir / f"{name}.jpg"
+        with Image.open(source) as image:
+            image.convert("RGB").save(target, format="JPEG", quality=92, optimize=True)
+            size = image.size
+        images.append({
+            "viewport": viewport, "view": view, "path": str(target),
+            "source_dimensions": {"width": size[0], "height": size[1]},
+            "capture_status": "chrome_xvfb_scroll_position_unverified",
+            "crop": crop, **metadata,
+        })
+        return target
+
+    for viewport in ("desktop", "mobile"):
+        view_manifest = source_manifest.get("viewports", {}).get(viewport) or {}
+        views = view_manifest.get("views") or {}
+        for view in ("top", "mid", "lower", "bottom"):
+            item = views.get(view) or {}
+            source = source_image(viewport, item.get("file") or f"{viewport}_{view}.png")
+            save_jpeg(source, f"{viewport}_{view}", viewport, view,
+                      "stock Chrome Xvfb viewport screenshot; exact scroll offset was not DOM-verified")
+        for index in range(1, 5):
+            source = source_image(viewport, f"{viewport}_scroll_{index}.png")
+            save_jpeg(source, f"{viewport}_scroll_{index}", viewport,
+                      f"{viewport}_scroll_{index}",
+                      "retained staged X11 wheel-scroll screenshot; exact offset was not DOM-verified")
+        source = source_image(viewport, f"{viewport}_scroll_sequence.jpg")
+        save_jpeg(source, f"{viewport}_scroll_sequence", viewport, f"{viewport}_scroll_sequence",
+                  "2x2 contact sheet of the four X11 wheel-scroll frames")
+        source = source_image(viewport, f"{viewport}_bottom_text_detail.jpg")
+        save_jpeg(source, f"{viewport}_bottom_text_detail", viewport,
+                  f"{viewport}_bottom_text_detail",
+                  "2x enlarged lower half of the bottom screenshot; scroll position unverified")
+
+    desktop_manifest = source_manifest.get("viewports", {}).get("desktop") or {}
+    desktop_scroll = (desktop_manifest.get("views") or {}).get("desktop_scroll") or {}
+    save_jpeg(source_image("desktop", desktop_scroll.get("file") or "desktop_scroll.png"),
+              "desktop_scroll", "desktop", "desktop_scroll",
+              "stock Chrome PageDown screenshot; exact document offset was not DOM-verified")
+    capture_coverage = {
+        viewport: {"status": "scroll_position_unverified", "vertical_scroll_range_px": None}
+        for viewport in ("desktop", "mobile")
+    }
+    manifest = {
+        "method_version": "visual-only-v9.24-chrome-xvfb",
+        "capture_method": source_manifest.get("capture_method"),
+        "capture_limitations": source_manifest.get("limitations", []),
+        "images": images,
+        "capture_coverage": capture_coverage,
+        "recapture_manifest": {"capture_method": source_manifest.get("capture_method"),
+                               "scroll_position_verified": False},
+        "mobile_navigation_audit": {
+            "status": "not_assessed",
+            "method": "not_run",
+            "evidence": "The GUI-only Chrome fallback did not inspect or click the mobile navigation control.",
+        },
+        "desktop_scroll_capture": {"status": "captured_scroll_position_unverified"},
+        "scroll_sequence": [
+            {"viewport": viewport, "scroll_position_verified": False,
+             "frames": [f"{viewport}_scroll_{index}" for index in range(1, 5)]}
+            for viewport in ("desktop", "mobile")
+        ],
+    }
+    (screenshots_dir / "input-manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return screenshots_dir, manifest
 
 
 def build_effective_replicates(review_dir: Path, candidate_id: str, result: dict,
@@ -659,6 +750,12 @@ def run(run_dir: Path, candidate_id: str, review_dir: Path, skip_on_high: bool,
             "broken_images": broken_image_audit_factor(candidate),
         }
         page_flow_context = str(summarize_page_flow(nim_manifest.get("images", [])))
+        if nim_manifest.get("capture_method") == "Google Chrome stable GUI under Xvfb; screenshots captured with X11 tools":
+            page_flow_context += (
+                "\nChrome/Xvfb fallback note: scroll positions and page height were not DOM-verified. "
+                "The staged wheel sequence may repeat or include incomplete captures; do not use it to infer "
+                "page length or unseen content. The mobile navigation interaction was not assessed."
+            )
         short_page_viewports = [
             viewport for viewport, coverage in (nim_manifest.get("capture_coverage") or {}).items()
             if isinstance(coverage, dict) and coverage.get("status") == "short_page_no_mid_view"

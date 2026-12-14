@@ -8,6 +8,7 @@ import csv
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import socket
 import subprocess
@@ -20,9 +21,11 @@ from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 if __package__:
     from .site_audit import PageObserver, load_lazy_images, run_site_checks
     from .page_flow import inspect_page_flow
+    from .apply_chrome_xvfb_fallback import capture_chrome_xvfb_views
 else:  # Supports the workflow's direct `python tools/lead_hunt.py` invocation.
     from site_audit import PageObserver, load_lazy_images, run_site_checks
     from page_flow import inspect_page_flow
+    from apply_chrome_xvfb_fallback import capture_chrome_xvfb_views
 
 
 
@@ -638,6 +641,92 @@ async def assess_site(page, result: dict, query: dict, run_dir: Path,
         metrics["http_status"] = response.status if response else None
         metrics["final_url"] = final_url
         metrics["https"] = final_url_uses_https(final_url)
+        fallback_enabled = os.environ.get("CHROME_XVFB_FALLBACK_ENABLED", "false").strip().casefold() in {
+            "1", "true", "yes", "on",
+        }
+        if response is not None and response.status == 403 and fallback_enabled:
+            try:
+                fallback_dir = run_dir / "screenshots" / "chrome-xvfb" / slugify(final_host)
+                fallback_manifest = await asyncio.to_thread(
+                    capture_chrome_xvfb_views, url, fallback_dir)
+                manifest_path = fallback_dir / "capture-manifest.json"
+                chrome_capture = {
+                    "manifest_path": manifest_path.relative_to(run_dir).as_posix(),
+                    "viewports": {
+                        viewport: {
+                            "top_path": (fallback_dir / viewport /
+                                         manifest["views"]["top"]["file"]).resolve()
+                                .relative_to(Path.cwd().resolve()).as_posix(),
+                            "mid_path": (fallback_dir / viewport /
+                                         manifest["views"]["mid"]["file"]).resolve()
+                                .relative_to(Path.cwd().resolve()).as_posix(),
+                            "scroll_position_verified": False,
+                        }
+                        for viewport, manifest in fallback_manifest["viewports"].items()
+                    },
+                }
+                screenshot_records = {}
+                for viewport, width, height in (("desktop", 1440, 1000), ("mobile", 390, 844)):
+                    top_path = fallback_dir / viewport / f"{viewport}_top.png"
+                    screenshot_records[viewport] = {
+                        "status": "saved",
+                        "path": top_path.resolve().relative_to(Path.cwd().resolve()).as_posix(),
+                        "mode": "chrome_xvfb_viewport_screenshot",
+                        "final_url": url,
+                        "viewport": {"width": width, "height": height},
+                    }
+                checks = {
+                    "status": "unknown",
+                    "site_availability": {
+                        "status": "not_confirmed_by_browser_metadata",
+                        "source": "google_chrome_xvfb_screenshots",
+                        "evidence": "Chrome screenshots were saved, but the GUI-only fallback did not read the page title or HTTP response.",
+                    },
+                    "broken_images": {
+                        "status": "screenshot_fallback",
+                        "screenshot_fallback_allowed": True,
+                        "scope_note": "Only images visible in the supplied screenshots were assessed; no image request audit ran.",
+                    },
+                    "capture_fallback": {
+                        "reason": "playwright_http_403",
+                        "capture_manifest": chrome_capture["manifest_path"],
+                        "dom_audit_status": "not_run",
+                    },
+                }
+                logger and logger.emit("direct_site_chrome_fallback_completed",
+                                      query_index=query.get("query_index"), domain=final_host,
+                                      screenshot_count=21, browser="google_chrome_stable_xvfb")
+                return {
+                    "site_check_status": "captured_screenshots_only",
+                    "domain": final_host,
+                    "final_url": url,
+                    "site_title": "",
+                    "capture_method": "google_chrome_xvfb_screenshot_fallback",
+                    "capture_fallback_reason": "playwright_http_403",
+                    "playwright_http_status": 403,
+                    "automated_priority": "uncertain",
+                    "website_opportunity_score": None,
+                    "hero_media": {"status": "uncertain", "trigger_views": ["desktop", "mobile"]},
+                    "visual_review_trigger": True,
+                    "score_basis": "Screenshot-only fallback; automated browser and site checks were unavailable after the Playwright 403.",
+                    "signals": {},
+                    "technical_priority_before_email_bonus": None,
+                    "email_opportunity_bonus_points": 0,
+                    "opportunity_signals": {},
+                    "evidence": {"http_status": 403, "final_url": url,
+                                 "capture_fallback": chrome_capture, "site_checks": checks},
+                    "screenshots": screenshot_records,
+                    "chrome_xvfb_capture": chrome_capture,
+                    "site_checks": checks,
+                    "evidence_confidence": "limited",
+                    "hermes_visual_review": "pending",
+                    "human_review": "pending",
+                }
+            except Exception as fallback_error:
+                if logger:
+                    logger.emit("direct_site_chrome_fallback_failed",
+                                query_index=query.get("query_index"), domain=final_host,
+                                exception_type=type(fallback_error).__name__)
         metrics["title"] = await page.title()
         image_loading = await load_lazy_images(page)
         metrics["desktop"] = await page_metrics(page)

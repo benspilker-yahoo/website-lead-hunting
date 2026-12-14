@@ -331,6 +331,8 @@ def main() -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
     images: list[dict] = []
     viewport_crop_heights = {"desktop": 900, "mobile": 844}
+    chrome_capture = candidate.get("chrome_xvfb_capture") or {}
+    chrome_viewports = chrome_capture.get("viewports") or {}
     for viewport in ("desktop", "mobile"):
         record = screenshot_record.get(viewport) or {}
         if override_dir is None and (record.get("status") != "saved" or not record.get("path")):
@@ -341,6 +343,43 @@ def main() -> int:
             raise FileNotFoundError(
                 f"Saved {viewport} screenshot is unavailable in the downloaded lead-hunt artifact"
             )
+        chrome_views = chrome_viewports.get(viewport) or {}
+        if override_dir is None and chrome_views:
+            if chrome_views.get("scroll_position_verified") is not False:
+                raise ValueError(f"Chrome fallback {viewport} capture must explicitly mark scroll as unverified")
+            for view in ("top", "mid"):
+                relative_path = chrome_views.get(f"{view}_path")
+                image_path = resolve_screenshot(relative_path or "", run_dir)
+                if image_path is None:
+                    raise FileNotFoundError(f"Chrome fallback {viewport} {view} screenshot is unavailable")
+                with Image.open(image_path) as image:
+                    validate_source_viewport(viewport, image.width, image.height, image_path)
+                    if image.height < viewport_crop_heights[viewport]:
+                        raise ValueError(f"Chrome fallback {viewport} {view} screenshot is too short")
+                    image.crop((0, 0, image.width, viewport_crop_heights[viewport])).convert("RGB").save(
+                        output_dir / f"{viewport}_{view}.jpg", format="JPEG", quality=90, optimize=True
+                    )
+                target = output_dir / f"{viewport}_{view}.jpg"
+                with Image.open(image_path) as source_image:
+                    source_size = source_image.size
+                images.append({
+                    "viewport": viewport,
+                    "view": view,
+                    "path": str(target),
+                    "filename": target.name,
+                    "source_path": str(image_path),
+                    "bytes": target.stat().st_size,
+                    "source_dimensions": {"width": source_size[0], "height": source_size[1]},
+                    "uploaded_dimensions": {"width": source_size[0],
+                                            "height": viewport_crop_heights[viewport]},
+                    "source_top_px": None,
+                    "scrollable_height_px": None,
+                    "capture_status": ("chrome_xvfb_top_view" if view == "top"
+                                       else "chrome_xvfb_scroll_unverified"),
+                    "crop": ("stock Chrome Xvfb top viewport screenshot" if view == "top"
+                             else "stock Chrome Xvfb PageDown viewport screenshot; exact document offset unverified"),
+                })
+            continue
         live_top = override_dir / f"{viewport}_top.png" if override_dir else None
         live_mid = override_dir / f"{viewport}_mid.png" if override_dir else None
         if live_top and live_mid and live_top.is_file() and live_mid.is_file():
@@ -419,13 +458,19 @@ def main() -> int:
         "website_url": candidate.get("final_url") or candidate.get("canonical_url"),
         "site_title": candidate.get("site_title"),
         "script_audit": script_audit_summary(candidate),
+        "capture_method": (candidate.get("capture_method") or "saved_full_page_screenshot"),
+        "capture_limitations": chrome_capture.get("limitations", []),
         "capture_coverage": {
             viewport: {
-                "status": ("short_page_no_mid_view" if viewport in short_page_viewports
-                           else "mid_view_expected"),
-                "vertical_scroll_range_px": int(
-                    ((captures_by_viewport.get(viewport) or {}).get("scroll_validation") or {})
-                    .get("scrollable_range_px", 0)
+                "status": (
+                    "short_page_no_mid_view" if viewport in short_page_viewports else
+                    "scroll_position_unverified" if (chrome_viewports.get(viewport) or {}) else
+                    "mid_view_expected"
+                ),
+                "vertical_scroll_range_px": (
+                    None if (chrome_viewports.get(viewport) or {}) else
+                    int(((captures_by_viewport.get(viewport) or {}).get("scroll_validation") or {})
+                        .get("scrollable_range_px", 0))
                 ),
             }
             for viewport in ("desktop", "mobile")
@@ -449,8 +494,19 @@ def main() -> int:
         )
     short_page_guidance = ("\nSHORT-PAGE COVERAGE:\n" + "\n".join(short_page_notes) + "\n"
                            if short_page_notes else "")
+    if chrome_viewports:
+        view_capture_guidance = (
+            "Top images show page starts. Chrome fallback mid images are separate views after a PageDown input; "
+            "exact document offsets and total page height were not verified. Treat them as visible views only. "
+            "Do not claim full-page coverage or that unseen sections are clear. The browser DOM, image requests, "
+            "and menu interactions were not audited.")
+    else:
+        view_capture_guidance = (
+            "Top images show page starts. Mid images target substantial project/gallery/service imagery using "
+            "page-flow evidence, then the first substantial below-fold image, then a scroll fallback. "
+            "Treat structured audit data as automated evidence, never as visually verified.")
     screenshot_names = [item["filename"] for item in context["screenshots"]]
-    instructions = f"""Assess this local-business website as a potential redesign lead. Use only the screenshots listed in `candidate-context.json` and the supplied structured script audit; do not browse or infer unseen facts. Top images show page starts. Mid images, when supplied, target substantial project/gallery/service imagery using page-flow evidence, then the first substantial below-fold image, then a scroll fallback. A viewport marked `short_page_no_mid_view` has no mid image because the page has zero vertical scroll range; use its top image as the only visual evidence for that viewport. Treat audit data as automated evidence, never as visually verified.
+    instructions = f"""Assess this local-business website as a potential redesign lead. Use only the screenshots listed in `candidate-context.json` and the supplied structured script audit; do not browse or infer unseen facts. {view_capture_guidance} A viewport marked `short_page_no_mid_view` has no mid image because the page has zero vertical scroll range; use its top image as the only visual evidence for that viewport.
 {short_page_guidance}
 
 SHARED CUE CHECKLIST: {SHARED_CUE_CHECKLIST}

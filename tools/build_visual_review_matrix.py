@@ -63,7 +63,7 @@ def select_eligible_candidates(run_dir: Path, limit: int = MAX_CANDIDATES,
             raise ValueError(f"Expected a JSON object in {ledger_path}:{line_number}")
         candidate_id = row.get("candidate_id")
         if (not isinstance(candidate_id, str) or not CANDIDATE_ID.fullmatch(candidate_id)
-                or row.get("site_check_status") != "loaded"
+                or row.get("site_check_status") not in {"loaded", "captured_screenshots_only"}
                 or not is_visual_review_eligible(row, scan_init_pass=scan_init_pass)
                 or has_valid_visual_score(row)):
             continue

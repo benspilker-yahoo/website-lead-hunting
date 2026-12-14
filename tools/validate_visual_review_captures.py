@@ -86,15 +86,17 @@ def validate(manifest_path: Path, recapture_manifest_path: Path | None = None,
             errors.append(f"{viewport}: a distinct mid screenshot is required when vertical scrolling is possible")
             continue
 
-        offset = int(mid.get("source_top_px") or 0)
-        scrollable_height = int(mid.get("scrollable_height_px") or 0)
-        page_required = required_scroll(minimum_scroll_px, scrollable_height)
-        if offset < page_required:
-            errors.append(
-                f"{viewport}: mid crop moved only {offset}px (needs at least {page_required}px "
-                f"for this page; standard target is {minimum_scroll_px}px); "
-                f"source scroll range was {scrollable_height}px"
-            )
+        scroll_unverified = mid.get("capture_status") == "chrome_xvfb_scroll_unverified"
+        if not scroll_unverified:
+            offset = int(mid.get("source_top_px") or 0)
+            scrollable_height = int(mid.get("scrollable_height_px") or 0)
+            page_required = required_scroll(minimum_scroll_px, scrollable_height)
+            if offset < page_required:
+                errors.append(
+                    f"{viewport}: mid crop moved only {offset}px (needs at least {page_required}px "
+                    f"for this page; standard target is {minimum_scroll_px}px); "
+                    f"source scroll range was {scrollable_height}px"
+                )
 
         top_path = Path(top.get("path", ""))
         mid_path = Path(mid.get("path", ""))

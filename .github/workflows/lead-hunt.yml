@@ -43,6 +43,11 @@ on:
         required: true
         default: false
         type: boolean
+      chrome_xvfb_fallback:
+        description: "Use stock Chrome under Xvfb when a target site returns HTTP 403 to Playwright"
+        required: false
+        default: true
+        type: boolean
       campaign_key:
         description: "Managed by the campaign coordinator; leave blank for a standalone batch"
         required: false
@@ -129,6 +134,22 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m playwright install chromium
 
+      - name: Install stock Chrome and Xvfb tools for blocked-site captures
+        if: inputs.chrome_xvfb_fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install --yes ca-certificates curl gnupg imagemagick xvfb x11-apps xdotool
+          curl --fail --silent --show-error https://dl.google.com/linux/linux_signing_key.pub \
+            | gpg --dearmor \
+            | tee /usr/share/keyrings/google-chrome.gpg >/dev/null
+          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main' \
+            | tee /etc/apt/sources.list.d/google-chrome.list >/dev/null
+          apt-get update
+          apt-get install --yes google-chrome-stable
+          google-chrome --version
+
       - name: Run offline regression checks
         run: python -m unittest discover -s tests -v
 
@@ -162,6 +183,7 @@ jobs:
           MAX_QUERIES: ${{ inputs.max_queries }}
           MAX_SITES_PER_QUERY: ${{ inputs.max_sites_per_query }}
           CAPTURE_GOOGLE_EVIDENCE: ${{ inputs.capture_google_evidence }}
+          CHROME_XVFB_FALLBACK_ENABLED: ${{ inputs.chrome_xvfb_fallback }}
           CAMPAIGN_KEY: ${{ inputs.campaign_key }}
           CAMPAIGN_BATCH: ${{ inputs.campaign_batch }}
           CAMPAIGN_ATTEMPT: ${{ inputs.campaign_attempt }}

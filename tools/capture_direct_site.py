@@ -239,6 +239,8 @@ async def capture_one(args: argparse.Namespace) -> dict:
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as output:
             output.write(f"candidate_id={candidate_id}\n")
+            if not record.get("capture_error"):
+                output.write("capture_method=playwright\n")
             if record.get("capture_failure_class"):
                 output.write(f"capture_failure_class={record['capture_failure_class']}\n")
     print(json.dumps({"run_key": args.run_key, "candidate_id": candidate_id,

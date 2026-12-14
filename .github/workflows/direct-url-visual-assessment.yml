@@ -37,6 +37,11 @@ on:
         required: false
         default: false
         type: boolean
+      chrome_xvfb_fallback:
+        description: Use stock Chrome under Xvfb after Playwright receives an HTTP 403
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   actions: write
@@ -57,6 +62,7 @@ jobs:
     outputs:
       run_key: ${{ steps.capture.outputs.run_key }}
       candidate_id: ${{ steps.capture.outputs.candidate_id }}
+      capture_method: ${{ steps.chrome_fallback.outputs.capture_method || steps.capture.outputs.capture_method }}
     steps:
       - name: Check out public workflow code
         uses: actions/checkout@v5
@@ -182,6 +188,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           PLAYWRIGHT_HEADLESS: "false"
         shell: bash
+        continue-on-error: true
         run: |
           RUN_KEY="direct-$(python -c 'import re,sys; from urllib.parse import urlsplit; host=(urlsplit(sys.argv[1]).hostname or "site").lower().removeprefix("www."); print(re.sub(r"[^a-z0-9]+", "-", host).strip("-")[:40] or "site")' "$WEBSITE_URL")-$RUN_ID"
           echo "run_key=$RUN_KEY" >> "$GITHUB_OUTPUT"
@@ -194,6 +201,43 @@ jobs:
             --category "$CATEGORY" \
             --city "$CITY" \
             --github-output "$GITHUB_OUTPUT"
+
+      - name: Install stock Chrome and Xvfb tools for the blocked-site fallback
+        if: ${{ inputs.chrome_xvfb_fallback && steps.capture.outputs.capture_failure_class == 'site_http_403' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install --yes ca-certificates curl gnupg imagemagick xvfb x11-apps xdotool
+          curl --fail --silent --show-error https://dl.google.com/linux/linux_signing_key.pub \
+            | gpg --dearmor \
+            | tee /usr/share/keyrings/google-chrome.gpg >/dev/null
+          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main' \
+            | tee /etc/apt/sources.list.d/google-chrome.list >/dev/null
+          apt-get update
+          apt-get install --yes google-chrome-stable
+          google-chrome --version
+
+      - name: Capture desktop/mobile screenshots with stock Chrome
+        id: chrome_fallback
+        if: ${{ inputs.chrome_xvfb_fallback && steps.capture.outputs.capture_failure_class == 'site_http_403' }}
+        env:
+          RUN_KEY: ${{ steps.capture.outputs.run_key }}
+          CANDIDATE_ID: ${{ steps.capture.outputs.candidate_id }}
+          WEBSITE_URL: ${{ inputs.website_url }}
+        shell: bash
+        run: |
+          python tools/apply_chrome_xvfb_fallback.py \
+            --run-dir "runs/$RUN_KEY" \
+            --candidate-id "$CANDIDATE_ID" \
+            --website-url "$WEBSITE_URL" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Stop if neither browser produced usable screenshots
+        if: ${{ always() && steps.capture.outcome == 'failure' && steps.chrome_fallback.outcome != 'success' }}
+        run: |
+          echo 'Playwright capture failed and the Chrome/Xvfb fallback did not complete.' >&2
+          exit 1
 
       - name: Commit the text candidate record to private ChatGPT results
         if: ${{ always() && steps.capture.outputs.run_key != '' }}
@@ -228,6 +272,7 @@ jobs:
           RUN_KEY: ${{ steps.capture.outputs.run_key }}
           CANDIDATE_ID: ${{ steps.capture.outputs.candidate_id }}
           CAPTURE_FAILURE_CLASS: ${{ steps.capture.outputs.capture_failure_class }}
+          CAPTURE_METHOD: ${{ steps.chrome_fallback.outputs.capture_method || steps.capture.outputs.capture_method }}
           WEBSITE_URL: ${{ inputs.website_url }}
         run: |
           {
@@ -236,9 +281,13 @@ jobs:
             echo "- URL: $WEBSITE_URL"
             echo "- Private run key: `$RUN_KEY`"
             echo "- Source artifact: `lead-hunt-$RUN_KEY-${{ github.run_id }}`"
-            if [[ -n "$CAPTURE_FAILURE_CLASS" ]]; then
+            echo "- Capture method: **${CAPTURE_METHOD:-unknown}**"
+            if [[ "$CAPTURE_METHOD" == "google_chrome_xvfb_screenshot_fallback" ]]; then
+              echo '- Playwright returned HTTP 403; stock Chrome captured the desktop/mobile views.'
+              echo '- Browser DOM checks and exact scroll offsets are unavailable; visual review will use the captured screenshots and state those limits.'
+            elif [[ -n "$CAPTURE_FAILURE_CLASS" ]]; then
               echo "- Capture result: **$CAPTURE_FAILURE_CLASS**"
-              echo '- ChatGPT was not sent screenshots; this is a target-site capture failure.'
+              echo '- No browser produced usable screenshots; visual review was not queued.'
               echo '- If the site remains blocked from GitHub runners, supply fresh local captures with `local_capture_dir` to the ChatGPT visual-review batch workflow.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
@@ -258,15 +307,21 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           RUN_KEY: ${{ needs.capture.outputs.run_key }}
           CANDIDATE_ID: ${{ needs.capture.outputs.candidate_id }}
+          CAPTURE_METHOD: ${{ needs.capture.outputs.capture_method }}
           SOURCE_RUN_ID: ${{ github.run_id }}
         shell: bash
         run: |
+          REFRESH_SCREENSHOTS=true
+          if [[ "$CAPTURE_METHOD" == "google_chrome_xvfb_screenshot_fallback" ]]; then
+            REFRESH_SCREENSHOTS=false
+          fi
           payload=$(jq -n \
             --arg ref "$REF_NAME" \
             --arg run_key "$RUN_KEY" \
             --arg source_run_id "$SOURCE_RUN_ID" \
             --arg candidate_id "$CANDIDATE_ID" \
-            '{ref:$ref,inputs:{review_run_key:$run_key,review_source_run_id:$source_run_id,review_candidate_ids:$candidate_id,ScanInitPass:"true",refresh_screenshots:"true",automatic_retry_round:"0",retry_request_id:"",city_campaign_key:""}}')
+            --argjson refresh_screenshots "$REFRESH_SCREENSHOTS" \
+            '{ref:$ref,inputs:{review_run_key:$run_key,review_source_run_id:$source_run_id,review_candidate_ids:$candidate_id,ScanInitPass:"true",refresh_screenshots:$refresh_screenshots,automatic_retry_round:"0",retry_request_id:"",city_campaign_key:""}}')
           curl --fail --silent --show-error \
             -X POST \
             -H "Accept: application/vnd.github+json" \

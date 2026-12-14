@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 
 ALLOWED_HOSTS = {
@@ -42,16 +42,22 @@ def main() -> int:
     parser.add_argument("--width", type=int, required=True)
     parser.add_argument("--height", type=int, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--allow-any-public-host", action="store_true",
+                        help="Allow a URL already validated as public by the calling workflow")
     args = parser.parse_args()
 
     parsed = urlparse(args.url)
-    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
-        parser.error("URL must be HTTPS on one of the configured diagnostic hosts")
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        parser.error("URL must use HTTP(S) and include a hostname")
+    if not args.allow_any_public_host and parsed.hostname not in ALLOWED_HOSTS:
+        parser.error("URL host is not in the configured diagnostic host list")
     for command in ("google-chrome", "xdotool", "import", "identify"):
         if shutil.which(command) is None:
             raise RuntimeError(f"Required command not found: {command}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    parts = urlsplit(args.url)
+    safe_manifest_url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
     profile = Path(tempfile.mkdtemp(prefix="chrome-xvfb-profile-"))
     chrome = subprocess.Popen([
         "google-chrome", "--no-first-run", "--no-default-browser-check",
@@ -103,7 +109,7 @@ def main() -> int:
             views["desktop_scroll"] = capture(args.output_dir / "desktop_scroll.png")
 
         manifest = {
-            "url": args.url,
+            "url": safe_manifest_url,
             "viewport": args.viewport,
             "requested_screen_dimensions": f"{args.width}x{args.height}",
             "capture_method": "Stock Google Chrome GUI under Xvfb; X11 root-window screenshots; xdotool keyboard/wheel scrolling",
@@ -117,7 +123,7 @@ def main() -> int:
         }
         (args.output_dir / "capture-manifest.json").write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        print(json.dumps({"url": args.url, "viewport": args.viewport,
+        print(json.dumps({"url": safe_manifest_url, "viewport": args.viewport,
                           "views": len(views), "scroll_frames": len(sequence),
                           "manifest": str(args.output_dir / "capture-manifest.json")}, indent=2))
     finally:
