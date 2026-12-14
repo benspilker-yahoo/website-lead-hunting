@@ -428,6 +428,7 @@ jobs:
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
           REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
           REVIEW_SOURCE_RUN_ID: ${{ needs.plan.outputs.source_run_id }}
+          REVIEW_WORKFLOW_RUN_ID: ${{ github.run_id }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
           PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
           SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
@@ -452,7 +453,7 @@ jobs:
             --source-run-id "$REVIEW_SOURCE_RUN_ID" \
             --capture-directory "$REVIEW_DIR/website-review" \
             --attempt-root "$ATTEMPT_ROOT" \
-            "${restore_args[@]}"
+            "${restore_args[@]}" > "$REVIEW_DIR/replicate-restore.json"
 
           update_scoring_ledger() {
             local replicate="$1"
@@ -594,6 +595,8 @@ jobs:
           review_dir = Path(sys.argv[1])
           aggregate_rc = int(sys.argv[2])
           aggregate = json.loads((review_dir / "website-review/review-result.json").read_text(encoding="utf-8"))
+          restore_path = review_dir / "replicate-restore.json"
+          restore = json.loads(restore_path.read_text(encoding="utf-8")) if restore_path.is_file() else {}
           attempts = []
           for path in sorted((review_dir / "attempts").glob("*/attempt-status.json"), key=lambda p: int(p.parent.name)):
               attempts.append(json.loads(path.read_text(encoding="utf-8")))
@@ -602,6 +605,9 @@ jobs:
           status = "passed" if aggregate_rc == 0 else "retry-needed" if retryable else "failed"
           envelope = {
               "candidate_id": review_dir.name,
+              "assessment_id": restore.get("assessment_id"),
+              "capture_fingerprint": restore.get("capture_fingerprint"),
+              "review_workflow_run_id": __import__("os").environ.get("REVIEW_WORKFLOW_RUN_ID"),
               "status": status,
               "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "failure_class": next((item.get("failure_class") for item in incomplete if item.get("failure_class")), None),
@@ -747,6 +753,9 @@ jobs:
               "source_artifact_outcome": os.environ.get("SOURCE_ARTIFACT_OUTCOME"),
               "prepare_outcome": os.environ.get("PREPARE_OUTCOME"),
               "chatgpt_status": chatgpt_status,
+              "assessment_id": (review_envelope or {}).get("assessment_id") if isinstance(review_envelope, dict) else None,
+              "capture_fingerprint": (review_envelope or {}).get("capture_fingerprint") if isinstance(review_envelope, dict) else None,
+              "review_workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
               "chatgpt_failure_class": chatgpt_failure_class,
               "chatgpt_error": chatgpt_error,
               "retry_scope": ((review_envelope or {}).get("retry_scope")
@@ -793,6 +802,8 @@ jobs:
   merge_reviews:
     needs: [plan, review_site]
     if: always() && needs.plan.result == 'success' && needs.plan.outputs.selected_count != '0'
+    outputs:
+      artifact_download_result: ${{ steps.download_reviews.outcome }}
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -825,6 +836,7 @@ jobs:
         run: python tools/private_results.py copy-in --private-repo private-results --config-repo private-config
 
       - name: Download per-candidate review artifacts
+        id: download_reviews
         uses: actions/download-artifact@v7
         continue-on-error: true
         with:
@@ -990,3 +1002,105 @@ jobs:
           done
           echo "City campaign callback could not be dispatched after three attempts." >&2
           exit 1
+
+  record_workflow_failure:
+    needs: [plan, review_site, merge_reviews]
+    if: >-
+      always() && github.ref_name == 'git-chatgpt' &&
+      !startsWith(inputs.review_run_key, 'nim-calibration-v9-') &&
+      (needs.plan.result == 'failure' || needs.plan.result == 'cancelled' ||
+       needs.merge_reviews.outputs.artifact_download_result == 'failure' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.selected_count != '0' &&
+        (needs.review_site.result != 'success' || needs.merge_reviews.result != 'success')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out workflow utilities
+        uses: actions/checkout@v5
+
+      - name: Check out private operations data
+        uses: actions/checkout@v5
+        with:
+          repository: hometownredesignsites/website-lead-hunting-operations
+          ref: git-chatgpt
+          path: operations-data
+          token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
+
+      - name: Persist workflow-level assessment failure
+        env:
+          RUN_ID: ${{ github.run_id }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_KEY: ${{ needs.plan.outputs.run_key }}
+          SOURCE_RUN_ID: ${{ needs.plan.outputs.source_run_id }}
+          CANDIDATE_IDS: ${{ needs.plan.outputs.candidate_ids }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          REVIEW_RESULT: ${{ needs.review_site.result }}
+          MERGE_RESULT: ${{ needs.merge_reviews.result }}
+          ARTIFACT_DOWNLOAD_RESULT: ${{ needs.merge_reviews.outputs.artifact_download_result }}
+          SELECTED_COUNT: ${{ needs.plan.outputs.selected_count }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.error, urllib.request
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          statuses = {
+              "plan": os.environ["PLAN_RESULT"],
+              "review_site": os.environ["REVIEW_RESULT"],
+              "merge_reviews": os.environ["MERGE_RESULT"],
+              "artifact_download": os.environ.get("ARTIFACT_DOWNLOAD_RESULT") or "not run",
+          }
+          bad = {"failure", "cancelled", "timed_out"}
+          status = "cancelled" if "cancelled" in statuses.values() else "failed"
+          diagnostics = {"jobs": [], "collection_error": None}
+          request = urllib.request.Request(
+              f"https://api.github.com/repos/{os.environ['REPOSITORY']}/actions/runs/{os.environ['RUN_ID']}/jobs?per_page=100",
+              headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                       "X-GitHub-Api-Version": "2022-11-28"})
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  payload = json.load(response)
+              for job in payload.get("jobs", []):
+                  failed_steps = [{"name": step.get("name"), "number": step.get("number"), "conclusion": step.get("conclusion")}
+                                  for step in job.get("steps", []) if step.get("conclusion") in bad]
+                  if job.get("conclusion") in bad or failed_steps:
+                      diagnostics["jobs"].append({"name": job.get("name"), "status": job.get("status"),
+                          "conclusion": job.get("conclusion"), "html_url": job.get("html_url"), "failed_steps": failed_steps})
+          except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+              diagnostics["collection_error"] = str(exc)
+          record = {
+              "schema_version": 1,
+              "record_type": "assessment_workflow_failure",
+              "workflow": "ChatGPT visual review batch",
+              "workflow_run_id": os.environ["RUN_ID"],
+              "workflow_run_attempt": os.environ["RUN_ATTEMPT"],
+              "workflow_run_url": os.environ["RUN_URL"],
+              "run_key": os.environ.get("RUN_KEY") or None,
+              "source_lead_hunt_run_id": os.environ.get("SOURCE_RUN_ID") or None,
+              "selected_count": os.environ.get("SELECTED_COUNT") or None,
+              "candidate_ids": os.environ.get("CANDIDATE_IDS") or None,
+              "status": status,
+              "failed_stages": {name: value for name, value in statuses.items() if value in bad or (name == "artifact_download" and value == "failure")},
+              "stage_results": statuses,
+              "diagnostics": diagnostics,
+              "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+          }
+          path = Path("operations-data/runs/_assessment_workflow_failures") / f"{record['workflow_run_id']}.json"
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print(f"Persisted workflow failure record: {path}")
+          PY
+
+          cd operations-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase --autostash origin git-chatgpt
+          git add runs/_assessment_workflow_failures/${{ github.run_id }}.json
+          git commit -m "observability: record failed visual review workflow ${{ github.run_id }}"
+          git push origin HEAD:git-chatgpt
