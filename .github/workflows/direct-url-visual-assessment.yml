@@ -80,10 +80,15 @@ jobs:
         env:
           WEBSITE_URL: ${{ inputs.website_url }}
         run: |
-          if runner_egress_ip="$(curl --fail --silent --show-error --max-time 10 https://ifconfig.me/ip)"; then
-            echo "runner_egress_ip=$runner_egress_ip"
+          if ifconfig_me_ip="$(curl --fail --silent --show-error --max-time 10 https://ifconfig.me/ip)"; then
+            echo "ifconfig_me_reported_ip=$ifconfig_me_ip"
           else
-            echo "runner_egress_ip=unavailable"
+            echo "ifconfig_me_reported_ip=unavailable"
+          fi
+          if ipify_ip="$(curl --fail --silent --show-error --max-time 10 https://api.ipify.org)"; then
+            echo "ipify_reported_ip=$ipify_ip"
+          else
+            echo "ipify_reported_ip=unavailable"
           fi
           python - <<'PY'
           import os
