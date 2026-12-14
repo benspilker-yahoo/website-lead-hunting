@@ -774,13 +774,31 @@ def run(run_dir: Path, candidate_id: str, review_dir: Path, skip_on_high: bool,
         audit_factors = {
             "broken_images": broken_image_audit_factor(candidate, chatgpt_replicates),
         }
-        page_flow_context = str(summarize_page_flow(nim_manifest.get("images", [])))
-        if nim_manifest.get("capture_method") == "Google Chrome stable GUI under Xvfb; screenshots captured with X11 tools":
-            page_flow_context += (
-                "\nChrome/Xvfb fallback note: scroll positions and page height were not DOM-verified. "
-                "The staged wheel sequence may repeat or include incomplete captures; do not use it to infer "
-                "page length or unseen content. The mobile navigation interaction was not assessed."
+        chrome_xvfb_capture = (
+            nim_manifest.get("capture_method")
+            == "Google Chrome stable GUI under Xvfb; screenshots captured with X11 tools"
+        )
+        if chrome_xvfb_capture:
+            # Chrome/Xvfb records image dimensions, not document scroll offsets.
+            # summarize_page_flow() would mistake a viewport-sized screenshot for
+            # the full document and report mid views at 0px, which is false and
+            # directly conflicts with the staged scroll screenshots.
+            page_flow_context = (
+                "Chrome/Xvfb screenshot sequence: desktop_top, desktop_mid, "
+                "desktop_lower, desktop_bottom and the corresponding mobile views "
+                "are separate captured frames. Their exact document scroll offsets "
+                "and total page heights are unverified and unavailable. Judge each "
+                "image from its visible content; do not assume all views start at "
+                "0px, infer page height from image dimensions, or infer content "
+                "between screenshots."
             )
+            page_flow_context += (
+                " The staged wheel sequence may repeat or include incomplete captures; "
+                "do not use it to infer page length or unseen content. The mobile "
+                "navigation interaction was not assessed."
+            )
+        else:
+            page_flow_context = str(summarize_page_flow(nim_manifest.get("images", [])))
         short_page_viewports = [
             viewport for viewport, coverage in (nim_manifest.get("capture_coverage") or {}).items()
             if isinstance(coverage, dict) and coverage.get("status") == "short_page_no_mid_view"
@@ -904,6 +922,31 @@ def run(run_dir: Path, candidate_id: str, review_dir: Path, skip_on_high: bool,
         )
         mixed_result = apply_nim_fallback_calibration(mixed_result, nim, fallback_map)
         mixed_review = mixed_result.get("review") or {}
+        chatgpt_score = chatgpt_aggregate.get("visual_opportunity_score")
+        nim_score = nim.get("score")
+        if isinstance(chatgpt_score, (int, float)) and isinstance(nim_score, (int, float)):
+            provider_delta = abs(float(chatgpt_score) - float(nim_score))
+            cross_provider_disagreement = {
+                "chatgpt_score": chatgpt_score,
+                "nim_score": nim_score,
+                "absolute_score_delta": round(provider_delta, 2),
+                "review_threshold_points": 30,
+                "review_required": provider_delta >= 30,
+                "resolution": "reported_only_no_score_adjustment",
+            }
+        else:
+            cross_provider_disagreement = {
+                "chatgpt_score": chatgpt_score,
+                "nim_score": nim_score,
+                "absolute_score_delta": None,
+                "review_threshold_points": 30,
+                "review_required": False,
+                "resolution": "comparison_unavailable",
+            }
+        nim["cross_provider_disagreement"] = cross_provider_disagreement
+        (review_dir / "nim-review.json").write_text(
+            json.dumps(nim, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
         mixed_review.update({
             "candidate_id": candidate_id,
             "final_scoring_provider": "ChatGPT+NIM" if fallback_map else "ChatGPT",
