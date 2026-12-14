@@ -28,6 +28,7 @@ from visual_replicate_aggregation import choose_aggregate_score
 
 
 API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+REQUESTED_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 VISUAL_FACTORS = {
     "hero_imagery": "Judge whether relevant, compelling first-view imagery supports the business and its main message. Consider both desktop_top and mobile_top; do not infer missing media from a blank or partially loaded capture.",
     "image_quality": "Judge only visible blur, pixelation, stretching, poor crops, or repeated weak imagery. Do not infer quality from filenames or dimensions.",
@@ -86,7 +87,7 @@ def request_nim(api_key: str, state: dict, assets: dict) -> dict:
             "url": "data:image/jpeg;base64," + assets[ref]["data_base64"]
         }})
     body = {
-        "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "model": REQUESTED_MODEL,
         "messages": [{"role": "user", "content": content}],
         "temperature": 0.0,
         "top_p": 1.0,
@@ -367,7 +368,7 @@ def request_nim_calibration_cues(api_key: str, state: dict, assets: dict) -> tup
         content.append({"type": "image_url", "image_url": {
             "url": "data:image/jpeg;base64," + assets[ref]["data_base64"]
         }})
-    body = {"model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    body = {"model": REQUESTED_MODEL,
             "messages": [{"role": "user", "content": content}],
             "temperature": 0.0, "top_p": 1.0, "max_tokens": 1800,
             "stream": False, "chat_template_kwargs": {"enable_thinking": False}}
@@ -416,7 +417,7 @@ def request_nim_service_card_density(api_key: str, state: dict, assets: dict) ->
         content.append({"type": "image_url", "image_url": {
             "url": "data:image/jpeg;base64," + assets[ref]["data_base64"]
         }})
-    body = {"model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    body = {"model": REQUESTED_MODEL,
             "messages": [{"role": "user", "content": content}],
             "temperature": 0.0, "top_p": 1.0, "max_tokens": 300,
             "stream": False, "chat_template_kwargs": {"enable_thinking": False}}

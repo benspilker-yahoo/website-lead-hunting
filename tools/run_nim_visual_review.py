@@ -924,14 +924,38 @@ def run(run_dir: Path, candidate_id: str, review_dir: Path, skip_on_high: bool,
         mixed_review = mixed_result.get("review") or {}
         chatgpt_score = chatgpt_aggregate.get("visual_opportunity_score")
         nim_score = nim.get("score")
+        returned_models = list(dict.fromkeys(
+            str(item.get("model") or "").strip()
+            for item in nim.get("replicates", [])
+            if str(item.get("model") or "").strip()
+        ))
+        model_identity_verified = returned_models == [nim_visual_review.REQUESTED_MODEL]
+        nim["model_identity_check"] = {
+            "requested_model": nim_visual_review.REQUESTED_MODEL,
+            "returned_models": returned_models,
+            "identity_verified": model_identity_verified,
+            "manual_review_required": not model_identity_verified,
+            "note": (
+                None if model_identity_verified else
+                "The NVIDIA API response model identifier differs from the requested vision-language model; "
+                "the provider's model mapping and image capability need confirmation."
+            ),
+        }
         if isinstance(chatgpt_score, (int, float)) and isinstance(nim_score, (int, float)):
             provider_delta = abs(float(chatgpt_score) - float(nim_score))
+            gap_review_required = provider_delta >= 30
             cross_provider_disagreement = {
                 "chatgpt_score": chatgpt_score,
                 "nim_score": nim_score,
                 "absolute_score_delta": round(provider_delta, 2),
                 "review_threshold_points": 30,
-                "review_required": provider_delta >= 30,
+                "review_required": gap_review_required or not model_identity_verified,
+                "review_reasons": [
+                    reason for condition, reason in (
+                        (gap_review_required, "cross_provider_gap_at_or_above_threshold"),
+                        (not model_identity_verified, "requested_model_identity_unverified"),
+                    ) if condition
+                ],
                 "resolution": "reported_only_no_score_adjustment",
             }
         else:
@@ -940,7 +964,11 @@ def run(run_dir: Path, candidate_id: str, review_dir: Path, skip_on_high: bool,
                 "nim_score": nim_score,
                 "absolute_score_delta": None,
                 "review_threshold_points": 30,
-                "review_required": False,
+                "review_required": not model_identity_verified,
+                "review_reasons": (
+                    ["requested_model_identity_unverified"]
+                    if not model_identity_verified else []
+                ),
                 "resolution": "comparison_unavailable",
             }
         nim["cross_provider_disagreement"] = cross_provider_disagreement
