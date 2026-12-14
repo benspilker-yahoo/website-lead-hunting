@@ -477,7 +477,7 @@ jobs:
           image_args=()
           while IFS= read -r filename; do
             case "$filename" in
-              desktop_top.jpg|desktop_mid.jpg|mobile_top.jpg|mobile_mid.jpg)
+              desktop_top.jpg|desktop_mid.jpg|desktop_lower.jpg|desktop_bottom.jpg|mobile_top.jpg|mobile_mid.jpg|mobile_lower.jpg|mobile_bottom.jpg)
                 image_args+=(--image-file "$REVIEW_DIR/website-review/$filename") ;;
               *) echo "Unexpected screenshot filename in candidate context: $filename" >&2; exit 1 ;;
             esac
