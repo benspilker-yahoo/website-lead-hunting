@@ -1,0 +1,57 @@
+name: Chrome Xvfb website probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out workflow code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Install Google Chrome and Xvfb tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes ca-certificates curl gnupg imagemagick xvfb x11-apps wmctrl
+          curl --fail --silent --show-error https://dl.google.com/linux/linux_signing_key.pub \
+            | gpg --dearmor \
+            | sudo tee /usr/share/keyrings/google-chrome.gpg >/dev/null
+          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main' \
+            | sudo tee /etc/apt/sources.list.d/google-chrome.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install --yes google-chrome-stable
+          google-chrome --version
+      - name: Record egress address
+        shell: bash
+        run: |
+          if address="$(curl --fail --silent --show-error --max-time 10 https://ifconfig.me/ip)"; then
+            echo "ifconfig_me_reported_ip=$address"
+          else
+            echo 'ifconfig_me_reported_ip=unavailable'
+          fi
+          if address="$(curl --fail --silent --show-error --max-time 10 https://api.ipify.org)"; then
+            echo "ipify_reported_ip=$address"
+          else
+            echo 'ipify_reported_ip=unavailable'
+          fi
+      - name: Open Woody's homepage in stock Chrome under Xvfb
+        run: |
+          mkdir -p artifacts/chrome-xvfb
+          xvfb-run --auto-servernum --server-args='-screen 0 1440x1000x24' \
+            python tools/chrome_xvfb_probe.py --output-dir artifacts/chrome-xvfb
+      - name: Upload Chrome screenshot and probe report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: chrome-xvfb-woody-${{ github.run_id }}
+          path: artifacts/chrome-xvfb/
+          if-no-files-found: warn
+          retention-days: 7
