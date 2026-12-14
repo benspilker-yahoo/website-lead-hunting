@@ -97,10 +97,21 @@ def run_stage_once(
 
     def _single_attempt():
         if _chatgpt_requires_sign_in(page):
-            raise ResponseFollowupError(
-                "ChatGPT sign-in gate: sign in to continue; guest review cannot proceed."
-            )
-        composer = find_chat_composer(page, timeout_ms=timeout_ms)
+            metadata["new_chat_fallback_attempted"] = True
+            metadata["new_chat_fallback_reason"] = "initial_sign_in_gate"
+            metadata["new_chat_button_clicked"] = click_new_chat_button_if_visible(page)
+            if metadata["new_chat_button_clicked"]:
+                metadata["new_chat_started"] = True
+                metadata["thread_reused"] = False
+                composer = find_chat_composer(page, timeout_ms=timeout_ms)
+            else:
+                composer = None
+            if composer is None:
+                raise ResponseFollowupError(
+                    "ChatGPT sign-in gate: tried the New chat fallback, but a guest composer was not available."
+                )
+        else:
+            composer = find_chat_composer(page, timeout_ms=timeout_ms)
         if composer is None:
             raise RuntimeError("Could not find composer for stage execution.")
         if image_files:
