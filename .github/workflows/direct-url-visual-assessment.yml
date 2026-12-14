@@ -80,6 +80,11 @@ jobs:
         env:
           WEBSITE_URL: ${{ inputs.website_url }}
         run: |
+          if runner_egress_ip="$(curl --fail --silent --show-error --max-time 10 https://ifconfig.me/ip)"; then
+            echo "runner_egress_ip=$runner_egress_ip"
+          else
+            echo "runner_egress_ip=unavailable"
+          fi
           python - <<'PY'
           import os
           import re
