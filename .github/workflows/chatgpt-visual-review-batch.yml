@@ -336,6 +336,27 @@ jobs:
               --candidate-id "$REVIEW_CANDIDATE_ID" \
               --output-dir "$RECAPTURE_DIR" \
               > "$RECAPTURE_DIR/recapture.log" 2>&1
+          python - "$RECAPTURE_DIR/recapture-manifest.json" "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import sys
+
+          manifest = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          screenshots = {item.get("viewport"): item for item in manifest.get("screenshots", [])
+                         if isinstance(item, dict)}
+          verified = manifest.get("status") == "captured"
+          for viewport in ("desktop", "mobile"):
+              capture = screenshots.get(viewport) or {}
+              check = capture.get("scroll_validation") or {}
+              no_scroll = (check.get("short_page_no_mid_view") is True
+                           and int(check.get("scrollable_range_px", -1)) == 0
+                           and int(check.get("max_observed_scroll_px", -1)) == 0
+                           and int(check.get("capture_scroll_px", -1)) == 0)
+              verified = verified and capture.get("status") == "captured" and (
+                  check.get("verified") is True or no_scroll)
+          with open(sys.argv[2], "a", encoding="utf-8") as output:
+              output.write(f"scroll_verified={str(verified).lower()}\n")
+          print(f"Fresh desktop/mobile scroll verification: {verified}")
+          PY
 
       - name: Prepare this candidate's desktop/mobile screenshot evidence
         id: prepare
@@ -346,6 +367,7 @@ jobs:
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
           RECAPTURE_OUTCOME: ${{ steps.recapture.outcome }}
+          RECAPTURE_SCROLL_VERIFIED: ${{ steps.recapture.outputs.scroll_verified }}
           LOCAL_CAPTURE_DIR: ${{ inputs.local_capture_dir }}
           PRIOR_REVIEW_ARTIFACT_OUTCOME: ${{ steps.prior_review_artifact.outcome }}
         run: |
@@ -380,10 +402,10 @@ jobs:
                "$LOCAL_CAPTURE_DIR/recapture-manifest.json" "$RECAPTURE_DIR/"
             prepare_args+=(--screenshot-override-dir "$RECAPTURE_DIR")
           elif [[ "$RECAPTURE_REQUIRED" == "true" ]]; then
-            if [[ "$RECAPTURE_OUTCOME" != "success" ]]; then
-              echo "Fresh screenshot recapture failed; falling back to the saved screenshots from the source capture artifact."
+            if [[ "$RECAPTURE_OUTCOME" != "success" || "$RECAPTURE_SCROLL_VERIFIED" != "true" ]]; then
+              echo "Fresh screenshot recapture failed scroll verification; falling back to the saved screenshots from the source capture artifact."
               if [[ ! -d "$ARTIFACT_RUN_DIR/screenshots" ]]; then
-                echo "Saved source screenshots are unavailable; cannot fall back after recapture failure." >&2
+                echo "Saved source screenshots are unavailable; cannot fall back after recapture verification failure." >&2
                 exit 1
               fi
             else
@@ -406,6 +428,8 @@ jobs:
           PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
           RECAPTURE_OUTCOME: ${{ steps.recapture.outcome }}
+          RECAPTURE_SCROLL_VERIFIED: ${{ steps.recapture.outputs.scroll_verified }}
+          LOCAL_CAPTURE_DIR: ${{ inputs.local_capture_dir }}
         run: |
           REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID"
           if [[ "$PREPARE_OUTCOME" != "success" ]]; then
@@ -413,7 +437,9 @@ jobs:
             exit 1
           fi
           validation_args=(--manifest "$REVIEW_DIR/website-review/input-manifest.json")
-          if [[ "$RECAPTURE_REQUIRED" == "true" && "$RECAPTURE_OUTCOME" == "success" ]]; then
+          if [[ -n "$LOCAL_CAPTURE_DIR" ]]; then
+            validation_args+=(--recapture-manifest "$REVIEW_DIR/recaptured/recapture-manifest.json")
+          elif [[ "$RECAPTURE_REQUIRED" == "true" && "$RECAPTURE_OUTCOME" == "success" && "$RECAPTURE_SCROLL_VERIFIED" == "true" ]]; then
             validation_args+=(--recapture-manifest "$REVIEW_DIR/recaptured/recapture-manifest.json")
           fi
           python tools/validate_visual_review_captures.py "${validation_args[@]}" \
