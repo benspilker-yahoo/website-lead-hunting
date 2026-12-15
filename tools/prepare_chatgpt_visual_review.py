@@ -26,22 +26,35 @@ def content_aware_mid_position(flow: dict, max_scroll: int, crop_height: int) ->
     # image below the first viewport, then the first substantial image overall.
     terms = ("project", "portfolio", "gallery", "our work", "recent work", "before", "after",
              "remodel", "renovation", "service")
+    minimum_mid_top = min(150, max_scroll)
+
+    def crop_top(item: dict) -> int:
+        image_y = int(item["document_y"])
+        return max(0, min(max_scroll, image_y - int(crop_height * 0.28)))
+
+    def has_relevant_label(item: dict) -> bool:
+        label = " ".join(str(item.get(key) or "") for key in ("alt", "src")).casefold()
+        return any(term in label for term in terms)
+
+    # A relevant image in the hero can be only a few pixels below the page top.
+    # Choosing it produces another top-view crop, which the evidence validator
+    # correctly rejects as insufficient page coverage. Select only images whose
+    # centered crop actually advances far enough down the source page.
     candidate = next((item for item in usable
-                      if any(term in " ".join(str(item.get(key) or "") for key in ("alt", "src")).casefold()
-                             for term in terms)), None)
+                      if has_relevant_label(item) and crop_top(item) >= minimum_mid_top), None)
     if candidate is None:
         candidate = next((item for item in usable
-                          if item["document_y"] >= crop_height * 0.8), None)
-    if candidate is None and usable:
-        candidate = usable[0]
+                          if item["document_y"] >= crop_height * 0.8
+                          and crop_top(item) >= minimum_mid_top), None)
     if candidate:
         image_y = int(candidate["document_y"])
         # Keep the image in the central part of the viewport crop with room
         # around it for the section heading and supporting content.
-        top = max(0, min(max_scroll, image_y - int(crop_height * 0.28)))
+        top = crop_top(candidate)
         return top, (f"content-aware viewport crop centered on first meaningful {candidate.get('type', 'image')} "
                      f"at document y={image_y}px ({candidate.get('alt') or 'no alt text'})")
-    return round(max_scroll * 0.25), "fallback viewport crop at 25% of scroll range; no meaningful image position available"
+    fallback_top = (max_scroll if max_scroll <= 150 else round(max_scroll * 0.25))
+    return fallback_top, "fallback viewport crop below the initial view; no meaningful below-the-fold image available"
 
 
 def validate_source_viewport(viewport: str, width: int, height: int, source: Path) -> None:
