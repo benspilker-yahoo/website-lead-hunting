@@ -148,6 +148,8 @@ def _source_matches(key: str, source) -> bool:
                "script_audit": {"script_audit", "script", "audit", "automated_audit"}}
     if value == "screenshots_and_script_audit":
         return True
+    if key == "layout_mobile" and value in {"user_observation", "screenshots_and_user_observation"}:
+        return True
     if expected == "screenshots_and_script_audit":
         return value in aliases["screenshots"]
     return value in aliases[expected]
@@ -177,7 +179,7 @@ def parse_factor_assessments(response_text: str, review: dict) -> dict:
         # harmless formatting while keeping the tag anchored at the end so
         # arbitrary prose cannot satisfy the source requirement.
         source_match = re.search(
-            r"\s*;?\s*source\s*=\s*(screenshots_and_script_audit|screenshots?|script[_ -]?audit|script|visual(?:[_ -]review)?|image[_ -]review|audit|automated[_ -]audit)"
+            r"\s*;?\s*source\s*=\s*(screenshots_and_script_audit|screenshots_and_user_observation|user[_ -]?observation|screenshots?|script[_ -]?audit|script|visual(?:[_ -]review)?|image[_ -]review|audit|automated[_ -]audit)"
             r"(?:\s*\([^)]*\))?"
             r"(?:\s+and\s+page[- ]flow measurements)?"
             r"(?:\s*;\s*(?:supplementary|supporting)\s+page[- ]flow evidence\s*=\s*script_audit)?"
@@ -566,6 +568,8 @@ def normalize_and_score(
         canonical_source = FACTOR_SOURCES[key]
         normalized_source = re.sub(r"[^a-z]+", "_", str(source or "").casefold()).strip("_")
         if key in {"broken_images", "layout_mobile"} and normalized_source == "screenshots_and_script_audit":
+            canonical_source = normalized_source
+        if key == "layout_mobile" and normalized_source in {"user_observation", "screenshots_and_user_observation"}:
             canonical_source = normalized_source
         if state == "uncertain":
             uncertain.append(key)

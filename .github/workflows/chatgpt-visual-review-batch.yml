@@ -36,6 +36,11 @@ on:
         required: false
         default: ""
         type: string
+      review_observation:
+        description: "Optional user-reported site observation for the visual review; kept distinct from screenshot and audit evidence"
+        required: false
+        default: ""
+        type: string
       automatic_retry_round:
         description: "Managed by the retry scheduler; leave at 0 for a manual review"
         required: false
@@ -369,6 +374,7 @@ jobs:
           RECAPTURE_OUTCOME: ${{ steps.recapture.outcome }}
           RECAPTURE_SCROLL_VERIFIED: ${{ steps.recapture.outputs.scroll_verified }}
           LOCAL_CAPTURE_DIR: ${{ inputs.local_capture_dir }}
+          REVIEW_OBSERVATION: ${{ inputs.review_observation }}
           PRIOR_REVIEW_ARTIFACT_OUTCOME: ${{ steps.prior_review_artifact.outcome }}
         run: |
           ARTIFACT_RUN_DIR="artifacts/lead-hunt-source/runs/$REVIEW_RUN_KEY"
@@ -383,6 +389,9 @@ jobs:
             fi
           fi
           prepare_args=()
+          if [[ -n "$REVIEW_OBSERVATION" ]]; then
+            prepare_args+=(--review-observation "$REVIEW_OBSERVATION")
+          fi
           RECAPTURE_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/recaptured"
           PRIOR_REVIEW_DIR="artifacts/prior-visual-review/$REVIEW_CANDIDATE_ID/website-review"
           CURRENT_REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/website-review"

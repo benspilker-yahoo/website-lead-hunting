@@ -73,8 +73,21 @@ async def _inspect(page) -> dict:
       const allRoots = [...new Set([...navs, ...controlRoots, ...menuRoots])];
       const visibleNavLinks = [...new Map(allRoots.flatMap(visibleLinks).map(link =>
         [`${link.tag}|${link.href}|${link.text}`, link])).values()];
+      const nativeSelects = [...document.querySelectorAll('nav select,header select,[role="navigation"] select')]
+        .filter(visible).map(el => {
+          const r = el.getBoundingClientRect(), style = getComputedStyle(el);
+          return {label:(el.getAttribute('aria-label') || el.getAttribute('name') ||
+              el.options?.[el.selectedIndex]?.text || 'navigation select').trim().slice(0,100),
+            box:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)},
+            fontSize:style.fontSize,lineHeight:style.lineHeight,zoom:style.zoom || '1',
+            optionCount:el.options.length,
+            options:[...el.options].slice(0,40).map(option =>
+              (option.textContent || '').replace(/\\s+/g,' ').trim().slice(0,100)),
+            selectedOption:el.options[el.selectedIndex]?.textContent?.trim() || '',
+            expandedPickerCaptured:false};
+        });
       return {title:document.title,url:location.href,navCount:navs.length,
-        visibleNavLinks, toggleCandidates:summaries};
+        visibleNavLinks, toggleCandidates:summaries,nativeNavigationSelects:nativeSelects};
     }""")
 
 
@@ -106,9 +119,18 @@ async def capture(url: str, output_dir: Path) -> dict:
             result["before"] = before
             candidates = before.get("toggleCandidates") or []
             if not candidates:
-                result["status"] = "no_mobile_menu_toggle_detected"
-                result["evidence"] = ("No visible semantic or header icon menu toggle was found; "
-                                      f"{len(before.get('visibleNavLinks') or [])} navigation links were already visible.")
+                native_selects = before.get("nativeNavigationSelects") or []
+                if native_selects:
+                    result["status"] = "native_select_menu_detected"
+                    result["candidate_control"] = native_selects[0]
+                    result["evidence"] = (
+                        f"A native navigation select with {native_selects[0].get('optionCount', 0)} options was detected. "
+                        "Its closed control and CSS dimensions were recorded; the expanded browser/OS picker is not captured by page screenshots."
+                    )
+                else:
+                    result["status"] = "no_mobile_menu_toggle_detected"
+                    result["evidence"] = ("No visible semantic, header icon, or native-select navigation control was found; "
+                                          f"{len(before.get('visibleNavLinks') or [])} navigation links were already visible.")
                 return result
             selected = candidates[0]
             result["candidate_control"] = {k:v for k,v in selected.items() if k != "index"}

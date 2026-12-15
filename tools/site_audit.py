@@ -701,6 +701,20 @@ async def audit_responsive_navigation(page, widths=RESPONSIVE_NAV_VIEWPORT_WIDTH
               })).filter(el => label(el).length >= 3 && !/skip to content/i.test(label(el)));
               const primarySet = new Set(primary);
               const blockers = all.filter(el => !primarySet.has(el) && (el.matches('a[href],button,[role="button"]')));
+              const nativeSelects = [...header.querySelectorAll('nav select, select[aria-label], select[name]')]
+                .filter(visible).map(el => {
+                  const r = el.getBoundingClientRect(), style = getComputedStyle(el);
+                  return {label: (el.getAttribute('aria-label') || el.getAttribute('name') ||
+                      el.options?.[el.selectedIndex]?.text || 'navigation select').trim().slice(0, 100),
+                    x: Math.round(r.left), y: Math.round(r.top), right: Math.round(r.right),
+                    bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height),
+                    font_size: style.fontSize, line_height: style.lineHeight, zoom: style.zoom || '1',
+                    transform: style.transform, option_count: el.options.length,
+                    options: [...el.options].slice(0, 40).map(option =>
+                      (option.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 100)),
+                    selected_option: el.options[el.selectedIndex]?.textContent?.trim() || '',
+                    expanded_picker_captured: false};
+                });
               const pairs = [];
               for (const nav of primary) {
                 const a = nav.getBoundingClientRect(), navArea = a.width * a.height;
@@ -718,7 +732,8 @@ async def audit_responsive_navigation(page, widths=RESPONSIVE_NAV_VIEWPORT_WIDTH
                 }
               }
               return {viewport_width: innerWidth, document_width: document.documentElement.scrollWidth,
-                navigation_link_count: primary.length, overlap_pairs: pairs};
+                navigation_link_count: primary.length, native_navigation_selects: nativeSelects,
+                overlap_pairs: pairs};
             }""")
             results.append(result)
     except Exception as exc:
@@ -736,7 +751,7 @@ async def audit_responsive_navigation(page, widths=RESPONSIVE_NAV_VIEWPORT_WIDTH
     return {"status": "confirmed_overlap" if findings else "clear", "method": "visible_header_hitbox_intersection",
             "viewports_tested": [view["viewport_width"] for view in results], "viewports": results,
             "confirmed_overlap_count": len(findings), "findings": findings[:20],
-            "scope_note": "Checks visible header link/control bounding-box intersections at common phone, tablet, and compact desktop widths. An overlap is reported only when a second independent hit target covers at least 12% of a primary navigation link and at least 100 square pixels. This detects potential obstruction; screenshots provide visual confirmation."}
+            "scope_note": "Checks visible header link/control bounding-box intersections at common phone, tablet, and compact desktop widths, and records native navigation select dimensions, CSS typography, and option labels. An overlap is reported only when a second independent hit target covers at least 12% of a primary navigation link and at least 100 square pixels. Native select popups are browser/OS UI and are not represented in page screenshots; their expanded visual size cannot be confirmed by this audit."}
 
 
 async def _safe_http_response(context, url: str, method: str, public_cache: dict[str, bool],
