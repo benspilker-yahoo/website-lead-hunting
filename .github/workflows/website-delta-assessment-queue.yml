@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Start the private queue, process a completion callback, or redispatch its in-flight site
+        description: "Start the private queue, process a completion callback, or redispatch its in-flight site"
         required: true
         type: choice
         options:
@@ -17,17 +17,17 @@ on:
         required: true
         type: string
       completed_index:
-        description: Internal callback: completed one-based queue index
+        description: "Internal callback: completed one-based queue index"
         required: false
         default: ""
         type: string
       completed_run_id:
-        description: Internal callback: completed assessment run ID
+        description: "Internal callback: completed assessment run ID"
         required: false
         default: ""
         type: string
       completed_result:
-        description: Internal callback result status
+        description: "Internal callback result status"
         required: false
         default: ""
         type: string
