@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -166,6 +168,32 @@ def script_audit_summary(candidate: dict) -> dict:
     forms = checks.get("contact_form_privacy") or {}
     links = checks.get("broken_links_and_interactions") or {}
     links_interactions = links.get("interactions") or {}
+    mobile_navigation = candidate.get("mobile_navigation_audit") or {}
+    mobile_navigation_status = mobile_navigation.get("status")
+    if mobile_navigation_status in {"menu_opened_with_visible_links", "confirmed_unusable",
+                                   "menu_opened_without_detectable_links"}:
+        opened = mobile_navigation_status == "menu_opened_with_visible_links"
+        prior_findings = list(links_interactions.get("findings") or [])
+        available_count = max(int(links_interactions.get("available_count", 0) or 0), 1)
+        tested_count = max(int(links_interactions.get("tested_count", 0) or 0), 1)
+        probe_finding = {
+            "result": "responded" if opened else "no_usable_navigation",
+            "evidence": mobile_navigation.get("evidence", ""),
+            "source": "mobile_navigation_probe",
+        }
+        interactions = {
+            "status": "issues_found" if (not opened or links_interactions.get("status") == "issues_found") else "clear",
+            "available_count": available_count,
+            "tested_count": tested_count,
+            "findings": _limited(prior_findings + [probe_finding]),
+        }
+    else:
+        interactions = {
+            "status": links_interactions.get("status", "not_run"),
+            "available_count": links_interactions.get("available_count", 0),
+            "tested_count": links_interactions.get("tested_count", 0),
+            "findings": _limited(links_interactions.get("findings")),
+        }
     email = checks.get("contact_email_opportunity") or {}
     responsive_navigation = checks.get("responsive_navigation_audit") or {}
 
@@ -240,12 +268,7 @@ def script_audit_summary(candidate: dict) -> dict:
             "internal_links_checked": links.get("internal_links_checked", 0),
             "broken_internal_links": _limited(links.get("broken_internal_links")),
             "broken_same_page_anchors": _limited(links.get("broken_same_page_anchors")),
-            "interactions": {
-                "status": links_interactions.get("status", "not_run"),
-                "available_count": links_interactions.get("available_count", 0),
-                "tested_count": links_interactions.get("tested_count", 0),
-                "findings": _limited(links_interactions.get("findings")),
-            },
+            "interactions": interactions,
             "console_errors": _limited(links.get("console_errors")),
             "request_failures": _limited(links.get("request_failures")),
         },
@@ -265,6 +288,7 @@ def script_audit_summary(candidate: dict) -> dict:
             "findings": _limited(responsive_navigation.get("findings"), 8),
             "scope_note": responsive_navigation.get("scope_note", ""),
         },
+        "mobile_navigation_audit": mobile_navigation or {"status": "not_run"},
         "legacy_twitter_branding": checks.get("legacy_twitter_branding", {"status": "not_run"}),
         "image_enlargement": checks.get("image_enlargement", {"status": "not_run"}),
         "additional_page_reviews": checks.get("additional_page_reviews", {"pages_reviewed": 0, "pages": [], "status": "not_run"}),
@@ -307,11 +331,29 @@ def main() -> int:
                         help="Optional directory with freshly captured desktop.png and mobile.png files")
     parser.add_argument("--review-observation", default="",
                         help="Optional user-reported observation; labeled separately from screenshot/audit evidence")
+    parser.add_argument("--probe-mobile-navigation", action="store_true",
+                        help="Safely test the mobile menu and include its observed result in the audit context")
     args = parser.parse_args()
 
     run_dir = args.run_dir.resolve()
     output_dir = args.output_dir.resolve()
     candidate = load_candidate(run_dir, args.candidate_id)
+    if args.probe_mobile_navigation:
+        probe_dir = output_dir / "mobile-navigation-probe"
+        site_url = candidate.get("final_url") or candidate.get("canonical_url") or ""
+        try:
+            subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("capture_mobile_navigation.py")),
+                 "--url", str(site_url), "--output-dir", str(probe_dir)],
+                check=True, timeout=60, capture_output=True, text=True,
+            )
+            audit_path = probe_dir / "mobile-navigation-audit.json"
+            candidate["mobile_navigation_audit"] = json.loads(audit_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            candidate["mobile_navigation_audit"] = {
+                "status": "probe_error",
+                "evidence": f"Mobile navigation probe did not complete: {type(exc).__name__}.",
+            }
     screenshot_record = candidate.get("screenshots") or {}
     override_dir = args.screenshot_override_dir.resolve() if args.screenshot_override_dir else None
     captures_by_viewport = {}
@@ -600,7 +642,7 @@ FACTOR RULES
 - Readability: judge actual legibility at the captured viewport, including contrast, text size, line length, paragraph density, and text over images or in cards. Low contrast, long dense passages, or small type/control labels count when they make reading, scanning, or tapping difficult. Small/gray text alone is not a defect if it remains easy to use.
 - Layout/mobile: judge hierarchy, clutter, organization, viewport use, content density, and control size, plus clipping/overlap and visible portfolio presentation. A narrow/fixed-width content area with broad unused margins is a layout problem when it wastes the viewport or makes content feel cramped; whitespace alone is not. Dense content and small controls count when they impair scanning or interaction. Keep datedness separate and do not count one cause twice. Score detached nav-area controls only if visibly out of place. If the structured responsive audit reports native navigation selects, recognize them as menus and use their measured dimensions/options; it explicitly cannot capture the expanded browser/OS picker. Do not infer its expanded visual size from CSS measurements alone. A supplied user observation about the picker may support layout/mobile severity only when explicitly labeled user-reported and with source=user_observation or source=screenshots_and_user_observation. If the structured responsive audit confirms header hitbox overlap, cite it as source=screenshots_and_script_audit and assign at least moderate severity.
 - Broken images: count only source-backed, visible customer-image failures or requests matched to an image element. Empty/missing/deferred src, hidden elements, uncorrelated ORB/cross-origin errors, ERR_ABORTED, tracking pixels, or third-party icons alone are not confirmed failures. On screenshot-only fallback, a clearly image-bearing card or slot left blank while peer cards show images is visible evidence of a missing image; cite the screenshot and limit the claim to that visible slot. Do not label arbitrary whitespace as a broken image. Confirmed failures are always assessed, never not_applicable: one isolated small content-image failure is at least moderate; two or more visible customer-image failures, or one prominent logo/hero/service image, are severe. These are visual-design defects, not low-weight technical findings. If screenshot_fallback_allowed=true or the image audit did not run, assess visible images in the supplied screenshots and state the coverage limit. If no broken image is visible, use assessed (none), source=screenshots_and_script_audit. Use uncertain only when neither the audit nor screenshots support a defensible assessment. Never claim uncaptured images were checked. If status=sampled with at least 20 inspected lazy images and zero confirmed failures, assess none based on the sample.
-- Interactions: use the script audit's control counts and status. If it reports not_applicable with zero controls, no menu/tab/disclosure was included in the control smoke test. If responsive_navigation_audit separately reports a native select, acknowledge that a navigation menu exists, but do not claim its behavior was tested or its expanded browser/OS picker was captured. Assess its reported or user-reported presentation under layout/mobile. If safe controls were included but any are untested, use uncertain; if all were tested, assess observed behavior.
+- Interactions: when script_audit.mobile_navigation_audit contains a completed mobile-menu probe, it is authoritative for that menu. A result of menu_opened_with_visible_links means the menu was tested and worked; assess none (0) unless other tested controls failed. confirmed_unusable or menu_opened_without_detectable_links is tested failure evidence; assess its observed severity. Do not repeat stale interaction counts from the original capture. If the probe is missing/inconclusive and safe controls remain untested, use uncertain; never claim untested controls work or fail.
 
 For each visual factor cite the cue, exact screenshot filename/view, major page area, and concrete user impact; hypothetical “may hinder” claims are insufficient. Python records the point impact beside each supported cue. If something is not shown in the supplied captures, explicitly write `not visible in these captures` under Limitations and do not rate the unseen area as clean/none; use `uncertain` only for a required factor that remains genuinely unassessable after applying the validated-capture and source-audit rules above. Footer copyright is checked independently by the structured audit, so do not infer it from a screenshot that does not show the footer. A dated/amateur look, weak hero, sparse portfolio, or poor image treatment can merit redesign despite working controls or strong branding. Large margins count as evidence only when paired with constrained layout, cramped/dense content, imbalance, or poor viewport use. For dated-design evidence, name each distinct visible pattern and every major page area that shows it. In the Design freshness evidence, include `Dated patterns: <semicolon-separated pattern descriptions>; Major areas: <semicolon-separated areas>` before the source tag. Use only these major-area names: header/navigation, hero, main content, gallery/portfolio, services, footer/contact; use `none` when there is no dated identity. For a pervasive dated identity, at least three distinct dated pattern families must span at least two major areas; pattern families include gradient/gloss/3D treatment, dated logo/graphics, legacy saturated color blocking, traditional/decorative typography, dated navigation/controls, dated dividers/gallery styling, and rigid/legacy layout. Do not count synonyms or a palette/type preference by itself. A High floor is applied after aggregation only when at least two of three independent replicates confirm the threshold. Identify at least two concrete dated cues for moderate/severe dated design and explain their user impact. Do not infer hidden content or defects from a dark/sparse area; note the limitation and do not score unless screenshots show obstruction, unreadable text, or another concrete problem. If prose says a factor could not be assessed, mark it uncertain; do not contradict this with assessed/none. Only named factors and deterministic rules score. After three independent reviews, Python applies a score floor of 75 when at least two reviews each confirm three distinct dated pattern families across at least two major page areas. The image-enlargement markup check is a weak preliminary signal and cannot prove JavaScript lightbox absence; do not count it as a visual defect.
 

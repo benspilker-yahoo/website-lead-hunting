@@ -392,6 +392,7 @@ jobs:
           if [[ -n "$REVIEW_OBSERVATION" ]]; then
             prepare_args+=(--review-observation "$REVIEW_OBSERVATION")
           fi
+          prepare_args+=(--probe-mobile-navigation)
           RECAPTURE_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/recaptured"
           PRIOR_REVIEW_DIR="artifacts/prior-visual-review/$REVIEW_CANDIDATE_ID/website-review"
           CURRENT_REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/website-review"

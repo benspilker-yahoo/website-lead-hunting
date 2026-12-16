@@ -436,6 +436,32 @@ def enforce_script_audit_evidence(factors: dict, audit: dict, screenshots_availa
             "evidence": f"Automated broken-image audit status is {image_status}; findings are incomplete.",
             "source": "script_audit",
         }
+    mobile_navigation = audit.get("mobile_navigation_audit") or {}
+    mobile_navigation_status = mobile_navigation.get("status")
+    interaction_audit = (audit.get("broken_links_and_interactions") or {}).get("interactions") or {}
+    interaction_findings = interaction_audit.get("findings") or []
+    remaining_controls = (int(interaction_audit.get("available_count", 0) or 0)
+                          > int(interaction_audit.get("tested_count", 0) or 0))
+    other_control_failures = any(
+        item.get("result") not in {"responded", "no_usable_navigation"}
+        for item in interaction_findings if isinstance(item, dict)
+    )
+    if (mobile_navigation_status == "menu_opened_with_visible_links"
+            and not remaining_controls and not other_control_failures):
+        factors["interactions"] = {
+            "state": "assessed", "severity": "none", "source": "script_audit",
+            "evidence": ("The safe mobile navigation probe tapped the mobile menu and exposed visible navigation links: "
+                         + str(mobile_navigation.get("evidence") or "menu opened successfully.")),
+        }
+        return factors
+    if (mobile_navigation_status in {"confirmed_unusable", "menu_opened_without_detectable_links"}
+            and not remaining_controls):
+        factors["interactions"] = {
+            "state": "assessed", "severity": "severe", "source": "script_audit",
+            "evidence": ("The safe mobile navigation probe found the mobile navigation unusable: "
+                         + str(mobile_navigation.get("evidence") or "no usable navigation links were exposed.")),
+        }
+        return factors
     interactions_status = (audit.get("broken_links_and_interactions") or {}).get("status", "not_run")
     interactions = audit.get("broken_links_and_interactions") or {}
     interaction_audit = interactions.get("interactions") or {}
