@@ -1,0 +1,107 @@
+name: Sequential website delta assessment queue
+run-name: Website assessment queue ${{ inputs.queue_key }} (${{ inputs.mode }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Start the private queue, process a completion callback, or redispatch its in-flight site
+        required: true
+        type: choice
+        options:
+          - start
+          - next
+          - resume
+      queue_key:
+        description: Queue folder name in the private operations repository
+        required: true
+        type: string
+      completed_index:
+        description: Internal callback: completed one-based queue index
+        required: false
+        default: ""
+        type: string
+      completed_run_id:
+        description: Internal callback: completed assessment run ID
+        required: false
+        default: ""
+        type: string
+      completed_result:
+        description: Internal callback result status
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: website-lead-hunt-private-operations-${{ github.repository }}
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out public workflow code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Check out private queue and assessment records
+        uses: actions/checkout@v5
+        with:
+          repository: hometownredesignsites/website-lead-hunting-operations
+          ref: git-chatgpt
+          token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
+          persist-credentials: false
+          path: private-results
+
+      - name: Load private run records
+        run: python tools/private_results.py copy-in --private-repo private-results
+
+      - name: Dispatch the next serialized assessment
+        env:
+          MODE: ${{ inputs.mode }}
+          QUEUE_KEY: ${{ inputs.queue_key }}
+          COMPLETED_INDEX: ${{ inputs.completed_index }}
+          COMPLETED_RUN_ID: ${{ inputs.completed_run_id }}
+          COMPLETED_RESULT: ${{ inputs.completed_result }}
+          PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          args=(--mode "$MODE" --queue-key "$QUEUE_KEY" --private-repo private-results)
+          if [[ -n "$COMPLETED_INDEX" ]]; then args+=(--completed-index "$COMPLETED_INDEX"); fi
+          if [[ -n "$COMPLETED_RUN_ID" ]]; then args+=(--completed-run-id "$COMPLETED_RUN_ID"); fi
+          if [[ -n "$COMPLETED_RESULT" ]]; then args+=(--completed-result "$COMPLETED_RESULT"); fi
+          python tools/website_delta_queue.py "${args[@]}"
+
+      - name: Summarize queue checkpoint
+        if: always()
+        env:
+          QUEUE_KEY: ${{ inputs.queue_key }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          path = Path('runs') / os.environ['QUEUE_KEY'] / 'QUEUE_STATE.json'
+          if not path.is_file():
+              print('Queue checkpoint is not available in this run.')
+              raise SystemExit(0)
+          state = json.loads(path.read_text(encoding='utf-8'))
+          total = int(state.get('total', 0))
+          completed = len(state.get('completed', []))
+          next_index = state.get('current_index') if state.get('status') == 'active' else '—'
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write('## Website delta assessment queue\n\n')
+              summary.write(f"- Status: **{state.get('status')}**\n")
+              summary.write(f"- Completed: **{completed}/{total}**\n")
+              summary.write(f"- Current queue index: **{next_index}**\n")
+              summary.write('- Each dispatched site begins capture after a 30-minute delay and the next site waits for its review workflow to finish.\n')
+          PY

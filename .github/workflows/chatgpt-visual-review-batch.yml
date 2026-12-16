@@ -61,6 +61,16 @@ on:
         required: false
         default: ""
         type: string
+      assessment_queue_key:
+        description: Managed by the sequential website assessment queue
+        required: false
+        default: ""
+        type: string
+      assessment_queue_index:
+        description: Managed by the sequential website assessment queue
+        required: false
+        default: ""
+        type: string
 
 permissions:
   actions: write
@@ -1037,6 +1047,51 @@ jobs:
             sleep 5
           done
           echo "City campaign callback could not be dispatched after three attempts." >&2
+          exit 1
+
+  notify_website_delta_queue:
+    needs: [plan, review_site, merge_reviews]
+    if: always() && inputs.assessment_queue_key != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Advance the sequential website assessment queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TARGET_REF: ${{ github.ref_name }}
+          QUEUE_KEY: ${{ inputs.assessment_queue_key }}
+          QUEUE_INDEX: ${{ inputs.assessment_queue_index }}
+          REVIEW_RUN_ID: ${{ github.run_id }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          MERGE_RESULT: ${{ needs.merge_reviews.result }}
+          REVIEW_RESULT: ${{ needs.review_site.result }}
+        shell: bash
+        run: |
+          result=completed
+          if [[ "$PLAN_RESULT" != "success" || "$MERGE_RESULT" != "success" || "$REVIEW_RESULT" != "success" ]]; then
+            result=review_failed
+          fi
+          payload=$(jq -n --arg ref "$TARGET_REF" --arg key "$QUEUE_KEY" \
+            --arg index "$QUEUE_INDEX" --arg run_id "$REVIEW_RUN_ID" --arg result "$result" \
+            '{ref:$ref,inputs:{mode:"next",queue_key:$key,completed_index:$index,completed_run_id:$run_id,completed_result:$result}}')
+          for attempt in 1 2 3; do
+            if curl --fail --silent --show-error -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Content-Type: application/json" \
+              "https://api.github.com/repos/$REPOSITORY/actions/workflows/website-delta-assessment-queue.yml/dispatches" \
+              --data "$payload"; then
+              echo "Website queue $QUEUE_KEY advanced after review index $QUEUE_INDEX."
+              exit 0
+            fi
+            echo "Website assessment queue callback attempt $attempt failed." >&2
+            sleep 5
+          done
+          echo "Website assessment queue callback could not be dispatched after three attempts." >&2
           exit 1
 
   record_workflow_failure:
