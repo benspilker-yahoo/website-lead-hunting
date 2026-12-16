@@ -397,7 +397,6 @@ def main() -> int:
     viewport_crop_heights = {"desktop": 900, "mobile": 844}
     chrome_capture = candidate.get("chrome_xvfb_capture") or {}
     chrome_viewports = chrome_capture.get("viewports") or {}
-    chatgpt_source_views = {"desktop": "lower", "mobile": "mid"}
     chrome_manifest_views = {}
     manifest_relative_path = chrome_capture.get("manifest_path")
     if manifest_relative_path:
@@ -440,9 +439,7 @@ def main() -> int:
                     validate_source_viewport(viewport, image.width, image.height, image_path)
                     if image.height < viewport_crop_heights[viewport]:
                         raise ValueError(f"Chrome fallback {viewport} {view} screenshot is too short")
-                    alias_view = ("mid" if view == chatgpt_source_views[viewport] and view != "mid"
-                                  else "mid_source" if view == "mid" and view != chatgpt_source_views[viewport]
-                                  else view)
+                    alias_view = view
                     output_filename = f"{viewport}_{alias_view}.jpg"
                     image.crop((0, 0, image.width, viewport_crop_heights[viewport])).convert("RGB").save(
                         output_dir / output_filename, format="JPEG", quality=90, optimize=True
@@ -468,10 +465,10 @@ def main() -> int:
                     "crop": ("stock Chrome Xvfb top viewport screenshot" if view == "top" else
                              f"stock Chrome Xvfb {view} viewport screenshot; exact document offset unverified"),
                 }
-                # The logged-out ChatGPT composer accepts two views per
-                # viewport. Prefer the lower desktop capture to include more
-                # main-page content; keep the full set for NIM.
-                attached_view = view == "top" or view == chatgpt_source_views[viewport]
+                # Send every validated Chrome/Xvfb view so ChatGPT sees the
+                # same page depth as NIM, including lower-page trust/content
+                # sections that may not appear in the portfolio-targeted view.
+                attached_view = True
                 (images if attached_view else supplemental_images).append(image_record)
             continue
         live_top = override_dir / f"{viewport}_top.png" if override_dir else None
@@ -599,9 +596,8 @@ def main() -> int:
                            if short_page_notes else "")
     if chrome_viewports:
         view_capture_guidance = (
-            "Chrome fallback captured top, mid, lower, and bottom screenshots per viewport. The attached desktop_mid.jpg "
-            "is sourced from the Chrome lower view so the review includes more main-page content; mobile_mid.jpg "
-            "uses the Chrome mid view. Other captured views are retained as supplemental source evidence for NIM. "
+            "Chrome fallback captured top, mid, lower, and bottom screenshots per viewport. All four views are "
+            "attached for this review so the assessment covers more page content, including lower-page sections. "
             "Scrolled views are separate X11 PageDown/End captures, but exact document offsets "
             "and total page height were not verified. Treat them as visible views only. "
             "Do not claim full-page coverage or that unseen sections are clear. The browser DOM, image requests, "
@@ -682,7 +678,7 @@ Broken images: <assessed (none|minor|moderate|severe) | uncertain> — <evidence
 Interactions: <assessed (none|minor|moderate|severe) | not_applicable | uncertain> — <evidence/reason; source=script_audit>
 Include a concise bullet in every descriptive section. No preamble, score, or verdict. Do not claim checks succeeded without evidence; Python validates, scores, and assigns the outcome."""
 
-    prompt = (f"Assess the attached screenshots ({', '.join(screenshot_names)}) under the seven-factor rubric in the instructions. "
+    prompt = (f"Assess all attached screenshots ({', '.join(screenshot_names)}) under the seven-factor rubric in the instructions. "
               "Match each filename to its viewport and view. Respect context.capture_coverage; a viewport marked short_page_no_mid_view has no separate mid screenshot. Use structured context.script_audit for "
               "broken_images, responsive_navigation_audit, and interactions, and verified failed hero-image resources when relevant; "
               + ("consider context.user_reported_observation only as explicitly user-reported evidence for layout/mobile. " if review_observation else "")

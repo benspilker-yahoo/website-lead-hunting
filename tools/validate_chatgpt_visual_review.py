@@ -134,9 +134,9 @@ def main() -> int:
         elif state == "scroll_position_unverified":
             # Stock Chrome/Xvfb does not expose DOM scroll geometry. The capture
             # runner verifies each declared screenshot is present and readable;
-            # accept the canonical top/mid upload set while keeping positions
-            # explicitly unverified. Supplemental records account for the other
-            # Chrome captures kept for the NIM review.
+            # accept all canonical Chrome/Xvfb views while keeping positions
+            # explicitly unverified. Each declared view must be either attached
+            # or listed as supplemental evidence.
             if (capture_coverage.get(viewport) or {}).get("vertical_scroll_range_px") is not None:
                 coverage_is_valid = False
             if context.get("capture_method") == "google_chrome_xvfb_screenshot_fallback":
@@ -149,7 +149,7 @@ def main() -> int:
                     (viewport, view) for view in ("top", "mid", "lower", "bottom")
                     if view not in attached_sources
                 )
-            view_names = {"top", "mid"}
+            view_names = {"top", "mid", "lower", "bottom"}
             expected_names_from_coverage.update({f"{viewport}_{view}.jpg" for view in view_names})
         else:
             coverage_is_valid = False
@@ -207,8 +207,8 @@ def main() -> int:
             if key == "interactions":
                 label = r"interaction(?:s)?"
             uncertainty_near_factor = re.search(
-                rf"(?:{label})[^.\n]{{0,100}}(?:not assessable|cannot be assessed|unable to assess|insufficient evidence|not assessed)"
-                rf"|(?:not assessable|cannot be assessed|unable to assess|insufficient evidence|not assessed)[^.\n]{{0,100}}(?:{label})",
+                rf"(?:{label})[^.\r\n]{{0,100}}(?:not assessable|cannot be assessed|unable to assess|insufficient evidence|not assessed)"
+                rf"|(?:not assessable|cannot be assessed|unable to assess|insufficient evidence|not assessed)[^.\r\n]{{0,100}}(?:{label})",
                 response_text, flags=re.IGNORECASE,
             )
             if uncertainty_near_factor:
@@ -297,7 +297,7 @@ def main() -> int:
         "errors": errors,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\r\n", encoding="utf-8")
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0 if not errors else 1
 

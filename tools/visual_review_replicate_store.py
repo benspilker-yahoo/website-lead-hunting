@@ -28,7 +28,10 @@ def website_key(website_url: str) -> str:
 
 def capture_fingerprint(capture_directory: Path) -> str:
     digest = hashlib.sha256()
-    optional = ("desktop_bottom.jpg", "mobile_bottom.jpg")
+    optional = (
+        "desktop_lower.jpg", "desktop_bottom.jpg",
+        "mobile_lower.jpg", "mobile_bottom.jpg",
+    )
     required = set(CAPTURE_FILES)
     context_path = capture_directory / "candidate-context.json"
     if context_path.is_file():
@@ -115,7 +118,7 @@ def save_successful_replicate(private_repo: Path, *, assessment_id: str, provide
         "attempt_status": attempt_status,
         "result": result,
     }
-    path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\r\n", encoding="utf-8")
     return path
 
 
