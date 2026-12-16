@@ -130,7 +130,16 @@ def main() -> int:
                 coverage_is_valid = False
             expected_names_from_coverage.add(f"{viewport}_top.jpg")
         elif state == "mid_view_expected":
-            expected_names_from_coverage.update({f"{viewport}_top.jpg", f"{viewport}_mid.jpg"})
+            declared_views = {
+                item.get("filename") for item in screenshot_records
+                if isinstance(item, dict) and item.get("viewport") == viewport
+            }
+            required_views = {f"{viewport}_top.jpg", f"{viewport}_mid.jpg"}
+            allowed_views = {f"{viewport}_{view}.jpg"
+                             for view in ("top", "mid", "lower", "bottom")}
+            if not required_views.issubset(declared_views) or not declared_views.issubset(allowed_views):
+                coverage_is_valid = False
+            expected_names_from_coverage.update(declared_views)
         elif state == "scroll_position_unverified":
             # Stock Chrome/Xvfb does not expose DOM scroll geometry. The capture
             # runner verifies each declared screenshot is present and readable;

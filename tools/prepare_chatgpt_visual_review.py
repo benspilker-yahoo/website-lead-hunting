@@ -479,12 +479,21 @@ def main() -> int:
             capture = next((item for item in recapture_manifest.get("screenshots", [])
                             if item.get("viewport") == viewport), {})
             scroll_check = capture.get("scroll_validation") or {}
-            actual_scroll = int(scroll_check.get(
+            mid_scroll = int(scroll_check.get(
                 "capture_scroll_px", scroll_check.get("max_observed_scroll_px", 0)
             ) or 0)
-            scrollable_range = int(scroll_check.get("scrollable_range_px") or actual_scroll)
-            for view, live_path in (("top", live_top), ("mid", live_mid)):
-                if view == "mid" and viewport in short_page_viewports:
+            view_scrolls = {
+                "top": 0,
+                "mid": mid_scroll,
+                "lower": int(capture.get("lower_capture_scroll_px") or mid_scroll),
+                "bottom": int(capture.get("bottom_capture_scroll_px") or mid_scroll),
+            }
+            scrollable_range = int(scroll_check.get("scrollable_range_px") or mid_scroll)
+            for view in ("top", "mid", "lower", "bottom"):
+                live_path = override_dir / f"{viewport}_{view}.png"
+                if not live_path.is_file():
+                    continue
+                if view != "top" and viewport in short_page_viewports:
                     continue
                 with Image.open(live_path) as image:
                     validate_source_viewport(viewport, image.width, image.height, live_path)
@@ -505,11 +514,11 @@ def main() -> int:
                                           "height": viewport_crop_heights[viewport]},
                     "uploaded_dimensions": {"width": VIEWPORT_WIDTHS[viewport],
                                             "height": viewport_crop_heights[viewport]},
-                    "source_top_px": 0 if view == "top" else actual_scroll,
+                    "source_top_px": view_scrolls[view],
                     "scrollable_height_px": scrollable_range,
-                    "capture_status": ("short_page_no_mid_view"
-                                       if viewport in short_page_viewports else "distinct_mid_view"),
-                    "crop": "fresh browser viewport screenshot targeted at page content or scrolled with keyboard/wheel",
+                    "capture_status": ("short_page_no_mid_view" if viewport in short_page_viewports
+                                       and view == "top" else "distinct_scrolled_view"),
+                    "crop": f"fresh browser {view} viewport screenshot captured by scrolling",
                     "capture_target": capture.get("mid_capture_target") if view == "mid" else None,
                 })
             continue
@@ -604,8 +613,8 @@ def main() -> int:
             "and menu interactions were not audited.")
     else:
         view_capture_guidance = (
-            "Top images show page starts. Mid images target substantial project/gallery/service imagery using "
-            "page-flow evidence, then the first substantial below-fold image, then a scroll fallback. "
+            "Top images show page starts. Mid images target substantial project/gallery/service imagery; lower and bottom "
+            "images, when supplied, show additional scrolled page sections. Review every attached view and cite its exact filename. "
             "Treat structured audit data as automated evidence, never as visually verified.")
     screenshot_names = [item["filename"] for item in context["screenshots"]]
     observation_guidance = (
