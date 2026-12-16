@@ -71,16 +71,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  capture:
+  wait_before_capture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    container:
-      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
-      options: --user root
-    outputs:
-      run_key: ${{ steps.capture.outputs.run_key }}
-      candidate_id: ${{ steps.capture.outputs.candidate_id }}
-      capture_method: ${{ steps.chrome_fallback.outputs.capture_method || steps.capture.outputs.capture_method }}
+    timeout-minutes: 35
     steps:
       - name: Wait before starting a paced assessment
         if: inputs.startup_delay_minutes != '0'
@@ -95,6 +88,18 @@ jobs:
           echo "Waiting 30 minutes before the site capture begins."
           sleep 1800
 
+  capture:
+    needs: wait_before_capture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+      options: --user root
+    outputs:
+      run_key: ${{ steps.capture.outputs.run_key }}
+      candidate_id: ${{ steps.capture.outputs.candidate_id }}
+      capture_method: ${{ steps.chrome_fallback.outputs.capture_method || steps.capture.outputs.capture_method }}
+    steps:
       - name: Check out public workflow code
         uses: actions/checkout@v5
         with:
