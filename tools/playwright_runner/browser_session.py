@@ -353,6 +353,31 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
                 if btn.count() == 0 or not btn.is_visible() or not btn.is_enabled():
                     continue
                 btn.click(timeout=2000)
+                if provider == "Duck.ai":
+                    # Do not assume that clicking Ask submitted the text along
+                    # with the attachments. Confirm the rendered user turn has
+                    # the assessment instructions, not just image chips.
+                    user_selectors = [
+                        "[id*='-user-message-']",
+                        "[data-testid*='user-message']",
+                    ]
+                    deadline = time.time() + 12
+                    while time.time() < deadline:
+                        for user_selector in user_selectors:
+                            messages = page.locator(user_selector)
+                            try:
+                                if messages.count() == 0:
+                                    continue
+                                sent_text = messages.last.inner_text(timeout=1000).strip()
+                                normalize = lambda value: " ".join(value.split())
+                                if normalize(prompt_text) in normalize(sent_text):
+                                    return
+                            except Exception:
+                                continue
+                        page.wait_for_timeout(300)
+                    raise RuntimeError(
+                        "Duck.ai submitted a message, but its rendered user turn did not contain the full assessment prompt"
+                    )
                 return
             except Exception:
                 continue

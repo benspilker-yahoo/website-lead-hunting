@@ -199,6 +199,12 @@ def run_stage_once(
                 # previous thread, so resend the full prompt with the screenshots.
                 followup_prompt = prompt_text
                 metadata["new_chat_prompt_reissued"] = True
+            elif provider == "Duck.ai":
+                # Duck.ai has explicitly returned replies saying the rubric and
+                # context were missing. Resend them verbatim instead of asking
+                # the model to rely on possibly lost chat history.
+                followup_prompt = prompt_text
+                metadata["new_chat_prompt_reissued"] = True
             elif followup_reason == "empty_response":
                 followup_prompt = (
                     "Your previous response was empty. Please retry the visual assessment using the four "
