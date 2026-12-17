@@ -32,6 +32,7 @@ REQUESTED_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 VISUAL_FACTORS = {
     "hero_imagery": "Judge whether relevant, compelling first-view imagery supports the business and its main message. Consider both desktop_top and mobile_top; do not infer missing media from a blank or partially loaded capture.",
     "image_quality": "Judge only visible blur, pixelation, stretching, poor crops, or repeated weak imagery. Do not infer quality from filenames or dimensions.",
+    "broken_images": "Judge only clearly visible failed image slots in the supplied screenshots. Use the dedicated broken-image cue and cite visible evidence; do not infer failures from blank space or the incomplete network audit.",
     "design_freshness": ("Assess the whole visible design and whether it feels current and professionally composed. Strong branding or imagery does not cancel concrete usability or dated-design problems. Concrete dated cues can include cramped fixed-width content with wasted margins, dense text, small controls, dated graphics, or old-fashioned structure, but require clearly visible evidence. For each replicate, include `Dated patterns: <semicolon-separated pattern descriptions>; Major areas: <semicolon-separated areas>` in the design-freshness evidence. Use only these areas: header/navigation, hero, main content, gallery/portfolio, services, footer/contact; use none when no dated identity is visible. Distinct pattern families include gradient/gloss/3D treatment, dated logo/graphics, legacy saturated color blocking, traditional/decorative typography, dated navigation/controls, dated dividers/gallery styling, and rigid/legacy layout. Do not count synonyms, a palette preference, or a type preference alone. A pervasive dated identity is confirmed in a replicate only with at least three distinct pattern families across at least two areas; at least two of the three replicates must confirm it for the aggregate High floor. A coherent contemporary layout with clear hierarchy, considered spacing/type, responsive navigation, and polished components is none even if the palette is dark, minimal, or distinctive. Do not call modern full-width sections, dark themes, or broad margins dated by themselves. Name screenshot areas and user impact; preference alone is not a defect."),
     "readability": "Judge actual legibility at the shown viewports: contrast, text size, long lines, dense paragraphs, and small labels. Count these only when reading, scanning, or tapping is difficult.",
     "layout_mobile": "Judge hierarchy, content density, viewport use, control size, clipping, overlap, and mobile usability. Margins count when paired with constrained or cramped content; whitespace alone does not. Do not treat a suspiciously blank capture as proof of a layout defect.",
@@ -260,12 +261,18 @@ def request_nim(api_key: str, state: dict, assets: dict) -> dict:
                              "navigation_usability_failure", "scroll_navigation_glitch",
                              "mobile_navigation_clipped", "responsive_header_hitbox_overlap",
                              "mobile_menu_layout_failure",
-                             "outdated_copyright_footer_visual")
+                             "outdated_copyright_footer_visual", "visible_broken_images")
     missing_evidence = [cue_id for cue_id in evidence_required_ids
                         if cue_answers.get(cue_id) in {"yes", "not_visible"}
                         and not str(cue_evidence.get(cue_id) or "").strip()]
     if missing_evidence:
         raise ValueError("NVIDIA NIM omitted evidence for major usability cues: " + ", ".join(missing_evidence))
+    for cue_id in ("visible_broken_images", "multiple_visible_broken_images"):
+        if not str(cue_evidence.get(cue_id) or "").strip():
+            raise ValueError(f"NVIDIA NIM omitted {cue_id} screenshot evidence.")
+    if (cue_answers.get("multiple_visible_broken_images") == "yes"
+            and cue_answers.get("visible_broken_images") != "yes"):
+        raise ValueError("NVIDIA NIM returned inconsistent visible broken-image cues.")
     copyright_evidence = str(cue_evidence.get("outdated_copyright_footer_visual") or "")
     copyright_year_matches = [int(value) for value in re.findall(r"\b(?:19|20)\d{2}\b", copyright_evidence)]
     current_year = datetime.now().year
@@ -306,6 +313,7 @@ def request_nim(api_key: str, state: dict, assets: dict) -> dict:
     factor_cues = {
         "hero_imagery": [cue_id for cue_id, _ in CUE_QUESTIONS["hero_imagery"]],
         "image_quality": [cue_id for cue_id, _ in CUE_QUESTIONS["image_quality"]],
+        "broken_images": [cue_id for cue_id, _ in CUE_QUESTIONS.get("broken_images", [])],
         "design_freshness": freshness_cue_ids,
         "readability": [cue_id for cue_id, _ in CUE_QUESTIONS["readability"]],
         "layout_mobile": [cue_id for cue_id, _ in CUE_QUESTIONS["layout_mobile"]],
@@ -328,6 +336,12 @@ def request_nim(api_key: str, state: dict, assets: dict) -> dict:
         elif factor == "design_freshness":
             factor_evidence = design_freshness_evidence(
                 cue_answers, cue_evidence, freshness_cue_ids, justification
+            )
+        elif factor == "broken_images":
+            factor_evidence = "; ".join(
+                str(cue_evidence.get(cue_id) or "").strip()
+                for cue_id in ("visible_broken_images", "multiple_visible_broken_images")
+                if str(cue_evidence.get(cue_id) or "").strip()
             )
         elif not factor_evidence:
             factor_evidence = f"No positive {factor.replace('_', ' ')} cue was identified in the supplied views."
@@ -637,8 +651,22 @@ def evaluate(record: dict, screenshot_dir: Path, api_key: str, replicate_count: 
                              f"confidence={answer.get('confidence')}."),
             }
         inherited_audit = audit_factor_assessments or {}
-        if isinstance(inherited_audit.get("broken_images"), dict) and isinstance(inherited_audit.get("interactions"), dict):
-            factors["broken_images"] = inherited_audit["broken_images"]
+        inherited_broken_images = inherited_audit.get("broken_images")
+        screenshot_image_factor = factors.get("broken_images") or {}
+        if isinstance(inherited_broken_images, dict) and inherited_broken_images.get("state") == "assessed":
+            factors["broken_images"] = inherited_broken_images
+        elif ((audit.get("broken_images") or {}).get("screenshot_fallback_allowed")
+              and screenshot_image_factor.get("state") == "assessed"
+              and screenshot_image_factor.get("severity") in POINTS):
+            factors["broken_images"] = {
+                **screenshot_image_factor,
+                "source": "screenshots_and_script_audit",
+                "evidence": (str(screenshot_image_factor.get("evidence") or "")
+                             + " This screenshot-only finding covers the supplied views; no network-level image request audit completed."),
+            }
+        elif isinstance(inherited_broken_images, dict):
+            factors["broken_images"] = inherited_broken_images
+        if isinstance(inherited_audit.get("interactions"), dict):
             factors["interactions"] = inherited_audit["interactions"]
         else:
             images = audit.get("broken_images") or {}

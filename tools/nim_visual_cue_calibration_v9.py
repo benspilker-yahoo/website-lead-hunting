@@ -67,6 +67,10 @@ CUE_QUESTIONS = {
         ("large_blank_placeholder_module", "Across any supplied view, is a large striped, unloaded-looking, or otherwise empty media/content module visibly interrupting the page? This is separate from ordinary whitespace and the specific empty-gallery-heading pattern. Cite the view and affected module."),
         ("dominant_blank_hero_placeholder", "Does a supplied top or lower view show a large pale striped/skeleton-loading media area with no actual image or useful content, occupying most of the visible viewport? Cite the view. A decorative striped background behind visible text/content is no."),
     ],
+    "broken_images": [
+        ("visible_broken_images", "Inspect every supplied screenshot for a clearly visible failed image: a broken-image icon, alt text rendered instead of the image, or an unloaded media slot where the layout clearly expects an image. Answer YES only for a visible failed image and cite the exact screenshot and location. Answer NO only when the shown image areas render normally and no failed image is visible. Do not count intentional blank backgrounds, normal whitespace, or areas outside the captured view. Use NOT_VISIBLE only when image areas cannot be inspected."),
+        ("multiple_visible_broken_images", "Are two or more distinct failed image slots clearly visible across the supplied screenshots? Answer YES only when you can identify at least two separate failed images; cite their screenshot names and locations. Answer NO when one or zero are visible. Use NOT_VISIBLE only when the screenshots do not allow you to distinguish the number of visible failed images."),
+    ],
     "interactions": [("non_functional_buttons", "Do buttons appear non-functional or broken?")],
     "screenshot_freshness": [
         ("outdated_copyright_footer_visual", f"Inspect desktop_bottom_text_detail, mobile_bottom_text_detail, desktop_bottom, and mobile_bottom. Is an explicit copyright year visible in any footer/contact screenshot and more than two years older than the current year {date.today().year}? Answer yes only when the exact ©/copyright year is legible in the supplied screenshot; cite the year and screenshot. Do not infer a copyright date from other page dates or site style."),
@@ -106,7 +110,11 @@ def cue_factor_severities(cue_answers: dict) -> tuple[dict, str, str]:
         "hero_imagery": cues_to_severity(0, "hero_imagery", cue_answers),
         "image_quality": cues_to_severity(count_yes(cue_answers, [cid for cid, _ in CUE_QUESTIONS["image_quality"]]), "image_quality", cue_answers),
         "interactions": cues_to_severity(count_yes(cue_answers, [cid for cid, _ in CUE_QUESTIONS["interactions"]]), "interactions", cue_answers),
-        "broken_images": "none",
+        "broken_images": (
+            "severe" if cue_answers.get("multiple_visible_broken_images") == "yes"
+            else "moderate" if cue_answers.get("visible_broken_images") == "yes"
+            else "none"
+        ),
     }
     return factors, desktop, mobile
 
