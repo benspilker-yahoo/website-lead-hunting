@@ -47,8 +47,10 @@ def safe_url(value: str) -> str:
     return value.strip()
 
 
-def candidate_id(index: int, host: str, label: str = "high") -> str:
+def candidate_id(index: int, host: str, label: str = "high", *, blind: bool = False) -> str:
     slug = re.sub(r"[^A-Za-z0-9]+", "_", host).strip("_").lower()[:100]
+    if blind:
+        return f"cal-{index:03d}-{slug}"
     return f"cal-{label}-{index:03d}-{slug}"
 
 
@@ -213,7 +215,7 @@ async def capture_run(args) -> int:
             if human_label not in {"high", "medium", "pass"}:
                 raise ValueError(f"Target row {index} does not have a valid human-review label")
             host = (urlsplit(url).hostname or "").lower()
-            identifier = candidate_id(index, host, human_label)
+            identifier = candidate_id(index, host, human_label, blind=args.blind_identifiers)
             desktop_path = screenshots_dir / f"{identifier}_desktop.png"
             mobile_path = screenshots_dir / f"{identifier}_mobile.png"
             record = {"candidate_id": identifier, "business_name": business,
@@ -310,6 +312,8 @@ def main() -> int:
                         help="Optional private human-review labels CSV used to capture one non-High labeled site")
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--target-url", help="Optional website URL matched against the private High targets or human-review labels")
+    parser.add_argument("--blind-identifiers", action="store_true",
+                        help="Do not encode the private human-review label in candidate IDs sent with model context")
     return asyncio.run(capture_run(parser.parse_args()))
 
 

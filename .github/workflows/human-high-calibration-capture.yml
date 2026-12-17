@@ -79,7 +79,7 @@ jobs:
               exit 1
             fi
             capture_args=(--targets-csv private-results/config/duckai_verified_9site_calibration.csv \
-              --run-dir "runs/$CALIBRATION_RUN_KEY")
+              --run-dir "runs/$CALIBRATION_RUN_KEY" --blind-identifiers)
           elif [[ "$CALIBRATION_COHORT" == "human_high" ]]; then
             capture_args=(--targets-csv private-config/config/calibration_human_high_targets.csv \
               --labels-csv private-config/config/human_review_calibration_labels.csv \
