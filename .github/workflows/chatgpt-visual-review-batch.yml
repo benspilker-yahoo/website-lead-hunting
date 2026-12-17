@@ -76,6 +76,11 @@ on:
         required: false
         default: ""
         type: string
+      duckai_only:
+        description: "Run Duck.ai only for one candidate as an isolated Trial 0"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   actions: write
@@ -83,7 +88,7 @@ permissions:
 
 # Share the repository-wide lock with every writer of the private operations repository.
 concurrency:
-  group: ${{ startsWith(inputs.review_run_key, 'human-high-calibration-') && format('human-high-calibration-{0}', github.repository) || format('website-lead-hunt-private-operations-{0}', github.repository) }}
+  group: ${{ inputs.duckai_only && format('human-high-calibration-{0}', github.repository) || startsWith(inputs.review_run_key, 'human-high-calibration-') && format('human-high-calibration-{0}', github.repository) || format('website-lead-hunt-private-operations-{0}', github.repository) }}
   queue: max
   cancel-in-progress: false
 
@@ -187,6 +192,7 @@ jobs:
         env:
           REVIEW_CANDIDATE_IDS: ${{ inputs.review_candidate_ids }}
           REVIEW_RUN_KEY: ${{ inputs.review_run_key }}
+          DUCKAI_ONLY: ${{ inputs.duckai_only }}
           RETRY_ROUND: ${{ inputs.automatic_retry_round }}
           RETRY_REQUEST_ID: ${{ inputs.retry_request_id }}
           CITY_CAMPAIGN_KEY: ${{ inputs.city_campaign_key }}
@@ -220,6 +226,12 @@ jobs:
                   key, value = line.split("=", 1)
                   values[key] = value
           ids = json.loads(values["candidate_ids"])
+          if os.environ.get("DUCKAI_ONLY") == "true":
+              run_key = os.environ["REVIEW_RUN_KEY"]
+              if not run_key.startswith("duckai-trial-0-"):
+                  raise SystemExit("Duck.ai-only mode requires a run key beginning duckai-trial-0-.")
+              if len(ids) != 1:
+                  raise SystemExit("Duck.ai Trial 0 is limited to exactly one candidate.")
           mode = values.get("selection_mode", "manual")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("## Visual review batch plan\n\n")
@@ -300,7 +312,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: ${{ startsWith(inputs.review_run_key, 'human-high-calibration-duckai-') && 1 || 2 }}
+      max-parallel: ${{ inputs.duckai_only && 1 || startsWith(inputs.review_run_key, 'human-high-calibration-duckai-') && 1 || 2 }}
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     container:
       image: mcr.microsoft.com/playwright/python:v1.58.0-noble
@@ -515,7 +527,7 @@ jobs:
 
       - name: Assess the same validated captures in three fresh ChatGPT sessions
         id: review
-        if: always()
+        if: always() && inputs.duckai_only != true
         continue-on-error: true
         shell: bash
         env:
@@ -892,7 +904,7 @@ jobs:
 
       - name: Run NVIDIA NIM after validated screenshot review
         id: nim
-        if: always()
+        if: always() && inputs.duckai_only != true
         continue-on-error: true
         shell: bash
         env:
@@ -963,6 +975,7 @@ jobs:
         if: always()
         env:
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
+          DUCKAI_ONLY: ${{ inputs.duckai_only }}
           PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
           SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
           CHATGPT_STEP_OUTCOME: ${{ steps.review.outputs.status || steps.review.outcome }}
@@ -978,6 +991,47 @@ jobs:
           result = json.loads(result_path.read_text(encoding="utf-8")) if result_path.is_file() else None
           review_envelope_path = review_dir / "review-envelope.json"
           review_envelope = json.loads(review_envelope_path.read_text(encoding="utf-8")) if review_envelope_path.is_file() else None
+          if os.environ.get("DUCKAI_ONLY") == "true":
+              duckai_path = review_dir / "website-review" / "duckai-review-result.json"
+              duckai_result = json.loads(duckai_path.read_text(encoding="utf-8")) if duckai_path.is_file() else None
+              duckai_status = "retry-needed"
+              if isinstance(duckai_result, dict):
+                  duckai_status = duckai_result.get("status", duckai_status)
+                  if duckai_status not in {"passed", "retry-needed", "failed"}:
+                      duckai_status = "retry-needed"
+              envelope = {
+                  "candidate_id": candidate_id,
+                  "status": duckai_status,
+                  "overall_status": duckai_status,
+                  "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                  "source_artifact_outcome": os.environ.get("SOURCE_ARTIFACT_OUTCOME"),
+                  "prepare_outcome": os.environ.get("PREPARE_OUTCOME"),
+                  "chatgpt_status": "not_run",
+                  "duckai_status": duckai_status,
+                  "nim_status": "not_run",
+                  "duckai_result": duckai_result,
+                  "final_scoring_provider": None,
+                  "final_score": None,
+                  "final_verdict": None,
+                  "error": None if duckai_status == "passed" else "Duck.ai Trial 0 did not produce a validated aggregate scorecard.",
+              }
+              review_dir.mkdir(parents=True, exist_ok=True)
+              (review_dir / "review-envelope.json").write_text(json.dumps(envelope, indent=2) + "\n", encoding="utf-8")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write(f"status={duckai_status}\n")
+                  output.write("chatgpt_status=not_run\n")
+                  output.write("nim_status=not_run\n")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  score = ((duckai_result or {}).get("review") or {}).get("visual_opportunity_score")
+                  verdict = (duckai_result or {}).get("site_outcome")
+                  summary.write("## Duck.ai Trial 0\n\n")
+                  summary.write(f"- Candidate: `{candidate_id}`\n")
+                  summary.write(f"- Duck.ai status: **{duckai_status}**\n")
+                  summary.write(f"- Score: **{score if score is not None else 'none'}**\n")
+                  summary.write(f"- Verdict: **{verdict if verdict else 'none'}**\n")
+                  summary.write("- ChatGPT and NIM: not run\n")
+                  summary.write("- Main candidate assessment ledger: not modified\n")
+              raise SystemExit(0)
           source_available = os.environ.get("SOURCE_ARTIFACT_OUTCOME") == "success"
           preparation_ok = os.environ.get("PREPARE_OUTCOME") == "success"
           scroll_validation_ok = os.environ.get("SCROLL_VALIDATION_OUTCOME") == "success"
@@ -1059,7 +1113,7 @@ jobs:
           retention-days: 7
 
       - name: Report this candidate review outcome
-        if: always() && (steps.envelope.outputs.status != 'passed' || steps.envelope.outputs.chatgpt_status != 'passed')
+        if: always() && inputs.duckai_only != true && (steps.envelope.outputs.status != 'passed' || steps.envelope.outputs.chatgpt_status != 'passed')
         env:
           REVIEW_STATUS: ${{ steps.envelope.outputs.status }}
           CHATGPT_STATUS: ${{ steps.envelope.outputs.chatgpt_status }}
@@ -1070,7 +1124,7 @@ jobs:
 
   merge_reviews:
     needs: [plan, review_site]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.selected_count != '0'
+    if: always() && inputs.duckai_only != true && needs.plan.result == 'success' && needs.plan.outputs.selected_count != '0'
     outputs:
       artifact_download_result: ${{ steps.download_reviews.outcome }}
     runs-on: ubuntu-24.04
@@ -1357,6 +1411,7 @@ jobs:
     needs: [plan, review_site, merge_reviews]
     if: >-
       always() && github.ref_name == 'duckai-chatgpt' &&
+      inputs.duckai_only != true &&
       !startsWith(inputs.review_run_key, 'nim-calibration-v9-') &&
       (needs.plan.result == 'failure' || needs.plan.result == 'cancelled' ||
        needs.merge_reviews.outputs.artifact_download_result == 'failure' ||
