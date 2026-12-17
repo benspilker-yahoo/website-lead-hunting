@@ -90,7 +90,7 @@ on:
           - "1"
           - "3"
       chatgpt_chunk_experiment:
-        description: "Experimental: compact ChatGPT rubric/context into four messages; run one candidate and skip Duck.ai/NIM"
+        description: "Experimental: deduplicate exact repeated wording only, preserve all details, and send in four messages; one candidate, ChatGPT only"
         required: true
         default: false
         type: boolean
@@ -610,8 +610,8 @@ jobs:
           image_args=()
           chatgpt_args=()
           if [[ "$CHATGPT_CHUNK_EXPERIMENT" == "true" ]]; then
-            chatgpt_args+=(--compact-review-prompt --chunks 4 --chunk-mode finalize_on_last_chunk)
-            echo "Experimental ChatGPT mode: four compact messages per replicate; screenshots attach to the final scoring message."
+            chatgpt_args+=(--dedupe-review-prompt --chunks 4 --chunk-mode finalize_on_last_chunk)
+            echo "Experimental ChatGPT mode: four detail-preserving messages per replicate; screenshots attach to the final scoring message."
           fi
           while IFS= read -r filename; do
             case "$filename" in
@@ -1468,6 +1468,7 @@ jobs:
     if: >-
       always() && github.ref_name == 'duckai-chatgpt' &&
       inputs.duckai_only != true &&
+      inputs.chatgpt_chunk_experiment != true &&
       !startsWith(inputs.review_run_key, 'nim-calibration-v9-') &&
       (needs.plan.result == 'failure' || needs.plan.result == 'cancelled' ||
        needs.merge_reviews.outputs.artifact_download_result == 'failure' ||

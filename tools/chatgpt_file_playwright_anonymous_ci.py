@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import importlib
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -67,8 +66,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--image-file", action="append", help="Optional local image to attach to this one ChatGPT message; may be repeated")
     parser.add_argument("--chunks", type=int, default=1)
     parser.add_argument("--chunk-mode", choices=["none", "map_reduce", "finalize_on_last_chunk", "legacy"], default="none")
-    parser.add_argument("--compact-review-prompt", action="store_true",
-                        help="Use the compact experimental visual-review rubric and evidence context")
+    parser.add_argument("--dedupe-review-prompt", action="store_true",
+                        help="Remove only exact repeated prose sentences; retain the full rubric and context")
     return parser.parse_args()
 
 
@@ -92,10 +91,13 @@ def run() -> int:
     omit_sections = [s.strip() for s in args.omit_sections.split(",") if s.strip()]
     input_text, instructions_text = build_prompt_text(input_file, instructions_file=instructions_file, omit_sections=omit_sections)
 
-    compact_review_prompt = bool(args.compact_review_prompt and context_file is not None and context_file.exists())
-    if compact_review_prompt:
-        context_data = json.loads(context_file.read_text(encoding="utf-8"))
-        prompt_text = build_chunked_review_payload(context_data)
+    dedupe_review_prompt = bool(args.dedupe_review_prompt and context_file is not None and context_file.exists())
+    deduplication_metadata = {}
+    if dedupe_review_prompt:
+        context_text = context_file.read_text(encoding="utf-8").strip()
+        prompt_text, deduplication_metadata = build_chunked_review_payload(
+            instructions_text, context_text, input_text
+        )
         instructions_text = FINAL_CHUNK_DIRECTIVE
     else:
         prompt_parts = []
@@ -139,7 +141,7 @@ def run() -> int:
                     max_settle_wait_seconds=args.max_settle_wait_seconds,
                     image_files=image_files,
                     expect_review_score=bool(args.expect_review_score),
-                    preserve_thread_context=compact_review_prompt,
+                    preserve_thread_context=dedupe_review_prompt,
                     chunk_metadata=chunk_metadata,
                 )
                 final_stage_metadata = chunk_metadata.pop("final_stage_metadata", {})
@@ -152,7 +154,8 @@ def run() -> int:
                     "new_chat_started": started_new_chat,
                     "chunk_mode": args.chunk_mode,
                     "chunks": args.chunks,
-                    "compact_review_prompt": compact_review_prompt,
+                    "dedupe_review_prompt": dedupe_review_prompt,
+                    **deduplication_metadata,
                     "images_attached_on_final_chunk": bool(image_files),
                     "request_payload_chars": len(prompt_text),
                     "total_sent_user_chars": sum(chunk_metadata.get("sent_message_chars", [])),

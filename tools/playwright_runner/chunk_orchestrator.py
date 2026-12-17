@@ -18,7 +18,7 @@ def _coerce_stage_response(value: Any) -> str:
     return str(value)
 
 
-def split_text_into_chunks(text: str, chunks: int) -> list[str]:
+def split_text_into_chunks(text: str, chunks: int, preserve_words: bool = False) -> list[str]:
     if chunks <= 1:
         return [text]
     cleaned = text.strip()
@@ -26,6 +26,25 @@ def split_text_into_chunks(text: str, chunks: int) -> list[str]:
         return [cleaned]
     n = len(cleaned)
     chunk_size = max(1, (n + chunks - 1) // chunks)
+    if preserve_words:
+        boundaries = []
+        previous = 0
+        for index in range(1, chunks):
+            target = round(n * index / chunks)
+            window = max(1000, chunk_size // 2)
+            start = max(previous + 1, target - window)
+            end = min(n - 1, target + window)
+            candidates = [position for position in range(start, end + 1) if cleaned[position] == "\n"]
+            if not candidates:
+                candidates = [position for position in range(start, end + 1) if cleaned[position].isspace()]
+            if not candidates:
+                candidates = [position for position in range(target, n) if cleaned[position].isspace()]
+            boundary = min(candidates, key=lambda position: abs(position - target)) + 1
+            boundaries.append(boundary)
+            previous = boundary
+        offsets = [0, *boundaries, n]
+        return [cleaned[offsets[i]:offsets[i + 1]] for i in range(len(offsets) - 1)]
+
     parts = []
     start = 0
     while start < n:
@@ -141,7 +160,9 @@ def run_chunk_plan(
     chunk_metadata: dict | None = None,
 ) -> str:
     stage_once = run_stage_once_fn or run_stage_once
-    input_chunks = split_text_into_chunks(prompt_text, chunks)
+    input_chunks = split_text_into_chunks(
+        prompt_text, chunks, preserve_words=preserve_thread_context
+    )
     if len(input_chunks) == 1:
         return _coerce_stage_response(
             stage_once(
