@@ -16,7 +16,10 @@ from visual_review_replicate_store import (
 
 def restore(*, private_repo: Path, provider: str, candidate_context: dict[str, Any],
             source_run_key: str, source_run_id: str, capture_directory: Path,
-            attempt_root: Path, force_fresh: bool = False) -> dict[str, Any]:
+            attempt_root: Path, force_fresh: bool = False,
+            replicate_count: int = 3) -> dict[str, Any]:
+    if replicate_count not in (1, 3):
+        raise ValueError("replicate_count must be 1 (diagnostic) or 3 (final aggregate)")
     candidate_id = str(candidate_context.get("candidate_id") or "")
     website_url = str(candidate_context.get("website_url") or "")
     if not candidate_id or not website_url:
@@ -32,7 +35,7 @@ def restore(*, private_repo: Path, provider: str, candidate_context: dict[str, A
     )
     reused: list[int] = []
     if not force_fresh:
-        for replicate in (1, 2, 3):
+        for replicate in range(1, replicate_count + 1):
             record = load_successful_replicate(
                 private_repo,
                 assessment_id=assessment_id,
@@ -62,7 +65,8 @@ def restore(*, private_repo: Path, provider: str, candidate_context: dict[str, A
         "assessment_id": assessment_id,
         "capture_fingerprint": capture_hash,
         "reused_replicates": reused,
-        "missing_replicates": [index for index in (1, 2, 3) if index not in reused],
+        "missing_replicates": [index for index in range(1, replicate_count + 1) if index not in reused],
+        "replicate_count_required": replicate_count,
         "force_fresh": force_fresh,
     }
 
@@ -76,6 +80,8 @@ def main() -> int:
     parser.add_argument("--source-run-id", required=True)
     parser.add_argument("--capture-directory", type=Path, required=True)
     parser.add_argument("--attempt-root", type=Path, required=True)
+    parser.add_argument("--replicate-count", type=int, choices=(1, 3), default=3,
+                        help="Use 1 for an explicitly diagnostic Trial 0; final ratings require 3.")
     parser.add_argument("--force-fresh", action="store_true",
                         help="Do not reuse results when this retry requires fresh screenshots")
     args = parser.parse_args()
@@ -92,6 +98,7 @@ def main() -> int:
             capture_directory=args.capture_directory,
             attempt_root=args.attempt_root,
             force_fresh=args.force_fresh,
+            replicate_count=args.replicate_count,
         )
         print(json.dumps(summary, indent=2))
     except (OSError, ValueError, json.JSONDecodeError) as exc:

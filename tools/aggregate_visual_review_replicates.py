@@ -10,12 +10,14 @@ from pathlib import Path
 from visual_replicate_aggregation import choose_aggregate_score, factor_points_for
 
 
-REPLICATE_COUNT = 3
+DEFAULT_REPLICATE_COUNT = 3
 
 
-def aggregate(attempt_root: Path, output: Path) -> dict:
+def aggregate(attempt_root: Path, output: Path, replicate_count: int = DEFAULT_REPLICATE_COUNT) -> dict:
+    if replicate_count not in (1, 3):
+        raise ValueError("replicate_count must be 1 (diagnostic) or 3 (final aggregate)")
     attempts = []
-    for index in range(1, REPLICATE_COUNT + 1):
+    for index in range(1, replicate_count + 1):
         folder = attempt_root / str(index)
         status_path = folder / "attempt-status.json"
         result_path = folder / "review-result.json"
@@ -41,7 +43,7 @@ def aggregate(attempt_root: Path, output: Path) -> dict:
 
     valid_reviews = [item["review"] for item in attempts if item["valid"]]
     scores = [review["visual_opportunity_score"] for review in valid_reviews]
-    complete = len(valid_reviews) == REPLICATE_COUNT
+    complete = len(valid_reviews) == replicate_count
     retryable = any(item["status"].get("retryable", False) for item in attempts if not item["valid"])
     if complete:
         aggregation = choose_aggregate_score(valid_reviews)
@@ -106,7 +108,7 @@ def aggregate(attempt_root: Path, output: Path) -> dict:
             "visual_opportunity_score": score,
             "visual_verdict": verdict,
             "site_outcome": verdict,
-            "replicate_count": REPLICATE_COUNT,
+            "replicate_count": replicate_count,
             "replicate_scores": scores,
             "replicate_score_mean": exact_mean,
             "replicate_score_min": min(scores),
@@ -165,18 +167,20 @@ def aggregate(attempt_root: Path, output: Path) -> dict:
             "status": "passed", "review_execution_status": "completed",
             "scorecard_validation_status": "valid", "site_outcome": verdict,
             "candidate_id": review.get("candidate_id"), "review": review,
-            "replicate_count_required": REPLICATE_COUNT,
-            "replicates_completed": REPLICATE_COUNT,
+            "replicate_count_required": replicate_count,
+            "replicates_completed": replicate_count,
+            "diagnostic_only": replicate_count == 1,
             "replicate_statuses": [item["status"] for item in attempts],
             "errors": [],
         }
     else:
-        errors = [f"Only {len(valid_reviews)} of {REPLICATE_COUNT} independent visual scorecards were valid; no aggregate site rating was saved."]
+        errors = [f"Only {len(valid_reviews)} of {replicate_count} required visual scorecards were valid; no score was saved."]
         result = {
             "status": "failed", "review_execution_status": "completed",
             "scorecard_validation_status": "incomplete", "site_outcome": "uncertain",
-            "replicate_count_required": REPLICATE_COUNT,
+            "replicate_count_required": replicate_count,
             "replicates_completed": len(attempts),
+            "diagnostic_only": replicate_count == 1,
             "replicate_statuses": [item["status"] for item in attempts],
             "retryable": retryable, "errors": errors,
         }
@@ -189,8 +193,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--attempt-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--replicate-count", type=int, choices=(1, 3), default=DEFAULT_REPLICATE_COUNT,
+                        help="Use 1 for an explicitly diagnostic Trial 0; final ratings require 3.")
     args = parser.parse_args()
-    result = aggregate(args.attempt_root, args.output)
+    result = aggregate(args.attempt_root, args.output, replicate_count=args.replicate_count)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0 if result["status"] == "passed" else 1
 

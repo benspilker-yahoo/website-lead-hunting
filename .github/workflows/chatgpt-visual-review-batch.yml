@@ -307,8 +307,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.selected_count != '0'
     runs-on: ubuntu-24.04
-    # Three required replicates may each use up to three isolated sessions.
-    # Allow the bounded retry budget to finish instead of canceling mid-scorecard.
+    # Final scoring uses three replicates; Duck.ai Trial 0 uses one diagnostic replicate.
+    # Allow the bounded per-replicate retry budget to finish before writing artifacts.
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -729,7 +729,7 @@ jobs:
               output.write(f"status={envelope['status']}\n")
           PY
 
-      - name: Assess the identical captures in three fresh Duck.ai sessions
+      - name: Assess the identical captures in Duck.ai replicate sessions
         id: duckai_review
         if: always()
         continue-on-error: true
@@ -739,6 +739,7 @@ jobs:
           REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
           REVIEW_SOURCE_RUN_ID: ${{ needs.plan.outputs.source_run_id }}
           REVIEW_WORKFLOW_RUN_ID: ${{ github.run_id }}
+          DUCKAI_ONLY: ${{ inputs.duckai_only }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
           PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
           SHARED_EVIDENCE_OUTCOME: ${{ steps.shared_evidence.outcome }}
@@ -752,7 +753,12 @@ jobs:
           REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID"
           ATTEMPT_ROOT="$REVIEW_DIR/duckai-attempts"
           mkdir -p "$ATTEMPT_ROOT"
+          REPLICATE_COUNT=3
+          if [[ "$DUCKAI_ONLY" == "true" ]]; then
+            REPLICATE_COUNT=1
+          fi
           restore_args=()
+          restore_args+=(--replicate-count "$REPLICATE_COUNT")
           if [[ "$RECAPTURE_REQUIRED" == "true" ]]; then
             restore_args+=(--force-fresh)
           fi
@@ -802,7 +808,7 @@ jobs:
 
           MAX_REPLICATE_RETRIES=2
           STOP_AFTER_PROVIDER_UNAVAILABLE=false
-          for replicate in 1 2 3; do
+          for replicate in $(seq 1 "$REPLICATE_COUNT"); do
             if [[ "$STOP_AFTER_PROVIDER_UNAVAILABLE" == "true" ]]; then
               echo "Duck.ai reported a service outage; skipping remaining replicates to avoid repeated failed requests."
               break
@@ -897,6 +903,7 @@ jobs:
 
           python tools/aggregate_visual_review_replicates.py \
             --attempt-root "$ATTEMPT_ROOT" \
+            --replicate-count "$REPLICATE_COUNT" \
             --output "$REVIEW_DIR/website-review/duckai-review-result.json" \
             > "$REVIEW_DIR/duckai-replicate-aggregation.json" || true
           python - "$REVIEW_DIR/website-review/duckai-review-result.json" <<'PY'
@@ -1037,8 +1044,13 @@ jobs:
                   summary.write("## Duck.ai Trial 0\n\n")
                   summary.write(f"- Candidate: `{candidate_id}`\n")
                   summary.write(f"- Duck.ai status: **{duckai_status}**\n")
-                  summary.write(f"- Score: **{score if score is not None else 'none'}**\n")
-                  summary.write(f"- Verdict: **{verdict if verdict else 'none'}**\n")
+                  if (duckai_result or {}).get("diagnostic_only"):
+                      summary.write(f"- Single-replicate diagnostic score: **{score if score is not None else 'none'}**\n")
+                      summary.write(f"- Preliminary band: **{verdict if verdict else 'none'}**\n")
+                      summary.write("- This is a diagnostic result, not a finalized site rating; the standard assessment requires three valid replicates.\n")
+                  else:
+                      summary.write(f"- Score: **{score if score is not None else 'none'}**\n")
+                      summary.write(f"- Verdict: **{verdict if verdict else 'none'}**\n")
                   summary.write("- ChatGPT and NIM: not run\n")
                   summary.write("- Main candidate assessment ledger: not modified\n")
               raise SystemExit(0)
