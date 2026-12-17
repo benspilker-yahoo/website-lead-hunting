@@ -773,15 +773,17 @@ jobs:
           }
 
           image_args=()
+          image_count=0
           while IFS= read -r filename; do
             case "$filename" in
               desktop_top.jpg|desktop_mid.jpg|desktop_lower.jpg|desktop_bottom.jpg|mobile_top.jpg|mobile_mid.jpg|mobile_lower.jpg|mobile_bottom.jpg|desktop_review_sheet.jpg|mobile_review_sheet.jpg)
-                image_args+=(--image-file "$REVIEW_DIR/website-review/$filename") ;;
+                image_args+=(--image-file "$REVIEW_DIR/website-review/$filename")
+                image_count=$((image_count + 1)) ;;
               *) echo "Unexpected shared screenshot filename: $filename" >&2; exit 1 ;;
             esac
           done < <(python -c 'import json,sys; context=json.load(open(sys.argv[1], encoding="utf-8")); images=context.get("upload_images") or context.get("screenshots", []); print("\n".join(item["filename"] for item in images))' \
             "$REVIEW_DIR/website-review/candidate-context.json")
-          if [[ "${#image_args[@]}" -eq 0 || "${#image_args[@]}" -gt 3 ]]; then
+          if [[ "$image_count" -eq 0 || "$image_count" -gt 3 ]]; then
             echo "The shared provider evidence must contain one to three uploaded images." >&2
             exit 1
           fi
