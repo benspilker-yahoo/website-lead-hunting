@@ -871,6 +871,7 @@ jobs:
           runner_log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
           decision = classify_attempt(source_artifact_available=True, preparation_ok=True,
                                       process_exit_code=exit_code, result=result,
+                                      provider="Duck.ai",
                                       runner_log_text=runner_log)
           decision["attempt"] = attempt_number
           (attempt_dir / "attempt-status.json").write_text(json.dumps(decision, indent=2) + "\n", encoding="utf-8")

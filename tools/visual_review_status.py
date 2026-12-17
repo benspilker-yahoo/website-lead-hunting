@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Classify one isolated ChatGPT visual-review attempt."""
+"""Classify one isolated provider visual-review attempt."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -53,6 +53,7 @@ def classify_attempt(
     preparation_ok: bool,
     process_exit_code: int | None,
     result: Mapping | None,
+    provider: str = "ChatGPT",
     preparation_error: str | None = None,
     runner_log_text: str = "",
 ) -> dict:
@@ -132,11 +133,16 @@ def classify_attempt(
             return {"status": RETRY, "retryable": True,
                     "failure_class": "provider_temporary_unavailability",
                     "error": "Duck.ai returned a temporary service-unavailable response."}
+        failure_class = (
+            "duckai_interrupted_or_unavailable"
+            if provider.strip().lower() == "duck.ai"
+            else "chatgpt_interrupted_or_unavailable"
+        )
         return {"status": RETRY, "retryable": True,
-                "failure_class": "chatgpt_interrupted_or_unavailable",
-                "error": (f"Runner reported a transient failure ({transient_marker})."
+                "failure_class": failure_class,
+                "error": (f"{provider} runner reported a transient failure ({transient_marker})."
                           if transient_marker else
-                          f"Runner was interrupted or timed out (exit {process_exit_code}).")}
+                          f"{provider} runner was interrupted or timed out (exit {process_exit_code}).")}
     return {"status": RETRY, "retryable": True,
             "failure_class": "unclassified_runner_failure",
             "error": (f"Runner exited with status {process_exit_code} without a recognized "

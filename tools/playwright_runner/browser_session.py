@@ -103,6 +103,8 @@ def find_chat_composer(page, timeout_ms: int, provider: str = "ChatGPT"):
 def assistant_turns(page, provider: str = "ChatGPT"):
     if provider == "Duck.ai":
         selectors = [
+            "[id*='-assistant-message-'][data-activeresponse='true']",
+            "[id*='-assistant-message-']:not([id^='heading-'])",
             "[data-testid^='duckai-assistant-message-']",
             "[data-testid*='assistant-message']",
         ]
@@ -323,13 +325,20 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
         composer.click(timeout=3000)
     except Exception:
         composer.click(force=True, timeout=3000)
-    set_composer_text(composer, prompt_text)
     if provider == "Duck.ai":
+        # Duck.ai uses a React-controlled textarea. Setting its value through
+        # element.value plus synthetic events can leave React state empty, so
+        # the image attachments are sent without the assessment instructions.
+        composer.fill(prompt_text, timeout=5000)
+        observed_text = composer.evaluate("el => el.value || el.innerText || ''")
+        if observed_text.strip() != prompt_text.strip():
+            raise RuntimeError("Duck.ai composer did not retain the complete assessment prompt")
         send_selectors = [
             "[data-testid='duckai-chat-input'] button[aria-label='Ask']",
             "button[aria-label='Ask']",
         ]
     else:
+        set_composer_text(composer, prompt_text)
         send_selectors = [
             "button[data-testid='send-button']",
             "button[aria-label*='Send']:not([data-testid='composer-plus-btn'])",
