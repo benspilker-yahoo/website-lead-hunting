@@ -119,6 +119,24 @@ def main() -> int:
     screenshot_records = context.get("screenshots", [])
     expected_names = {item.get("filename") for item in screenshot_records
                       if isinstance(item, dict) and item.get("filename")}
+    upload_images = context.get("upload_images")
+    if isinstance(upload_images, list):
+        expected_upload_names = {item.get("filename") for item in upload_images
+                                 if isinstance(item, dict) and item.get("filename")}
+        covered_upload_names = [filename for item in upload_images
+                                if isinstance(item, dict)
+                                for filename in item.get("covers", [])
+                                if isinstance(filename, str)]
+        upload_mapping_is_valid = (
+            len(expected_upload_names) == len(upload_images)
+            and len(covered_upload_names) == len(set(covered_upload_names))
+            and set(covered_upload_names) == expected_names
+            and 1 <= len(upload_images) <= 3
+        )
+    else:
+        expected_upload_names = expected_names
+        upload_mapping_is_valid = True
+        upload_images = [{"filename": name, "covers": [name]} for name in sorted(expected_names)]
     capture_coverage = context.get("capture_coverage") or {}
     expected_names_from_coverage = set()
     expected_supplemental_sources = set()
@@ -169,8 +187,9 @@ def main() -> int:
         == expected_supplemental_sources
         and len(screenshot_records) == len(expected_names)
         and expected_names == expected_names_from_coverage
-        and uploaded_names == expected_names
-        and len(attachment_records) == len(expected_names)
+        and upload_mapping_is_valid
+        and uploaded_names == expected_upload_names
+        and len(attachment_records) == len(expected_upload_names)
     )
     errors: list[str] = []
     if not review:
@@ -277,7 +296,7 @@ def main() -> int:
                     "desktop_observations", "mobile_observations"):
             if not review.get(key):
                 errors.append(f"{key} must be non-empty")
-    if uploaded_names != expected_names or len(attachment_records) != len(expected_names):
+    if uploaded_names != expected_upload_names or len(attachment_records) != len(expected_upload_names):
         errors.append("all screenshots declared by the candidate context were not confirmed uploaded")
     if (not coverage_is_valid or len(screenshot_records) != len(expected_names)
             or expected_names != expected_names_from_coverage):
@@ -300,8 +319,10 @@ def main() -> int:
         "site_outcome": ((review or {}).get("site_outcome") if not errors else "uncertain"),
         "response_format": response_format,
         "candidate_id": context.get("candidate_id"),
-        "expected_uploaded_images": sorted(expected_names),
+        "expected_uploaded_images": sorted(expected_upload_names),
         "confirmed_uploaded_images": sorted(uploaded_names),
+        "upload_mapping_valid": upload_mapping_is_valid,
+        "screenshots_confirmed": screenshots_confirmed,
         "review": review,
         "errors": errors,
     }

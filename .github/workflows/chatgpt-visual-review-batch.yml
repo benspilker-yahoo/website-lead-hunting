@@ -1,4 +1,4 @@
-name: ChatGPT visual review batch
+name: ChatGPT + Duck.ai + NIM paired visual review batch
 
 on:
   workflow_dispatch:
@@ -22,9 +22,9 @@ on:
         default: true
         type: boolean
       SkipNimOnHigh:
-        description: "Skip NVIDIA NIM only when all three ChatGPT replicates are valid and High (disable for calibration comparisons)"
+        description: "Skip NVIDIA NIM only when all three ChatGPT replicates are valid and High"
         required: true
-        default: true
+        default: false
         type: boolean
       refresh_screenshots:
         description: "Capture fresh desktop/mobile screenshots for an explicitly selected candidate (useful for a controlled rerun)"
@@ -105,7 +105,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: hometownredesignsites/website-lead-hunting-operations
-          ref: git-chatgpt
+          ref: duckai-chatgpt
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
           path: private-results
@@ -300,7 +300,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: hometownredesignsites/website-lead-hunting-operations
-          ref: git-chatgpt
+          ref: duckai-chatgpt
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
           path: private-scoring
@@ -438,6 +438,14 @@ jobs:
             --output-dir "artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/website-review" \
             "${prepare_args[@]}"
 
+      - name: Prepare the identical compact image set for paired providers
+        id: shared_evidence
+        if: steps.prepare.outcome == 'success'
+        env:
+          REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
+        run: python tools/prepare_shared_provider_evidence.py \
+          --review-dir "artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/website-review"
+
       - name: Verify screenshot coverage and page scrolling
         id: validate_scroll
         if: always()
@@ -446,6 +454,7 @@ jobs:
         env:
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
           PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+          SHARED_EVIDENCE_OUTCOME: ${{ steps.shared_evidence.outcome }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
           RECAPTURE_OUTCOME: ${{ steps.recapture.outcome }}
           RECAPTURE_SCROLL_VERIFIED: ${{ steps.recapture.outputs.scroll_verified }}
@@ -454,6 +463,10 @@ jobs:
           REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID"
           if [[ "$PREPARE_OUTCOME" != "success" ]]; then
             echo "Screenshot preparation did not succeed; coverage validation cannot run." >&2
+            exit 1
+          fi
+          if [[ "$SHARED_EVIDENCE_OUTCOME" != "success" ]]; then
+            echo "Shared paired-provider image preparation did not succeed." >&2
             exit 1
           fi
           validation_args=(--manifest "$REVIEW_DIR/website-review/input-manifest.json")
@@ -477,10 +490,11 @@ jobs:
           REVIEW_WORKFLOW_RUN_ID: ${{ github.run_id }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
           PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+          SHARED_EVIDENCE_OUTCOME: ${{ steps.shared_evidence.outcome }}
           SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
           PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
         run: |
-          if [[ "$PREPARE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
+          if [[ "$PREPARE_OUTCOME" != "success" || "$SHARED_EVIDENCE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
             echo "Screenshot preparation or validation did not succeed; ChatGPT review will not start." >&2
             exit 1
           fi
@@ -505,7 +519,7 @@ jobs:
             local replicate="$1"
             python tools/update_visual_scoring_ledger.py \
               --private-repo private-scoring \
-              --branch git-chatgpt \
+              --branch duckai-chatgpt \
               --provider ChatGPT \
               --candidate-context "$REVIEW_DIR/website-review/candidate-context.json" \
               --capture-directory "$REVIEW_DIR/website-review" \
@@ -523,11 +537,11 @@ jobs:
           image_args=()
           while IFS= read -r filename; do
             case "$filename" in
-              desktop_top.jpg|desktop_mid.jpg|desktop_lower.jpg|desktop_bottom.jpg|mobile_top.jpg|mobile_mid.jpg|mobile_lower.jpg|mobile_bottom.jpg)
+              desktop_top.jpg|desktop_mid.jpg|desktop_lower.jpg|desktop_bottom.jpg|mobile_top.jpg|mobile_mid.jpg|mobile_lower.jpg|mobile_bottom.jpg|desktop_review_sheet.jpg|mobile_review_sheet.jpg)
                 image_args+=(--image-file "$REVIEW_DIR/website-review/$filename") ;;
               *) echo "Unexpected screenshot filename in candidate context: $filename" >&2; exit 1 ;;
             esac
-          done < <(python -c 'import json,sys; context=json.load(open(sys.argv[1], encoding="utf-8")); print("\n".join(item["filename"] for item in context.get("screenshots", [])))' \
+          done < <(python -c 'import json,sys; context=json.load(open(sys.argv[1], encoding="utf-8")); images=context.get("upload_images") or context.get("screenshots", []); print("\n".join(item["filename"] for item in images))' \
             "$REVIEW_DIR/website-review/candidate-context.json")
           if [[ "${#image_args[@]}" -eq 0 ]]; then
             echo "Candidate context did not declare any screenshot evidence." >&2
@@ -668,6 +682,177 @@ jobs:
               output.write(f"status={envelope['status']}\n")
           PY
 
+      - name: Assess the identical captures in three fresh Duck.ai sessions
+        id: duckai_review
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
+          REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
+          REVIEW_SOURCE_RUN_ID: ${{ needs.plan.outputs.source_run_id }}
+          REVIEW_WORKFLOW_RUN_ID: ${{ github.run_id }}
+          RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
+          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+          SHARED_EVIDENCE_OUTCOME: ${{ steps.shared_evidence.outcome }}
+          SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
+          PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
+        run: |
+          if [[ "$PREPARE_OUTCOME" != "success" || "$SHARED_EVIDENCE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
+            echo "Screenshot preparation or validation did not succeed; Duck.ai review will not start." >&2
+            exit 1
+          fi
+          REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID"
+          ATTEMPT_ROOT="$REVIEW_DIR/duckai-attempts"
+          mkdir -p "$ATTEMPT_ROOT"
+          restore_args=()
+          if [[ "$RECAPTURE_REQUIRED" == "true" ]]; then
+            restore_args+=(--force-fresh)
+          fi
+          python tools/restore_visual_review_replicates.py \
+            --private-repo private-scoring \
+            --provider Duck.ai \
+            --candidate-context "$REVIEW_DIR/website-review/candidate-context.json" \
+            --source-run-key "$REVIEW_RUN_KEY" \
+            --source-run-id "$REVIEW_SOURCE_RUN_ID" \
+            --capture-directory "$REVIEW_DIR/website-review" \
+            --attempt-root "$ATTEMPT_ROOT" \
+            "${restore_args[@]}" > "$REVIEW_DIR/duckai-replicate-restore.json"
+
+          update_duckai_ledger() {
+            local replicate="$1"
+            python tools/update_visual_scoring_ledger.py \
+              --private-repo private-scoring \
+              --branch duckai-chatgpt \
+              --provider Duck.ai \
+              --candidate-context "$REVIEW_DIR/website-review/candidate-context.json" \
+              --capture-directory "$REVIEW_DIR/website-review" \
+              --source-candidate-ledger "private-scoring/runs/$REVIEW_RUN_KEY/CANDIDATE_LEDGER.jsonl" \
+              --result "$ATTEMPT_ROOT/$replicate/review-result.json" \
+              --attempt-status "$ATTEMPT_ROOT/$replicate/attempt-status.json" \
+              --replicate "$replicate" \
+              --source-run-key "$REVIEW_RUN_KEY" \
+              --source-run-id "$REVIEW_SOURCE_RUN_ID" \
+              --review-run-id "$GITHUB_RUN_ID" \
+              --actions-run-url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+
+          image_args=()
+          while IFS= read -r filename; do
+            case "$filename" in
+              desktop_top.jpg|desktop_mid.jpg|desktop_lower.jpg|desktop_bottom.jpg|mobile_top.jpg|mobile_mid.jpg|mobile_lower.jpg|mobile_bottom.jpg|desktop_review_sheet.jpg|mobile_review_sheet.jpg)
+                image_args+=(--image-file "$REVIEW_DIR/website-review/$filename") ;;
+              *) echo "Unexpected shared screenshot filename: $filename" >&2; exit 1 ;;
+            esac
+          done < <(python -c 'import json,sys; context=json.load(open(sys.argv[1], encoding="utf-8")); images=context.get("upload_images") or context.get("screenshots", []); print("\n".join(item["filename"] for item in images))' \
+            "$REVIEW_DIR/website-review/candidate-context.json")
+          if [[ "${#image_args[@]}" -eq 0 || "${#image_args[@]}" -gt 3 ]]; then
+            echo "The shared provider evidence must contain one to three uploaded images." >&2
+            exit 1
+          fi
+
+          MAX_REPLICATE_RETRIES=2
+          for replicate in 1 2 3; do
+            ATTEMPT_DIR="$ATTEMPT_ROOT/$replicate"
+            mkdir -p "$ATTEMPT_DIR/sessions"
+            if [[ -f "$ATTEMPT_DIR/attempt-status.json" ]] && \
+               [[ "$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("status", ""))' "$ATTEMPT_DIR/attempt-status.json")" == "passed" ]]; then
+              echo "Reusing validated Duck.ai replicate $replicate from an earlier workflow run."
+              update_duckai_ledger "$replicate" || echo "Duck.ai ledger update failed for reused replicate $replicate." >&2
+              continue
+            fi
+            terminal_status=""
+            for session_attempt in 1 2 3; do
+              SESSION_DIR="$ATTEMPT_DIR/sessions/$session_attempt"
+              mkdir -p "$SESSION_DIR"
+              review_rc=0
+              xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+                python tools/duckai_file_playwright_anonymous_ci.py \
+                  --stage-name duckai_visual_review_replicate_${replicate}_attempt_${session_attempt} \
+                  --input-file "$REVIEW_DIR/website-review/prompt.txt" \
+                  --instructions-file "$REVIEW_DIR/website-review/instructions.txt" \
+                  --context-file "$REVIEW_DIR/website-review/candidate-context.json" \
+                  --output-file "$SESSION_DIR/response.md" \
+                  --metadata-output-file "$SESSION_DIR/metadata.json" \
+                  --success-screenshot "$SESSION_DIR/duckai-response.png" \
+                  --error-screenshot "$SESSION_DIR/duckai-error.png" \
+                  --network-log \
+                  --network-log-file "$SESSION_DIR/duckai-network.log" \
+                  --user-data-dir "tmp/duckai-visual-review-profile-$REVIEW_CANDIDATE_ID-${replicate}-${session_attempt}" \
+                  --allow-retry \
+                  --refresh-before-retry \
+                  --wait-seconds 70 \
+                  --timeout-ms 120000 \
+                  --post-response-wait-seconds 2 \
+                  --response-settle-seconds 2 \
+                  --max-settle-wait-seconds 30 \
+                  "${image_args[@]}" \
+                  > "$SESSION_DIR/runner.log" 2>&1 || review_rc=$?
+
+              if [[ "$review_rc" -eq 0 ]]; then
+                python tools/validate_chatgpt_visual_review.py \
+                  --response "$SESSION_DIR/response.md" \
+                  --metadata "$SESSION_DIR/metadata.json" \
+                  --context "$REVIEW_DIR/website-review/candidate-context.json" \
+                  --output "$SESSION_DIR/review-result.json" \
+                  > "$SESSION_DIR/validation.log" 2>&1 || review_rc=$?
+              fi
+
+              python - "$SESSION_DIR" "$review_rc" "$session_attempt" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from tools.visual_review_status import classify_attempt
+          attempt_dir = Path(sys.argv[1])
+          exit_code = int(sys.argv[2])
+          attempt_number = int(sys.argv[3])
+          result_path = attempt_dir / "review-result.json"
+          result = json.loads(result_path.read_text(encoding="utf-8")) if result_path.is_file() else None
+          log_path = attempt_dir / "runner.log"
+          runner_log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+          decision = classify_attempt(source_artifact_available=True, preparation_ok=True,
+                                      process_exit_code=exit_code, result=result,
+                                      runner_log_text=runner_log)
+          decision["attempt"] = attempt_number
+          (attempt_dir / "attempt-status.json").write_text(json.dumps(decision, indent=2) + "\n", encoding="utf-8")
+          print(decision["status"])
+          PY
+              terminal_status=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("status", "retry-needed"))' "$SESSION_DIR/attempt-status.json")
+              for file in response.md metadata.json duckai-response.png duckai-error.png duckai-network.log runner.log validation.log review-result.json; do
+                [[ -f "$SESSION_DIR/$file" ]] && cp "$SESSION_DIR/$file" "$ATTEMPT_DIR/$file"
+              done
+              cp "$SESSION_DIR/attempt-status.json" "$ATTEMPT_DIR/attempt-status.json"
+              if [[ "$terminal_status" == "passed" ]]; then break; fi
+              failure_class=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("failure_class", ""))' "$SESSION_DIR/attempt-status.json")
+              if [[ "$failure_class" == "uncertain_visual_evidence" ]]; then
+                echo "Duck.ai replicate $replicate is uncertain on these captures; same-image retry cannot improve evidence."
+                break
+              fi
+              retryable=$(python -c 'import json,sys; print("true" if json.load(open(sys.argv[1], encoding="utf-8")).get("retryable") else "false")' "$SESSION_DIR/attempt-status.json")
+              if [[ "$retryable" != "true" || "$session_attempt" -gt "$MAX_REPLICATE_RETRIES" ]]; then break; fi
+              echo "Duck.ai replicate $replicate failed recoverably; starting a fresh profile retry."
+            done
+            if ! update_duckai_ledger "$replicate"; then
+              echo "Duck.ai ledger update failed for replicate $replicate; diagnostics remain in the candidate artifact." >&2
+            fi
+          done
+
+          python tools/aggregate_visual_review_replicates.py \
+            --attempt-root "$ATTEMPT_ROOT" \
+            --output "$REVIEW_DIR/website-review/duckai-review-result.json" \
+            > "$REVIEW_DIR/duckai-replicate-aggregation.json" || true
+          python - "$REVIEW_DIR/website-review/duckai-review-result.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          if not path.is_file():
+              print("Duck.ai did not produce a complete aggregate scorecard.")
+          else:
+              review = json.loads(path.read_text(encoding="utf-8"))
+              score = (review.get("review") or {}).get("visual_opportunity_score")
+              outcome = review.get("site_outcome")
+              print(f"Duck.ai aggregate: score={score!r}, outcome={outcome!r}")
+          PY
+
       - name: Run NVIDIA NIM after validated screenshot review
         id: nim
         if: always()
@@ -721,7 +906,7 @@ jobs:
           for replicate in 1 2 3; do
             python tools/update_visual_scoring_ledger.py \
               --private-repo private-scoring \
-              --branch git-chatgpt \
+              --branch duckai-chatgpt \
               --provider NIM \
               --candidate-context "artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/website-review/candidate-context.json" \
               --capture-directory "artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/nim-screenshots" \
@@ -864,7 +1049,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: hometownredesignsites/website-lead-hunting-operations
-          ref: git-chatgpt
+          ref: duckai-chatgpt
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
           path: private-results
@@ -989,7 +1174,7 @@ jobs:
           PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
         run: |
           python tools/private_results.py commit-run --private-repo private-results \
-            --run-key "$RUN_KEY" --message "Save ChatGPT visual reviews: $RUN_KEY"
+            --run-key "$RUN_KEY" --message "Save paired visual reviews: $RUN_KEY"
 
       - name: Report candidate job interruptions
         if: always() && needs.review_site.result != 'success'
@@ -1097,7 +1282,7 @@ jobs:
   record_workflow_failure:
     needs: [plan, review_site, merge_reviews]
     if: >-
-      always() && github.ref_name == 'git-chatgpt' &&
+      always() && github.ref_name == 'duckai-chatgpt' &&
       !startsWith(inputs.review_run_key, 'nim-calibration-v9-') &&
       (needs.plan.result == 'failure' || needs.plan.result == 'cancelled' ||
        needs.merge_reviews.outputs.artifact_download_result == 'failure' ||
@@ -1116,7 +1301,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: hometownredesignsites/website-lead-hunting-operations
-          ref: git-chatgpt
+          ref: duckai-chatgpt
           path: operations-data
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
 
@@ -1191,7 +1376,7 @@ jobs:
           cd operations-data
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git pull --rebase --autostash origin git-chatgpt
+          git pull --rebase --autostash origin duckai-chatgpt
           git add runs/_assessment_workflow_failures/${{ github.run_id }}.json
           git commit -m "observability: record failed visual review workflow ${{ github.run_id }}"
-          git push origin HEAD:git-chatgpt
+          git push origin HEAD:duckai-chatgpt

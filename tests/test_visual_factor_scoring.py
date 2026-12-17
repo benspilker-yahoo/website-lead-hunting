@@ -139,8 +139,12 @@ class VisualFactorScoringTests(unittest.TestCase):
         self._assert_validator_uses_factor_score(validate_chatgpt_review)
 
     def _assert_validator_uses_factor_score(self, validator):
-        screenshots = [{"filename": name} for name in (
-            "desktop_top.jpg", "desktop_mid.jpg", "mobile_top.jpg", "mobile_mid.jpg")]
+        screenshots = [
+            {"viewport": "desktop", "view": "top", "filename": "desktop_top.jpg"},
+            {"viewport": "desktop", "view": "mid", "filename": "desktop_mid.jpg"},
+            {"viewport": "mobile", "view": "top", "filename": "mobile_top.jpg"},
+            {"viewport": "mobile", "view": "mid", "filename": "mobile_mid.jpg"},
+        ]
         factors = self.factors()
         factors["hero_imagery"]["severity"] = "minor"
         review = {
@@ -158,6 +162,15 @@ class VisualFactorScoringTests(unittest.TestCase):
         context = {
             "candidate_id": "candidate-1", "website_url": "https://example.com",
             "screenshots": screenshots,
+            "capture_coverage": {
+                "desktop": {"status": "mid_view_expected", "vertical_scroll_range_px": 900},
+                "mobile": {"status": "mid_view_expected", "vertical_scroll_range_px": 1200},
+            },
+            "upload_images": [
+                {"filename": "desktop_top.jpg", "covers": ["desktop_top.jpg"]},
+                {"filename": "desktop_review_sheet.jpg", "covers": ["desktop_mid.jpg"]},
+                {"filename": "mobile_review_sheet.jpg", "covers": ["mobile_top.jpg", "mobile_mid.jpg"]},
+            ],
             "script_audit": {
                 "hero_media": {"status": "present"},
                 "broken_images": {"status": "clear"},
@@ -165,7 +178,8 @@ class VisualFactorScoringTests(unittest.TestCase):
                     "interactions": {"status": "clear", "tested_count": 1, "findings": []}},
             },
         }
-        uploaded = [{"filename": item["filename"], "status": "uploaded"} for item in screenshots]
+        uploaded = [{"filename": item["filename"], "status": "uploaded"}
+                    for item in context["upload_images"]]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             response_path = root / "response.json"
@@ -180,7 +194,7 @@ class VisualFactorScoringTests(unittest.TestCase):
             with patch("sys.argv", args), contextlib.redirect_stdout(io.StringIO()):
                 result_code = validator()
             result = json.loads(output_path.read_text(encoding="utf-8"))
-        self.assertEqual(result_code, 0)
+        self.assertEqual(result_code, 0, msg=result)
         self.assertEqual(result["status"], "passed")
         self.assertEqual(result["review"]["visual_opportunity_score"], 5)
         self.assertEqual(result["review"]["visual_verdict"], "pass")

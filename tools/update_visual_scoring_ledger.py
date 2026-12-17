@@ -79,6 +79,16 @@ HIGH_MEDIUM_FIELDS = [field for field in MASTER_FIELDS if field not in HIGH_MEDI
 HIGH_MEDIUM_FIELDS.append("PreviewURL")
 
 
+def provider_score_prefix(provider: str) -> str:
+    """Keep providers in distinct master CSVs when they share an operations branch."""
+    return {
+        "ChatGPT": "",
+        "Duck.ai": "DUCKAI_",
+        "Jev": "JEV_",
+        "NIM": "NIM_",
+    }[provider]
+
+
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(repo), *args], check=check,
                           text=True, capture_output=True)
@@ -120,7 +130,7 @@ def serialize_points(points: dict[str, float]) -> str:
 def apply_event(repo: Path, event: dict) -> dict:
     scores_dir = repo / "scores"
     scores_dir.mkdir(parents=True, exist_ok=True)
-    prefix = f"{event['provider'].upper()}_" if event["provider"] in {"Jev", "NIM"} else ""
+    prefix = provider_score_prefix(event["provider"])
     master_path = scores_dir / f"{prefix}SCORING_MASTER.csv"
     high_medium_path = scores_dir / f"{prefix}HIGH_MEDIUM_CANDIDATES.csv"
     rows = load_rows(master_path)
@@ -375,7 +385,7 @@ def commit_update(repo: Path, branch: str, event: dict) -> dict:
                 raise RuntimeError(f"Could not refresh private scoring branch: {fetched.stderr.strip()}")
             git(repo, "reset", "--hard", "FETCH_HEAD")
         update = apply_event(repo, event)
-        prefix = f"{event['provider'].upper()}_" if event["provider"] in {"Jev", "NIM"} else ""
+        prefix = provider_score_prefix(event["provider"])
         paths = [
             f"scores/{prefix}SCORING_MASTER.csv",
             f"scores/{prefix}HIGH_MEDIUM_CANDIDATES.csv",

@@ -1,4 +1,4 @@
-name: Capture human-review calibration sites
+name: Capture paired-provider experiment site
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       calibration_run_key:
         description: "Private run key for this matched provider calibration capture"
         required: true
-        default: "human-high-calibration-20261104"
+        default: "human-high-calibration-duckai-chatgpt-pilot-20261216"
         type: string
       target_url:
         description: "Optional: capture one site from the private calibration target list"
@@ -34,23 +34,14 @@ jobs:
       - name: Check out public workflow code
         uses: actions/checkout@v5
 
-      - name: Check out private calibration inputs and ChatGPT results branch
+      - name: Check out isolated paired-provider results branch
         uses: actions/checkout@v5
         with:
           repository: hometownredesignsites/website-lead-hunting-operations
-          ref: git-chatgpt
+          ref: duckai-chatgpt
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
-          path: private-results-chatgpt
-
-      - name: Check out private Duck.ai results branch
-        uses: actions/checkout@v5
-        with:
-          repository: hometownredesignsites/website-lead-hunting-operations
-          ref: git-duckai
-          token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
-          persist-credentials: false
-          path: private-results-duckai
+          path: private-results
 
       - name: Check out shared private calibration configuration
         uses: actions/checkout@v5
@@ -80,12 +71,10 @@ jobs:
             capture_args+=(--target-url "$CALIBRATION_TARGET_URL")
           fi
           python tools/capture_human_high_calibration.py "${capture_args[@]}"
-          python tools/private_results.py commit-run --private-repo private-results-chatgpt \
-            --run-key "$CALIBRATION_RUN_KEY" --message "Save human-high calibration capture: $CALIBRATION_RUN_KEY"
-          python tools/private_results.py commit-run --private-repo private-results-duckai \
-            --run-key "$CALIBRATION_RUN_KEY" --message "Save human-high calibration capture: $CALIBRATION_RUN_KEY"
+          python tools/private_results.py commit-run --private-repo private-results \
+            --run-key "$CALIBRATION_RUN_KEY" --message "Save paired-provider experiment capture: $CALIBRATION_RUN_KEY"
 
-      - name: Upload temporary screenshots for matching ChatGPT and Duck.ai reviews
+      - name: Upload temporary screenshots for paired ChatGPT, Duck.ai, and NIM reviews
         uses: actions/upload-artifact@v6
         with:
           name: lead-hunt-${{ inputs.calibration_run_key }}-${{ github.run_id }}
