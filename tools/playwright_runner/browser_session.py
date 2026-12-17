@@ -333,6 +333,22 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
         observed_text = composer.evaluate("el => el.value || el.innerText || ''")
         if observed_text.strip() != prompt_text.strip():
             raise RuntimeError("Duck.ai composer did not retain the complete assessment prompt")
+        user_selectors = [
+            "[id*='-user-message-']",
+            "[data-testid*='duckai-user-message']",
+            "[data-testid*='user-message']",
+        ]
+        baseline_user_count = 0
+        active_user_selector = None
+        for user_selector in user_selectors:
+            try:
+                count = page.locator(user_selector).count()
+            except Exception:
+                count = 0
+            if count:
+                active_user_selector = user_selector
+                baseline_user_count = count
+                break
         send_selectors = [
             "[data-testid='duckai-chat-input'] button[aria-label='Ask']",
             "button[aria-label='Ask']",
@@ -354,19 +370,15 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
                     continue
                 btn.click(timeout=2000)
                 if provider == "Duck.ai":
-                    # Do not assume that clicking Ask submitted the text along
-                    # with the attachments. Confirm the rendered user turn has
-                    # the assessment instructions, not just image chips.
-                    user_selectors = [
-                        "[id*='-user-message-']",
-                        "[data-testid*='user-message']",
-                    ]
+                    # Require a new rendered user turn. The previous check could
+                    # mistake an older matching turn for a successful submit.
                     deadline = time.time() + 12
                     while time.time() < deadline:
                         for user_selector in user_selectors:
                             messages = page.locator(user_selector)
                             try:
-                                if messages.count() == 0:
+                                count = messages.count()
+                                if count <= baseline_user_count:
                                     continue
                                 sent_text = messages.last.inner_text(timeout=1000).strip()
                                 normalize = lambda value: " ".join(value.split())
@@ -374,9 +386,18 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
                                     return
                             except Exception:
                                 continue
+                        try:
+                            # A successful submit clears Duck.ai's textarea.
+                            # This fallback catches UI versions that expose no
+                            # stable user-turn selector; it never accepts an old
+                            # matching turn as proof of delivery.
+                            if not active_user_selector and not composer.input_value().strip():
+                                return
+                        except Exception:
+                            pass
                         page.wait_for_timeout(300)
                     raise RuntimeError(
-                        "Duck.ai submitted a message, but its rendered user turn did not contain the full assessment prompt"
+                        "Duck.ai did not add a new user turn containing the assessment prompt; the message may exceed its limit"
                     )
                 return
             except Exception:

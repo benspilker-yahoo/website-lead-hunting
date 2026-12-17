@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,64 @@ from playwright_runner.diagnostics import enable_network_logging, save_failure_d
 from playwright_runner.prompt_contracts import build_prompt_text, extract_json_payload
 from playwright_runner.recovery import refresh_chat, start_new_chat_if_available
 from playwright_runner.stage_runner import run_stage_once, write_stage_outputs
+
+
+DUCKAI_ASSESSMENT_INSTRUCTIONS = """Assess the local-business website from the attached screenshots and compact audit context only; do not browse or infer unseen facts. Contact sheets map to the exact source filenames listed in context. Inspect: pervasive dated visual identity; dated/inconsistent imagery; broken/missing images; navigation usability; readability; footer copyright age; and measured mobile horizontal overflow. Cite exact screenshot or audit evidence and user impact. Say 'not visible in these captures' for unseen evidence; never infer clean from absence.
+
+Return Confidence (low/medium/high); non-empty Desktop top observations, Desktop mid observations, Mobile top observations, Mobile mid observations; Major issues; Moderate issue clusters; Severe issue clusters; Positive signals; Recommended redesign focus; and Limitations.
+
+Then return exactly these seven factor lines, each with concrete evidence or limitation and a source tag: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. Format each as 'Factor: assessed (none|minor|moderate|severe) — evidence. Source=screenshots|script_audit|screenshots_and_script_audit' or 'Factor: uncertain — reason. Source=...'. Broken images must be assessed or uncertain, never not_applicable. Use the audit for image failures, navigation overlap, interactions, and copyright year; automated evidence is not visually verified. Do not return a numeric score or overall verdict; Python calculates them."""
+
+
+def compact_candidate_context(context: dict) -> dict:
+    """Keep only evidence the reviewer needs, within Duck.ai's 4,500-char cap."""
+    audit = context.get("script_audit") or {}
+
+    def pick(mapping, keys):
+        if not isinstance(mapping, dict):
+            return {}
+        return {key: mapping[key] for key in keys if key in mapping and mapping[key] not in (None, "", [], {})}
+
+    compact_audit = {
+        "site_availability": pick(audit.get("site_availability"), ("status", "source", "evidence")),
+        "signals": pick(audit.get("signals"), ("no_https",)),
+        "hero_media": {
+            "status": (audit.get("hero_media") or {}).get("status"),
+            "desktop": pick((audit.get("hero_media") or {}).get("desktop"), ("status", "headline", "prominent_media_count")),
+            "mobile": pick((audit.get("hero_media") or {}).get("mobile"), ("status", "headline", "prominent_media_count")),
+        },
+        "broken_images": pick(audit.get("broken_images"),
+                              ("status", "failed_image_count", "reported_failed_image_count", "unresolved_image_count", "images", "unresolved_images")),
+        "copyright_footer_signal": pick(audit.get("copyright_footer_signal"),
+                                        ("status", "displayed_years", "older_years", "current_year")),
+        "responsive_navigation_audit": pick(audit.get("responsive_navigation_audit"),
+                                             ("status", "viewports_tested", "confirmed_overlap_count", "findings")),
+        "mobile_navigation_audit": pick(audit.get("mobile_navigation_audit"),
+                                        ("status", "viewport", "evidence")),
+    }
+    links = audit.get("broken_links_and_interactions") or {}
+    interactions = links.get("interactions") or {}
+    compact_audit["interactions"] = {
+        **pick(links, ("status", "broken_internal_links", "broken_same_page_anchors")),
+        "probe": pick(interactions, ("status", "available_count", "tested_count", "findings")),
+    }
+    images = context.get("upload_images") or []
+    compact_images = [pick(item, ("filename", "covers")) for item in images]
+    compact_screenshots = [
+        pick(item, ("viewport", "view", "filename", "source_capture_view", "capture_status"))
+        for item in (context.get("screenshots") or [])
+    ]
+    return {
+        "candidate_id": context.get("candidate_id"),
+        "business_name": context.get("business_name"),
+        "website_url": context.get("website_url"),
+        "site_title": context.get("site_title"),
+        "upload_images": compact_images,
+        "source_screenshots": compact_screenshots,
+        "capture_limitations": context.get("capture_limitations") or [],
+        "user_reported_observation": context.get("user_reported_observation"),
+        "script_audit": compact_audit,
+    }
 
 
 def ensure_package(module_name: str, pip_name: str | None = None):
@@ -86,13 +145,29 @@ def run() -> int:
     omit_sections = [s.strip() for s in args.omit_sections.split(",") if s.strip()]
     input_text, instructions_text = build_prompt_text(input_file, instructions_file=instructions_file, omit_sections=omit_sections)
 
-    prompt_parts = []
+    compact_context = {}
     if context_file is not None and context_file.exists():
-        context_text = context_file.read_text(encoding="utf-8").strip()
-        if context_text:
-            prompt_parts.append("Structured context:\n" + context_text)
-    prompt_parts.append(input_text)
-    prompt_text = "\n\n".join([p for p in prompt_parts if p]).strip()
+        context_data = json.loads(context_file.read_text(encoding="utf-8"))
+        compact_context = compact_candidate_context(context_data)
+    task_line = input_text.strip()
+    if task_line:
+        # The source prompt points to the full-size instruction/context files.
+        # Replace those references with a brief task that matches this compact
+        # Duck.ai payload and its hard message-size limit.
+        task_line = (
+            f"Task: visually assess {compact_context.get('business_name') or 'this website'} from the attached images. "
+            "Use the compact candidate context below and follow the scorecard contract."
+        )
+    prompt_text = "\n\n".join((
+        DUCKAI_ASSESSMENT_INSTRUCTIONS,
+        task_line,
+        "COMPACT CANDIDATE CONTEXT (automated fields are not visually verified):\n"
+        + json.dumps(compact_context, ensure_ascii=False, separators=(",", ":")),
+    )).strip()
+    if len(prompt_text) > 4200:
+        raise ValueError(
+            f"Duck.ai assessment prompt is {len(prompt_text)} characters; limit it to 4,200 to stay below Duck.ai's 4,500-character maximum."
+        )
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
