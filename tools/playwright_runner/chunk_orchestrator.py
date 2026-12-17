@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any, Callable
 
 from .prompt_contracts import extract_json_payload
@@ -104,11 +105,10 @@ def build_reduce_prompt(merged_payload: dict, instructions_text: str | None) -> 
 
 def build_context_chunk_prompt(chunk_text: str, chunk_idx: int, total_chunks: int) -> str:
     return (
-        f"You are receiving chunk {chunk_idx}/{total_chunks} of a split dataset.\n"
-        "Store this chunk for later synthesis.\n"
-        "Do not summarize yet.\n"
+        f"This is message {chunk_idx}/{total_chunks} of one assessment request.\n"
+        "Read and retain its rubric or evidence for the final assessment. Do not assess or summarize yet.\n"
         f"Reply exactly: ACK {chunk_idx}/{total_chunks}\n\n"
-        f"Chunk data:\n{chunk_text}"
+        f"Message content:\n{chunk_text}"
     )
 
 
@@ -135,6 +135,10 @@ def run_chunk_plan(
     response_settle_seconds: int,
     max_settle_wait_seconds: int,
     run_stage_once_fn: Callable[..., Any] | None = None,
+    image_files: list[Path] | None = None,
+    expect_review_score: bool = False,
+    preserve_thread_context: bool = False,
+    chunk_metadata: dict | None = None,
 ) -> str:
     stage_once = run_stage_once_fn or run_stage_once
     input_chunks = split_text_into_chunks(prompt_text, chunks)
@@ -154,14 +158,14 @@ def run_chunk_plan(
     if mode == "finalize_on_last_chunk":
         output_text = ""
         total_chunks = len(input_chunks)
+        sent_lengths = []
         for chunk_idx, chunk_input_text in enumerate(input_chunks, start=1):
             prompt = (
                 build_context_chunk_prompt(chunk_input_text, chunk_idx, total_chunks)
                 if chunk_idx < total_chunks
                 else build_final_chunk_prompt(chunk_input_text, chunk_idx, total_chunks, instructions_text)
             )
-            response = _coerce_stage_response(
-                stage_once(
+            raw_response = stage_once(
                     page=page,
                     timeout_ms=timeout_ms,
                     prompt_text=prompt,
@@ -169,10 +173,27 @@ def run_chunk_plan(
                     post_response_wait_seconds=post_response_wait_seconds,
                     response_settle_seconds=response_settle_seconds,
                     max_settle_wait_seconds=max_settle_wait_seconds,
+                    image_files=(image_files or []) if chunk_idx == total_chunks else [],
+                    expect_review_score=bool(expect_review_score and chunk_idx == total_chunks),
+                    allow_retry=not preserve_thread_context,
+                    allow_new_chat_fallback=not preserve_thread_context,
+                    allow_response_followup=not preserve_thread_context,
                 )
-            )
+            response = _coerce_stage_response(raw_response)
+            sent_lengths.append(len(prompt))
             if chunk_idx == total_chunks:
                 output_text = response
+                if (chunk_metadata is not None and isinstance(raw_response, tuple)
+                        and len(raw_response) > 1 and isinstance(raw_response[1], dict)):
+                    chunk_metadata["final_stage_metadata"] = raw_response[1]
+        if chunk_metadata is not None:
+            chunk_metadata.update({
+                "chunk_mode": mode,
+                "chunks": total_chunks,
+                "chunk_payload_chars": [len(chunk) for chunk in input_chunks],
+                "sent_message_chars": sent_lengths,
+                "total_chunked_payload_chars": sum(len(chunk) for chunk in input_chunks),
+            })
         return output_text
 
     if mode == "map_reduce":

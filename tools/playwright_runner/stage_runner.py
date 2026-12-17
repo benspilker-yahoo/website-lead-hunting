@@ -45,6 +45,8 @@ def run_stage_once(
     image_files: list[Path] | None = None,
     expect_review_score: bool = False,
     provider: str = "ChatGPT",
+    allow_new_chat_fallback: bool = True,
+    allow_response_followup: bool = True,
 ) -> tuple[str, dict]:
     metadata = {
         "attempt": 1,
@@ -98,6 +100,10 @@ def run_stage_once(
 
     def _single_attempt():
         if _chatgpt_requires_sign_in(page):
+            if not allow_new_chat_fallback:
+                raise ResponseFollowupError(
+                    f"{provider} sign-in gate during a chunked request; stopping to preserve thread context."
+                )
             metadata["new_chat_fallback_attempted"] = True
             metadata["new_chat_fallback_reason"] = "initial_sign_in_gate"
             metadata["new_chat_button_clicked"] = click_new_chat_button_if_visible(page)
@@ -148,6 +154,10 @@ def run_stage_once(
         ):
             followup_reason = "missing_scorecard"
         if followup_reason:
+            if not allow_response_followup:
+                raise ResponseFollowupError(
+                    f"{provider} did not return the expected response for {stage_name}; stopping without adding another message."
+                )
             metadata["response_followup_used"] = True
             metadata["response_followup_reason"] = followup_reason
             if _chatgpt_requires_sign_in(page):
@@ -156,6 +166,10 @@ def run_stage_once(
                 )
             followup_composer = find_chat_composer(page, timeout_ms=timeout_ms, provider=provider)
             if followup_composer is None:
+                if not allow_new_chat_fallback:
+                    raise ResponseFollowupError(
+                        f"{provider} has no composer for a same-thread follow-up; stopping to preserve chunk context."
+                    )
                 metadata["new_chat_fallback_attempted"] = True
                 metadata["new_chat_button_clicked"] = click_new_chat_button_if_visible(page)
                 if metadata["new_chat_button_clicked"]:
