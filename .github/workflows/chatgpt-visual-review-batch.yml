@@ -77,10 +77,18 @@ on:
         default: ""
         type: string
       duckai_only:
-        description: "Run Duck.ai only for one candidate as an isolated Trial 0"
+        description: "Run Duck.ai only for one candidate as an isolated trial"
         required: true
         default: false
         type: boolean
+      duckai_replicate_count:
+        description: "Replicates for an isolated Duck.ai trial (1 for a delivery diagnostic, 3 for an aggregate)"
+        required: true
+        default: "3"
+        type: choice
+        options:
+          - "1"
+          - "3"
 
 permissions:
   actions: write
@@ -193,6 +201,7 @@ jobs:
           REVIEW_CANDIDATE_IDS: ${{ inputs.review_candidate_ids }}
           REVIEW_RUN_KEY: ${{ inputs.review_run_key }}
           DUCKAI_ONLY: ${{ inputs.duckai_only }}
+          DUCKAI_REPLICATE_COUNT: ${{ inputs.duckai_replicate_count }}
           RETRY_ROUND: ${{ inputs.automatic_retry_round }}
           RETRY_REQUEST_ID: ${{ inputs.retry_request_id }}
           CITY_CAMPAIGN_KEY: ${{ inputs.city_campaign_key }}
@@ -232,6 +241,8 @@ jobs:
                   raise SystemExit("Duck.ai-only mode requires a run key beginning duckai-trial-0-.")
               if len(ids) != 1:
                   raise SystemExit("Duck.ai Trial 0 is limited to exactly one candidate.")
+              if os.environ.get("DUCKAI_REPLICATE_COUNT") not in {"1", "3"}:
+                  raise SystemExit("Duck.ai-only replicate count must be 1 or 3.")
           mode = values.get("selection_mode", "manual")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("## Visual review batch plan\n\n")
@@ -307,7 +318,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.selected_count != '0'
     runs-on: ubuntu-24.04
-    # Final scoring uses three replicates; Duck.ai Trial 0 uses one diagnostic replicate.
+    # Final scoring uses three replicates; isolated Duck.ai trials can use one or three.
     # Allow the bounded per-replicate retry budget to finish before writing artifacts.
     timeout-minutes: 60
     strategy:
@@ -740,6 +751,7 @@ jobs:
           REVIEW_SOURCE_RUN_ID: ${{ needs.plan.outputs.source_run_id }}
           REVIEW_WORKFLOW_RUN_ID: ${{ github.run_id }}
           DUCKAI_ONLY: ${{ inputs.duckai_only }}
+          DUCKAI_REPLICATE_COUNT: ${{ inputs.duckai_replicate_count }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
           PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
           SHARED_EVIDENCE_OUTCOME: ${{ steps.shared_evidence.outcome }}
@@ -755,7 +767,7 @@ jobs:
           mkdir -p "$ATTEMPT_ROOT"
           REPLICATE_COUNT=3
           if [[ "$DUCKAI_ONLY" == "true" ]]; then
-            REPLICATE_COUNT=1
+            REPLICATE_COUNT="$DUCKAI_REPLICATE_COUNT"
           fi
           restore_args=()
           restore_args+=(--replicate-count "$REPLICATE_COUNT")
@@ -1042,16 +1054,16 @@ jobs:
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
                   score = ((duckai_result or {}).get("review") or {}).get("visual_opportunity_score")
                   verdict = (duckai_result or {}).get("site_outcome")
-                  summary.write("## Duck.ai Trial 0\n\n")
+                  summary.write("## Isolated Duck.ai trial\n\n")
                   summary.write(f"- Candidate: `{candidate_id}`\n")
                   summary.write(f"- Duck.ai status: **{duckai_status}**\n")
-                  if (duckai_result or {}).get("diagnostic_only"):
-                      summary.write(f"- Single-replicate diagnostic score: **{score if score is not None else 'none'}**\n")
-                      summary.write(f"- Preliminary band: **{verdict if verdict else 'none'}**\n")
-                      summary.write("- This is a diagnostic result, not a finalized site rating; the standard assessment requires three valid replicates.\n")
-                  else:
-                      summary.write(f"- Score: **{score if score is not None else 'none'}**\n")
-                      summary.write(f"- Verdict: **{verdict if verdict else 'none'}**\n")
+                  required = (duckai_result or {}).get("replicate_count_required", "unknown")
+                  statuses = (duckai_result or {}).get("replicate_statuses") or []
+                  valid_replicates = sum(item.get("status") == "passed" for item in statuses if isinstance(item, dict))
+                  summary.write(f"- Valid replicates: **{valid_replicates}/{required}**\n")
+                  summary.write(f"- Diagnostic score: **{score if score is not None else 'none'}**\n")
+                  summary.write(f"- Diagnostic band: **{verdict if verdict else 'none'}**\n")
+                  summary.write("- This isolated trial does not finalize the site's main assessment ledger.\n")
                   summary.write("- ChatGPT and NIM: not run\n")
                   summary.write("- Main candidate assessment ledger: not modified\n")
               raise SystemExit(0)
