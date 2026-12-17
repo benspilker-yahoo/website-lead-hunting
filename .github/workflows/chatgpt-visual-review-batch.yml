@@ -11,6 +11,11 @@ on:
         description: "Lead-hunt Actions run ID (from its Actions URL)"
         required: true
         type: string
+      review_capture_run_key:
+        description: "Optional capture run key to reuse while writing results under a separate trial key"
+        required: false
+        default: ""
+        type: string
       review_candidate_ids:
         description: "Optional: candidate IDs separated by commas or newlines. Leave blank for automatic selection (up to 20)."
         required: false
@@ -92,6 +97,7 @@ jobs:
       selected_count: ${{ steps.matrix.outputs.selected_count }}
       selection_mode: ${{ steps.matrix.outputs.selection_mode }}
       run_key: ${{ steps.validate.outputs.run_key }}
+      capture_run_key: ${{ steps.validate.outputs.capture_run_key }}
       source_run_id: ${{ steps.validate.outputs.source_run_id }}
       retry_round: ${{ steps.validate.outputs.retry_round }}
       retry_request_id: ${{ steps.validate.outputs.retry_request_id }}
@@ -127,6 +133,7 @@ jobs:
         shell: bash
         env:
           REVIEW_RUN_KEY: ${{ inputs.review_run_key }}
+          REVIEW_CAPTURE_RUN_KEY: ${{ inputs.review_capture_run_key }}
           REVIEW_SOURCE_RUN_ID: ${{ inputs.review_source_run_id }}
           AUTOMATIC_RETRY_ROUND: ${{ inputs.automatic_retry_round }}
           RETRY_REQUEST_ID: ${{ inputs.retry_request_id }}
@@ -135,6 +142,11 @@ jobs:
         run: |
           if ! [[ "$REVIEW_RUN_KEY" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ ]]; then
             echo "review_run_key contains invalid characters" >&2
+            exit 1
+          fi
+          CAPTURE_RUN_KEY="${REVIEW_CAPTURE_RUN_KEY:-$REVIEW_RUN_KEY}"
+          if ! [[ "$CAPTURE_RUN_KEY" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ ]]; then
+            echo "review_capture_run_key contains invalid characters" >&2
             exit 1
           fi
           if ! [[ "$REVIEW_SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
@@ -163,6 +175,7 @@ jobs:
             exit 1
           fi
           echo "run_key=$REVIEW_RUN_KEY" >> "$GITHUB_OUTPUT"
+          echo "capture_run_key=$CAPTURE_RUN_KEY" >> "$GITHUB_OUTPUT"
           echo "source_run_id=$REVIEW_SOURCE_RUN_ID" >> "$GITHUB_OUTPUT"
           echo "retry_round=$AUTOMATIC_RETRY_ROUND" >> "$GITHUB_OUTPUT"
           echo "retry_request_id=$RETRY_REQUEST_ID" >> "$GITHUB_OUTPUT"
@@ -317,10 +330,29 @@ jobs:
         uses: actions/download-artifact@v7
         continue-on-error: true
         with:
-          name: lead-hunt-${{ needs.plan.outputs.run_key }}-${{ needs.plan.outputs.source_run_id }}
+          name: lead-hunt-${{ needs.plan.outputs.capture_run_key }}-${{ needs.plan.outputs.source_run_id }}
           github-token: ${{ github.token }}
           run-id: ${{ needs.plan.outputs.source_run_id }}
-          path: artifacts/lead-hunt-source/runs/${{ needs.plan.outputs.run_key }}
+          path: artifacts/lead-hunt-source/runs/${{ needs.plan.outputs.capture_run_key }}
+
+      - name: Seed isolated trial ledger from the capture cohort
+        env:
+          CAPTURE_RUN_KEY: ${{ needs.plan.outputs.capture_run_key }}
+          REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
+        run: |
+          SOURCE_DIR="artifacts/lead-hunt-source/runs/$CAPTURE_RUN_KEY"
+          TARGET_DIR="private-scoring/runs/$REVIEW_RUN_KEY"
+          if [[ ! -f "$SOURCE_DIR/CANDIDATE_LEDGER.jsonl" ]]; then
+            echo "Capture cohort candidate ledger is missing: $SOURCE_DIR/CANDIDATE_LEDGER.jsonl" >&2
+            exit 1
+          fi
+          mkdir -p "$TARGET_DIR"
+          if [[ ! -f "$TARGET_DIR/CANDIDATE_LEDGER.jsonl" ]]; then
+            cp "$SOURCE_DIR/CANDIDATE_LEDGER.jsonl" "$TARGET_DIR/CANDIDATE_LEDGER.jsonl"
+            if [[ -f "$SOURCE_DIR/RUN_MANIFEST.json" ]]; then
+              cp "$SOURCE_DIR/RUN_MANIFEST.json" "$TARGET_DIR/RUN_MANIFEST.json"
+            fi
+          fi
 
       - name: Download prior candidate captures for automatic retry
         if: inputs.retry_source_review_run_id != ''
@@ -340,9 +372,10 @@ jobs:
         shell: bash
         env:
           REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
+          CAPTURE_RUN_KEY: ${{ needs.plan.outputs.capture_run_key }}
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
         run: |
-          ARTIFACT_RUN_DIR="artifacts/lead-hunt-source/runs/$REVIEW_RUN_KEY"
+          ARTIFACT_RUN_DIR="artifacts/lead-hunt-source/runs/$CAPTURE_RUN_KEY"
           RECAPTURE_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/recaptured"
           mkdir -p "$RECAPTURE_DIR"
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
@@ -379,6 +412,7 @@ jobs:
         shell: bash
         env:
           REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
+          CAPTURE_RUN_KEY: ${{ needs.plan.outputs.capture_run_key }}
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
           RECAPTURE_OUTCOME: ${{ steps.recapture.outcome }}
@@ -387,9 +421,9 @@ jobs:
           REVIEW_OBSERVATION: ${{ inputs.review_observation }}
           PRIOR_REVIEW_ARTIFACT_OUTCOME: ${{ steps.prior_review_artifact.outcome }}
         run: |
-          ARTIFACT_RUN_DIR="artifacts/lead-hunt-source/runs/$REVIEW_RUN_KEY"
+          ARTIFACT_RUN_DIR="artifacts/lead-hunt-source/runs/$CAPTURE_RUN_KEY"
           if [[ ! -f "$ARTIFACT_RUN_DIR/CANDIDATE_LEDGER.jsonl" ]]; then
-            PRIVATE_CANDIDATE_DIR="private-scoring/runs/$REVIEW_RUN_KEY"
+            PRIVATE_CANDIDATE_DIR="private-scoring/runs/$CAPTURE_RUN_KEY"
             if [[ -n "$LOCAL_CAPTURE_DIR" && -f "$PRIVATE_CANDIDATE_DIR/CANDIDATE_LEDGER.jsonl" ]]; then
               echo "Lead-hunt artifact is unavailable; using the durable private candidate ledger with the supplied fresh local captures."
               ARTIFACT_RUN_DIR="$PRIVATE_CANDIDATE_DIR"
@@ -443,8 +477,9 @@ jobs:
         if: steps.prepare.outcome == 'success'
         env:
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
-        run: python tools/prepare_shared_provider_evidence.py \
-          --review-dir "artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/website-review"
+        run: |
+          python tools/prepare_shared_provider_evidence.py \
+            --review-dir "artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID/website-review"
 
       - name: Verify screenshot coverage and page scrolling
         id: validate_scroll
@@ -863,6 +898,7 @@ jobs:
           PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
           SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
           REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
+          CAPTURE_RUN_KEY: ${{ needs.plan.outputs.capture_run_key }}
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
           SKIP_NIM_ON_HIGH: ${{ inputs.SkipNimOnHigh }}
           PRIOR_REVIEW_RUN_ID: ${{ inputs.retry_source_review_run_id }}
@@ -874,9 +910,9 @@ jobs:
             exit 0
           fi
           run_nim_review() {
-            SOURCE_RUN_DIR="artifacts/lead-hunt-source/runs/$REVIEW_RUN_KEY"
+            SOURCE_RUN_DIR="artifacts/lead-hunt-source/runs/$CAPTURE_RUN_KEY"
             if [ ! -f "$SOURCE_RUN_DIR/CANDIDATE_LEDGER.jsonl" ]; then
-              SOURCE_RUN_DIR="private-scoring/runs/$REVIEW_RUN_KEY"
+              SOURCE_RUN_DIR="private-scoring/runs/$CAPTURE_RUN_KEY"
             fi
             python tools/run_nim_visual_review.py \
               --run-dir "$SOURCE_RUN_DIR" \
