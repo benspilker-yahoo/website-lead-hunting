@@ -52,6 +52,15 @@ def parse_labeled_text(response_text: str, context: dict) -> dict | None:
         if scalar_line.match(line):
             current_section = None
             continue
+        # Chat UIs sometimes omit the colon from plain-text section headers.
+        # Accept an exact known heading on its own line so the following
+        # observations are retained instead of silently dropped.
+        plain_heading = line.strip().casefold()
+        if plain_heading in SECTION_KEYS:
+            current_section = SECTION_KEYS[plain_heading]
+            if current_section in {"moderate_issue_clusters", "severe_issue_clusters"}:
+                issue_cluster_sections_seen.add(current_section)
+            continue
         heading = re.match(r"^\s*([A-Za-z][A-Za-z ]*?)\s*:\s*(.*)$", line)
         if heading:
             current_section = SECTION_KEYS.get(heading.group(1).strip().lower())
