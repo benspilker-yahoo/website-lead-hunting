@@ -1102,6 +1102,42 @@ jobs:
       - name: Load candidate ledgers from private repository
         run: python tools/private_results.py copy-in --private-repo private-results --config-repo private-config
 
+      - name: Seed isolated trial ledger from the capture cohort
+        env:
+          RUN_KEY: ${{ needs.plan.outputs.run_key }}
+          CAPTURE_RUN_KEY: ${{ needs.plan.outputs.capture_run_key }}
+        run: |
+          python - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+
+          run_key = os.environ["RUN_KEY"]
+          capture_run_key = os.environ["CAPTURE_RUN_KEY"]
+          if run_key == capture_run_key:
+              print("Review and capture use the same run key; retaining the loaded ledger.")
+              raise SystemExit(0)
+
+          source = Path("runs") / capture_run_key
+          target = Path("runs") / run_key
+          source_ledger = source / "CANDIDATE_LEDGER.jsonl"
+          if not source_ledger.is_file():
+              raise SystemExit(f"Capture cohort candidate ledger is missing: {source_ledger}")
+          target.mkdir(parents=True, exist_ok=True)
+          target_ledger = target / "CANDIDATE_LEDGER.jsonl"
+          if not target_ledger.exists():
+              shutil.copy2(source_ledger, target_ledger)
+              print(f"Seeded {target_ledger} from {source_ledger}.")
+          else:
+              print(f"Retaining existing trial ledger: {target_ledger}.")
+
+          source_manifest = source / "RUN_MANIFEST.json"
+          target_manifest = target / "RUN_MANIFEST.json"
+          if source_manifest.is_file() and not target_manifest.exists():
+              shutil.copy2(source_manifest, target_manifest)
+              print(f"Seeded {target_manifest} from {source_manifest}.")
+          PY
+
       - name: Download per-candidate review artifacts
         id: download_reviews
         uses: actions/download-artifact@v7
