@@ -37,7 +37,7 @@ on:
         default: false
         type: boolean
       local_capture_dir:
-        description: "Optional repo-relative folder containing local desktop/mobile top and mid captures plus recapture-manifest.json"
+        description: "Optional repo-relative local capture folder; use {candidate_id} for per-candidate folders"
         required: false
         default: ""
         type: string
@@ -444,6 +444,7 @@ jobs:
           REVIEW_OBSERVATION: ${{ inputs.review_observation }}
           PRIOR_REVIEW_ARTIFACT_OUTCOME: ${{ steps.prior_review_artifact.outcome }}
         run: |
+          LOCAL_CAPTURE_DIR="${LOCAL_CAPTURE_DIR//\{candidate_id\}/$REVIEW_CANDIDATE_ID}"
           ARTIFACT_RUN_DIR="artifacts/lead-hunt-source/runs/$CAPTURE_RUN_KEY"
           if [[ ! -f "$ARTIFACT_RUN_DIR/CANDIDATE_LEDGER.jsonl" ]]; then
             PRIVATE_CANDIDATE_DIR="private-scoring/runs/$CAPTURE_RUN_KEY"
@@ -518,6 +519,7 @@ jobs:
           RECAPTURE_SCROLL_VERIFIED: ${{ steps.recapture.outputs.scroll_verified }}
           LOCAL_CAPTURE_DIR: ${{ inputs.local_capture_dir }}
         run: |
+          LOCAL_CAPTURE_DIR="${LOCAL_CAPTURE_DIR//\{candidate_id\}/$REVIEW_CANDIDATE_ID}"
           REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID"
           if [[ "$PREPARE_OUTCOME" != "success" ]]; then
             echo "Screenshot preparation did not succeed; coverage validation cannot run." >&2
