@@ -349,6 +349,24 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
                 active_user_selector = user_selector
                 baseline_user_count = count
                 break
+
+        def duckai_turn_was_submitted() -> bool:
+            for user_selector in user_selectors:
+                messages = page.locator(user_selector)
+                try:
+                    if messages.count() <= baseline_user_count:
+                        continue
+                    sent_text = messages.last.inner_text(timeout=1000).strip()
+                    normalize = lambda value: " ".join(value.split())
+                    if normalize(prompt_text) in normalize(sent_text):
+                        return True
+                except Exception:
+                    continue
+            try:
+                return not active_user_selector and not composer.input_value().strip()
+            except Exception:
+                return False
+
         send_selectors = [
             "[data-testid='duckai-chat-input'] button[aria-label='Ask']",
             "button[aria-label='Ask']",
@@ -370,31 +388,12 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
                     continue
                 btn.click(timeout=2000)
                 if provider == "Duck.ai":
-                    # Require a new rendered user turn. The previous check could
-                    # mistake an older matching turn for a successful submit.
+                    # Require a new rendered user turn, not merely a matching
+                    # older turn or an enabled-looking composer button.
                     deadline = time.time() + 12
                     while time.time() < deadline:
-                        for user_selector in user_selectors:
-                            messages = page.locator(user_selector)
-                            try:
-                                count = messages.count()
-                                if count <= baseline_user_count:
-                                    continue
-                                sent_text = messages.last.inner_text(timeout=1000).strip()
-                                normalize = lambda value: " ".join(value.split())
-                                if normalize(prompt_text) in normalize(sent_text):
-                                    return
-                            except Exception:
-                                continue
-                        try:
-                            # A successful submit clears Duck.ai's textarea.
-                            # This fallback catches UI versions that expose no
-                            # stable user-turn selector; it never accepts an old
-                            # matching turn as proof of delivery.
-                            if not active_user_selector and not composer.input_value().strip():
-                                return
-                        except Exception:
-                            pass
+                        if duckai_turn_was_submitted():
+                            return
                         page.wait_for_timeout(300)
                     raise RuntimeError(
                         "Duck.ai did not add a new user turn containing the assessment prompt; the message may exceed its limit"
@@ -404,6 +403,15 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
                 continue
         page.wait_for_timeout(300)
     composer.press("Enter")
+    if provider == "Duck.ai":
+        deadline = time.time() + 12
+        while time.time() < deadline:
+            if duckai_turn_was_submitted():
+                return
+            page.wait_for_timeout(300)
+        raise RuntimeError(
+            "Duck.ai did not submit the assessment prompt after the Enter fallback; check its message-size limit"
+        )
 
 
 def wait_for_valid_response(

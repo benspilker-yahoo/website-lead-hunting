@@ -164,6 +164,10 @@ def run() -> int:
         "COMPACT CANDIDATE CONTEXT (automated fields are not visually verified):\n"
         + json.dumps(compact_context, ensure_ascii=False, separators=(",", ":")),
     )).strip()
+    # run_stage_once receives the complete compact prompt directly. Retain only
+    # the concise rubric separately for optional chunked execution; never prepend
+    # the original large instructions file to this prompt.
+    instructions_text = DUCKAI_ASSESSMENT_INSTRUCTIONS
     if len(prompt_text) > 4200:
         raise ValueError(
             f"Duck.ai assessment prompt is {len(prompt_text)} characters; limit it to 4,200 to stay below Duck.ai's 4,500-character maximum."
@@ -214,7 +218,7 @@ def run() -> int:
                 response_text, run_metadata = run_stage_once(
                     page=page,
                     timeout_ms=args.timeout_ms,
-                    prompt_text=(f"{instructions_text}\n\n{prompt_text}" if instructions_text else prompt_text),
+                    prompt_text=prompt_text,
                     wait_seconds=args.wait_seconds,
                     post_response_wait_seconds=args.post_response_wait_seconds,
                     response_settle_seconds=args.response_settle_seconds,
