@@ -76,6 +76,17 @@ def parse_labeled_text(response_text: str, context: dict) -> dict | None:
             if item and item.lower() not in {"none observed", "none identified", "none noted"}:
                 observations[current_section].append(item)
 
+    # The desktop/mobile summary fields duplicate the required per-view notes.
+    # Derive them from those notes when a provider omits only the summaries.
+    for summary_key, source_keys in (
+        ("desktop_observations", ("desktop_top_observations", "desktop_mid_observations")),
+        ("mobile_observations", ("mobile_top_observations", "mobile_mid_observations")),
+    ):
+        if not observations[summary_key]:
+            observations[summary_key] = [
+                item for source_key in source_keys for item in observations[source_key]
+            ]
+
     return {
         "candidate_id": context.get("candidate_id"),
         "website_url": context.get("website_url"),
