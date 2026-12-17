@@ -15,6 +15,7 @@ IDENTITY_ERRORS = (
     "candidate context must list exactly six",
 )
 TRANSIENT_RUNNER_MARKERS = (
+    "duck.ai service returned temporarily unavailable",
     "chatgpt did not confirm all uploaded images",
     "response remained empty",
     "could not find composer",
@@ -127,6 +128,10 @@ def classify_attempt(
                 "error": f"Runner reported a nonrecoverable error ({permanent_marker})."}
     transient_marker = next((marker for marker in TRANSIENT_RUNNER_MARKERS if marker in log_lower), None)
     if process_exit_code in {124, 130, 137, 143} or transient_marker:
+        if transient_marker == "duck.ai service returned temporarily unavailable":
+            return {"status": RETRY, "retryable": True,
+                    "failure_class": "provider_temporary_unavailability",
+                    "error": "Duck.ai returned a temporary service-unavailable response."}
         return {"status": RETRY, "retryable": True,
                 "failure_class": "chatgpt_interrupted_or_unavailable",
                 "error": (f"Runner reported a transient failure ({transient_marker})."

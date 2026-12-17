@@ -44,6 +44,7 @@ def run_stage_once(
     error_screenshot: Path | None = None,
     image_files: list[Path] | None = None,
     expect_review_score: bool = False,
+    provider: str = "ChatGPT",
 ) -> tuple[str, dict]:
     metadata = {
         "attempt": 1,
@@ -103,7 +104,7 @@ def run_stage_once(
             if metadata["new_chat_button_clicked"]:
                 metadata["new_chat_started"] = True
                 metadata["thread_reused"] = False
-                composer = find_chat_composer(page, timeout_ms=timeout_ms)
+                composer = find_chat_composer(page, timeout_ms=timeout_ms, provider=provider)
             else:
                 composer = None
             if composer is None:
@@ -111,14 +112,16 @@ def run_stage_once(
                     "ChatGPT sign-in gate: tried the New chat fallback, but a guest composer was not available."
                 )
         else:
-            composer = find_chat_composer(page, timeout_ms=timeout_ms)
+            composer = find_chat_composer(page, timeout_ms=timeout_ms, provider=provider)
         if composer is None:
             raise RuntimeError("Could not find composer for stage execution.")
         if image_files:
-            metadata["image_attachments"] = attach_image_files(page, image_files, timeout_ms=timeout_ms)
+            metadata["image_attachments"] = attach_image_files(
+                page, image_files, timeout_ms=timeout_ms, provider=provider
+            )
             if len(metadata["image_attachments"]) == 1:
                 metadata["image_attachment"] = metadata["image_attachments"][0]
-        assistant_messages = assistant_turns(page)
+        assistant_messages = assistant_turns(page, provider=provider)
         before_count = assistant_messages.count()
         before_last_text = ""
         if before_count > 0:
@@ -126,15 +129,16 @@ def run_stage_once(
                 before_last_text = assistant_messages.last.inner_text().strip()
             except Exception:
                 before_last_text = ""
-        send_prompt(page, composer, prompt_text)
+        send_prompt(page, composer, prompt_text, provider=provider)
         page.wait_for_timeout(1200)
-        assistant_messages = assistant_turns(page)
+        assistant_messages = assistant_turns(page, provider=provider)
         response_text = wait_for_valid_response(
             page,
             assistant_messages,
             before_count=before_count,
             before_last_text=before_last_text,
             wait_seconds=wait_seconds,
+            provider=provider,
         )
         followup_reason = None
         if not response_text:
@@ -150,17 +154,19 @@ def run_stage_once(
                 raise ResponseFollowupError(
                     "ChatGPT sign-in gate: sign in to continue; guest review cannot proceed."
                 )
-            followup_composer = find_chat_composer(page, timeout_ms=timeout_ms)
+            followup_composer = find_chat_composer(page, timeout_ms=timeout_ms, provider=provider)
             if followup_composer is None:
                 metadata["new_chat_fallback_attempted"] = True
                 metadata["new_chat_button_clicked"] = click_new_chat_button_if_visible(page)
                 if metadata["new_chat_button_clicked"]:
                     metadata["new_chat_started"] = True
                     metadata["thread_reused"] = False
-                    followup_composer = find_chat_composer(page, timeout_ms=timeout_ms)
+                    followup_composer = find_chat_composer(
+                        page, timeout_ms=timeout_ms, provider=provider
+                    )
                     if followup_composer is not None and image_files:
                         metadata["image_attachments"] = attach_image_files(
-                            page, image_files, timeout_ms=timeout_ms
+                            page, image_files, timeout_ms=timeout_ms, provider=provider
                         )
                         if len(metadata["image_attachments"]) == 1:
                             metadata["image_attachment"] = metadata["image_attachments"][0]
@@ -180,7 +186,7 @@ def run_stage_once(
                     raise ResponseFollowupError(
                         "ChatGPT response needed a follow-up, but no composer was available after the New chat fallback."
                     )
-            followup_messages = assistant_turns(page)
+            followup_messages = assistant_turns(page, provider=provider)
             followup_before_count = followup_messages.count()
             followup_before_last_text = ""
             if followup_before_count > 0:
@@ -214,15 +220,16 @@ def run_stage_once(
                     "Broken images, and Interactions. If your limitations say a factor cannot be assessed, mark "
                     "that factor uncertain. Return only the concise plain-text scorecard without a preamble."
                 )
-            send_prompt(page, followup_composer, followup_prompt)
+            send_prompt(page, followup_composer, followup_prompt, provider=provider)
             page.wait_for_timeout(1200)
-            followup_messages = assistant_turns(page)
+            followup_messages = assistant_turns(page, provider=provider)
             response_text = wait_for_valid_response(
                 page,
                 followup_messages,
                 before_count=followup_before_count,
                 before_last_text=followup_before_last_text,
                 wait_seconds=wait_seconds,
+                provider=provider,
             )
             if not response_text:
                 raise ResponseFollowupError(
@@ -235,6 +242,7 @@ def run_stage_once(
             post_response_wait_seconds=post_response_wait_seconds,
             response_settle_seconds=response_settle_seconds,
             max_settle_wait_seconds=max_settle_wait_seconds,
+            provider=provider,
         )
         return refreshed or response_text
 
@@ -242,6 +250,9 @@ def run_stage_once(
         response = _single_attempt()
     except Exception as exc:
         _capture_attempt_failure(1, str(exc))
+        if provider == "Duck.ai" and "temporarily unavailable" in str(exc).lower():
+            metadata["failure_reason"] = str(exc)
+            raise
         if isinstance(exc, ResponseFollowupError):
             metadata["failure_reason"] = str(exc)
             raise

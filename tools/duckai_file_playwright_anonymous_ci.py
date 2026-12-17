@@ -150,6 +150,7 @@ def run() -> int:
                     error_screenshot=error_screenshot,
                     image_files=image_files,
                     expect_review_score=bool(args.expect_factor_scorecard or args.expect_review_score),
+                    provider="Duck.ai",
                 )
                 run_metadata["page_refreshed"] = bool(run_metadata.get("page_refreshed")) or bool(args.refresh_before_send)
                 run_metadata["thread_reused"] = not started_new_chat

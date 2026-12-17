@@ -801,7 +801,12 @@ jobs:
           fi
 
           MAX_REPLICATE_RETRIES=2
+          STOP_AFTER_PROVIDER_UNAVAILABLE=false
           for replicate in 1 2 3; do
+            if [[ "$STOP_AFTER_PROVIDER_UNAVAILABLE" == "true" ]]; then
+              echo "Duck.ai reported a service outage; skipping remaining replicates to avoid repeated failed requests."
+              break
+            fi
             ATTEMPT_DIR="$ATTEMPT_ROOT/$replicate"
             mkdir -p "$ATTEMPT_DIR/sessions"
             if [[ -f "$ATTEMPT_DIR/attempt-status.json" ]] && \
@@ -877,12 +882,17 @@ jobs:
                 break
               fi
               retryable=$(python -c 'import json,sys; print("true" if json.load(open(sys.argv[1], encoding="utf-8")).get("retryable") else "false")' "$SESSION_DIR/attempt-status.json")
+              if [[ "$failure_class" == "provider_temporary_unavailability" ]]; then
+                STOP_AFTER_PROVIDER_UNAVAILABLE=true
+                break
+              fi
               if [[ "$retryable" != "true" || "$session_attempt" -gt "$MAX_REPLICATE_RETRIES" ]]; then break; fi
               echo "Duck.ai replicate $replicate failed recoverably; starting a fresh profile retry."
             done
             if ! update_duckai_ledger "$replicate"; then
               echo "Duck.ai ledger update failed for replicate $replicate; diagnostics remain in the candidate artifact." >&2
             fi
+            if [[ "$STOP_AFTER_PROVIDER_UNAVAILABLE" == "true" ]]; then break; fi
           done
 
           python tools/aggregate_visual_review_replicates.py \

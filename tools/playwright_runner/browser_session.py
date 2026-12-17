@@ -61,24 +61,31 @@ def dismiss_blocking_modals(page) -> None:
                 continue
 
 
-def find_chat_composer(page, timeout_ms: int):
-    selectors = [
-        "#prompt-textarea",
-        "[data-testid='prompt-textarea']",
-        "textarea[data-testid='prompt-textarea']",
-        "form textarea#prompt-textarea",
-        "form textarea[placeholder*='Message']",
-        "form textarea",
-        "textarea[placeholder*='Message']",
-        "textarea[aria-label*='Message']",
-        "textarea",
-        "[contenteditable='true'][id*='prompt']",
-        "[contenteditable='true'][data-testid*='prompt']",
-        "[contenteditable='true'][data-lexical-editor='true']",
-        "[contenteditable='true'][aria-label*='Message']",
-        "[contenteditable='true'][role='textbox']",
-        "div[contenteditable='true'][role='textbox']",
-    ]
+def find_chat_composer(page, timeout_ms: int, provider: str = "ChatGPT"):
+    if provider == "Duck.ai":
+        selectors = [
+            "textarea[name='user-prompt']",
+            "textarea[aria-label='Ask anything privately']",
+            "[data-testid='duckai-chat-input'] textarea",
+        ]
+    else:
+        selectors = [
+            "#prompt-textarea",
+            "[data-testid='prompt-textarea']",
+            "textarea[data-testid='prompt-textarea']",
+            "form textarea#prompt-textarea",
+            "form textarea[placeholder*='Message']",
+            "form textarea",
+            "textarea[placeholder*='Message']",
+            "textarea[aria-label*='Message']",
+            "textarea",
+            "[contenteditable='true'][id*='prompt']",
+            "[contenteditable='true'][data-testid*='prompt']",
+            "[contenteditable='true'][data-lexical-editor='true']",
+            "[contenteditable='true'][aria-label*='Message']",
+            "[contenteditable='true'][role='textbox']",
+            "div[contenteditable='true'][role='textbox']",
+        ]
     deadline = time.time() + max(1.0, timeout_ms / 1000.0)
     while time.time() < deadline:
         dismiss_blocking_modals(page)
@@ -93,14 +100,20 @@ def find_chat_composer(page, timeout_ms: int):
     return None
 
 
-def assistant_turns(page):
-    selectors = [
-        "[data-testid^='conversation-turn-'][data-turn='assistant'] [data-message-author-role='assistant']",
-        "[data-testid^='conversation-turn-'][data-turn='assistant']",
-        "[data-message-author-role='assistant']",
-        # ChatGPT's anonymous mobile shell uses this attribute on message list items.
-        "[data-message-role='assistant']",
-    ]
+def assistant_turns(page, provider: str = "ChatGPT"):
+    if provider == "Duck.ai":
+        selectors = [
+            "[data-testid^='duckai-assistant-message-']",
+            "[data-testid*='assistant-message']",
+        ]
+    else:
+        selectors = [
+            "[data-testid^='conversation-turn-'][data-turn='assistant'] [data-message-author-role='assistant']",
+            "[data-testid^='conversation-turn-'][data-turn='assistant']",
+            "[data-message-author-role='assistant']",
+            # ChatGPT's anonymous mobile shell uses this attribute on message list items.
+            "[data-message-role='assistant']",
+        ]
     for selector in selectors:
         locator = page.locator(selector)
         try:
@@ -108,7 +121,7 @@ def assistant_turns(page):
                 return locator
         except Exception:
             continue
-    return page.locator("[data-message-author-role='assistant']")
+    return page.locator(selectors[0])
 
 
 def extract_response_text(assistant_messages, before_count: int, before_last_text: str) -> str:
@@ -177,7 +190,8 @@ def set_composer_text(composer, text: str) -> None:
     )
 
 
-def attach_image_files(page, image_paths: list[Path], timeout_ms: int = 15000) -> list[dict]:
+def attach_image_files(page, image_paths: list[Path], timeout_ms: int = 15000,
+                       provider: str = "ChatGPT") -> list[dict]:
     """Attach one or more local images through ChatGPT's visible composer file input."""
     image_paths = [path.expanduser().resolve() for path in image_paths]
     if not image_paths:
@@ -190,6 +204,45 @@ def attach_image_files(page, image_paths: list[Path], timeout_ms: int = 15000) -
 
     uploaded: list[dict] = []
     for image_path in image_paths:
+        if provider == "Duck.ai":
+            attachment_inputs = page.locator("[data-testid='image-root']")
+            baseline_count = attachment_inputs.count()
+            file_inputs = page.locator("input[type='file'][name='upload']")
+            if file_inputs.count() == 0:
+                file_inputs = page.locator("input[type='file']")
+            if file_inputs.count() == 0:
+                raise RuntimeError("Duck.ai did not expose a file input for image attachments")
+            file_inputs.last.set_input_files([str(image_path)], timeout=timeout_ms)
+
+            deadline = time.time() + max(1, timeout_ms / 1000)
+            confirmed = None
+            expected_label = f"Open {image_path.name}"
+            while time.time() < deadline:
+                attachments = page.locator("[data-testid='image-root']")
+                try:
+                    for index in range(baseline_count, attachments.count()):
+                        item = attachments.nth(index)
+                        label = item.get_attribute("aria-label") or ""
+                        if label == expected_label and item.is_visible():
+                            confirmed = item
+                            break
+                except Exception:
+                    pass
+                if confirmed is not None:
+                    break
+                page.wait_for_timeout(250)
+            if confirmed is None:
+                raise RuntimeError(f"Duck.ai did not confirm attached image {image_path.name}")
+            uploaded.append({
+                "status": "uploaded",
+                "filename": image_path.name,
+                "uploaded_filename": image_path.name,
+                "bytes": image_path.stat().st_size,
+                "confirmation": "duckai-image-root",
+            })
+            page.wait_for_timeout(300)
+            continue
+
         attachment_inputs = page.locator("input[name='imageAttachments']")
         baseline_count = 0
         if attachment_inputs.count():
@@ -264,19 +317,25 @@ def attach_image_file(page, image_path: Path, timeout_ms: int = 15000) -> dict:
     return attach_image_files(page, [image_path], timeout_ms=timeout_ms)[0]
 
 
-def send_prompt(page, composer, prompt_text: str) -> None:
+def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> None:
     dismiss_blocking_modals(page)
     try:
         composer.click(timeout=3000)
     except Exception:
         composer.click(force=True, timeout=3000)
     set_composer_text(composer, prompt_text)
-    send_selectors = [
-        "button[data-testid='send-button']",
-        "button[aria-label*='Send']:not([data-testid='composer-plus-btn'])",
-        "button[aria-label*='send']:not([data-testid='composer-plus-btn'])",
-        "form button:not([data-testid='composer-plus-btn']):has(svg[data-icon='arrow-up'])",
-    ]
+    if provider == "Duck.ai":
+        send_selectors = [
+            "[data-testid='duckai-chat-input'] button[aria-label='Ask']",
+            "button[aria-label='Ask']",
+        ]
+    else:
+        send_selectors = [
+            "button[data-testid='send-button']",
+            "button[aria-label*='Send']:not([data-testid='composer-plus-btn'])",
+            "button[aria-label*='send']:not([data-testid='composer-plus-btn'])",
+            "form button:not([data-testid='composer-plus-btn']):has(svg[data-icon='arrow-up'])",
+        ]
     deadline = time.time() + 15
     while time.time() < deadline:
         for selector in send_selectors:
@@ -298,9 +357,19 @@ def wait_for_valid_response(
     before_count: int,
     before_last_text: str,
     wait_seconds: int,
+    provider: str = "ChatGPT",
 ) -> str:
     deadline = time.time() + max(1, wait_seconds)
     while time.time() < deadline:
+        if provider == "Duck.ai":
+            try:
+                body = page.locator("body").inner_text(timeout=1000).lower()
+                if "duck.ai is temporarily unavailable" in body:
+                    raise RuntimeError("Duck.ai service returned temporarily unavailable.")
+            except RuntimeError:
+                raise
+            except Exception:
+                pass
         text = extract_response_text(assistant_messages, before_count, before_last_text)
         lowered = text.lower()
         if text and "something went wrong" not in lowered and not looks_like_non_answer_text(text):
@@ -315,6 +384,7 @@ def stabilize_response(
     post_response_wait_seconds: int,
     response_settle_seconds: int,
     max_settle_wait_seconds: int,
+    provider: str = "ChatGPT",
 ) -> str:
     if post_response_wait_seconds > 0:
         page.wait_for_timeout(post_response_wait_seconds * 1000)
@@ -324,9 +394,14 @@ def stabilize_response(
     while waited < max_settle_wait_seconds:
         stop_visible = False
         try:
-            stop_visible = page.locator(
-                "button[data-testid='stop-button'], button:has-text('Stop generating')"
-            ).first.is_visible()
+            if provider == "Duck.ai":
+                stop_visible = page.locator(
+                    "button[aria-label*='Stop'], button[data-testid*='stop']"
+                ).first.is_visible()
+            else:
+                stop_visible = page.locator(
+                    "button[data-testid='stop-button'], button:has-text('Stop generating')"
+                ).first.is_visible()
         except Exception:
             pass
         try:
