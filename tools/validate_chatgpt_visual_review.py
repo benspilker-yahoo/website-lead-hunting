@@ -36,7 +36,7 @@ SECTION_KEYS = {
 
 def parse_labeled_text(response_text: str, context: dict) -> dict | None:
     confidence_match = re.search(
-        r"^\s*Confidence\s*:\s*(low|medium|high)\s*$",
+        r"^\s*Confidence\s*:\s*(low|medium|high)\b(?:\s*(?:—|–|-)\s*.*)?\s*$",
         response_text,
         flags=re.IGNORECASE | re.MULTILINE,
     )

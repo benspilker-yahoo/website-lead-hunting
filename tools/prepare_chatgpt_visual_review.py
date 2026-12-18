@@ -380,12 +380,16 @@ def main() -> int:
             refreshed_hero = {item["viewport"]: item.get("hero_media") or
                               (item.get("page_flow") or {}).get("hero_media", {})
                               for item in captures}
+            refreshed_checks = next((item.get("site_checks") for item in captures
+                                     if item.get("viewport") == "desktop"
+                                     and isinstance(item.get("site_checks"), dict)), None)
+            if refreshed_flow or refreshed_checks is not None:
+                candidate = dict(candidate)
             if refreshed_flow:
                 statuses = [item.get("status") for item in refreshed_hero.values()]
                 overall = ("uncertain" if "uncertain" in statuses else
                            "absent" if "absent" in statuses else
                            "present" if "present" in statuses else "uncertain")
-                candidate = dict(candidate)
                 candidate["visual_page_flow"] = refreshed_flow
                 candidate["hero_media"] = {
                     "status": overall,
@@ -393,6 +397,8 @@ def main() -> int:
                                       if value.get("status") in {"absent", "uncertain"}],
                     **refreshed_hero,
                 }
+            if refreshed_checks is not None:
+                candidate["site_checks"] = refreshed_checks
     page_flow = script_audit_summary(candidate).get("visual_page_flow") or {}
     output_dir.mkdir(parents=True, exist_ok=True)
     images: list[dict] = []

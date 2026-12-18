@@ -17,10 +17,12 @@ try:
     from .lead_hunt import host_of, public_host
     from .prepare_chatgpt_visual_review import load_candidate
     from .page_flow import inspect_page_flow
+    from .site_audit import PageObserver, load_lazy_images, run_site_checks
 except ImportError:
     from lead_hunt import host_of, public_host
     from prepare_chatgpt_visual_review import load_candidate
     from page_flow import inspect_page_flow
+    from site_audit import PageObserver, load_lazy_images, run_site_checks
 
 
 VIEWPORTS = {
@@ -199,6 +201,7 @@ def candidate_url(candidate: dict) -> str:
 async def capture_viewport(browser, url: str, viewport_name: str, output_dir: Path) -> dict:
     viewport = VIEWPORTS[viewport_name]
     page = await browser.new_page(viewport=viewport, device_scale_factor=1)
+    observer = PageObserver(page)
     public_host_cache: dict[str, bool] = {}
 
     async def is_public(host: str | None) -> bool:
@@ -506,6 +509,17 @@ async def capture_viewport(browser, url: str, viewport_name: str, output_dir: Pa
         capture_scroll_px = scroll_depth(capture_state)
         available_scroll_px = scroll_range(capture_state)
         minimum_required_scroll_px = required_scroll(capture_state)
+        site_checks = None
+        if viewport_name == "desktop":
+            try:
+                image_loading = await load_lazy_images(page)
+                site_checks = await run_site_checks(
+                    page, final_url, observer, public_host_cache, public_host, image_loading)
+            except Exception as audit_error:
+                site_checks = {
+                    "status": "unknown",
+                    "error": f"{type(audit_error).__name__}: {audit_error}"[:500],
+                }
         return {
             "status": "captured",
             "viewport": viewport_name,
@@ -525,6 +539,7 @@ async def capture_viewport(browser, url: str, viewport_name: str, output_dir: Pa
             "page_flow": top_page_flow,
             "page_flow_analysis_status": top_page_flow.get("analysis_status", "complete"),
             "hero_media": top_page_flow.get("hero_media", {}),
+            **({"site_checks": site_checks} if site_checks is not None else {}),
             "mid_capture_target": capture_target,
             "scroll_validation": {
                 "method": "+".join(methods_used),
@@ -540,6 +555,7 @@ async def capture_viewport(browser, url: str, viewport_name: str, output_dir: Pa
             },
         }
     finally:
+        observer.close()
         await page.close()
 
 
