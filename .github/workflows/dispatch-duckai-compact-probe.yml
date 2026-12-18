@@ -9,7 +9,7 @@ on:
         default: "50187161314"
         type: string
       review_artifact_name:
-        description: "Visual-review artifact to reuse for all three replicates"
+        description: "Visual-review artifact to reuse for the single diagnostic replicate"
         required: true
         default: "visual-review-50187161314-cal-001-aceoneelectricians_com"
         type: string
