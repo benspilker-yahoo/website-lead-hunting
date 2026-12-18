@@ -10,9 +10,9 @@ from typing import Any
 
 from location_format import format_location
 try:
-    from .contact_formatting import normalize_phone
+    from .contact_formatting import normalize_phone, resolve_contact_name
 except ImportError:
-    from contact_formatting import normalize_phone
+    from contact_formatting import normalize_phone, resolve_contact_name
 
 
 FIELDS = [
@@ -83,7 +83,7 @@ def export(run_dir: Path, output: Path | None = None) -> dict[str, int]:
             "website_url": row.get("canonical_url") or row.get("final_url", ""),
             "email": contact.get("email", ""),
             "phone": normalize_phone(contact.get("phone", "")),
-            "contact_name": contact.get("contact_name", ""),
+            "contact_name": resolve_contact_name(contact.get("contact_name"), contact.get("email"))["value"],
             "contact_status": contact.get("status", "not_run" if site_checks.get("status") in {None, "unknown", "not_run"} else "not_found"),
             "ContactSource": contact.get("email_source_url", ""),
             "PreviewURL": "",
