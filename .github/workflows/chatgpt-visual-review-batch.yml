@@ -588,8 +588,12 @@ jobs:
           elif [[ "$RECAPTURE_REQUIRED" == "true" && "$RECAPTURE_OUTCOME" == "success" && "$RECAPTURE_SCROLL_VERIFIED" == "true" ]]; then
             validation_args+=(--recapture-manifest "$REVIEW_DIR/recaptured/recapture-manifest.json")
           fi
-          python tools/validate_visual_review_captures.py "${validation_args[@]}" \
-            > "$REVIEW_DIR/scroll-validation.log" 2>&1
+          if ! python tools/validate_visual_review_captures.py "${validation_args[@]}" \
+            > "$REVIEW_DIR/scroll-validation.log" 2>&1; then
+            cat "$REVIEW_DIR/scroll-validation.log" >&2
+            exit 1
+          fi
+          cat "$REVIEW_DIR/scroll-validation.log"
 
       - name: Assess the same validated captures in three fresh ChatGPT sessions
         id: review

@@ -55,7 +55,10 @@ def content_aware_mid_position(flow: dict, max_scroll: int, crop_height: int) ->
         top = crop_top(candidate)
         return top, (f"content-aware viewport crop centered on first meaningful {candidate.get('type', 'image')} "
                      f"at document y={image_y}px ({candidate.get('alt') or 'no alt text'})")
-    fallback_top = (max_scroll if max_scroll <= 150 else round(max_scroll * 0.25))
+    # Match the capture validator's 150px minimum. A percentage of the page
+    # range under-scrolls pages with 151–599px of available movement (for
+    # example, 200px produced a 50px crop and blocked every provider).
+    fallback_top = minimum_mid_top
     return fallback_top, "fallback viewport crop below the initial view; no meaningful below-the-fold image available"
 
 
