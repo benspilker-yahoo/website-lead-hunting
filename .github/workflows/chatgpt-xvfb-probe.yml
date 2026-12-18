@@ -18,6 +18,11 @@ on:
         required: true
         default: false
         type: boolean
+      three_message_smoke:
+        description: "Send a short text-only prompt as three sequential messages and check the final reply"
+        required: true
+        default: false
+        type: boolean
       review_saved_candidate:
         description: "Score four desktop and mobile website screenshots"
         required: true
@@ -129,6 +134,7 @@ jobs:
           CHATGPT_PROMPT: ${{ inputs.prompt }}
           ATTACH_TEST_IMAGE: ${{ inputs.attach_test_image }}
           FOUR_MESSAGE_SMOKE: ${{ inputs.four_message_smoke }}
+          THREE_MESSAGE_SMOKE: ${{ inputs.three_message_smoke }}
           REVIEW_SAVED_CANDIDATE: ${{ inputs.review_saved_candidate }}
         run: |
           python - <<'PY'
@@ -137,16 +143,22 @@ jobs:
           root = Path("artifacts/chatgpt-xvfb-probe")
           attach_image = os.environ["ATTACH_TEST_IMAGE"].lower() == "true"
           four_message_smoke = os.environ["FOUR_MESSAGE_SMOKE"].lower() == "true"
+          three_message_smoke = os.environ["THREE_MESSAGE_SMOKE"].lower() == "true"
           review_candidate = os.environ["REVIEW_SAVED_CANDIDATE"].lower() == "true"
+          chunked_smoke = four_message_smoke or three_message_smoke
+          if four_message_smoke and three_message_smoke:
+              raise SystemExit("Choose either three-message or four-message smoke mode")
           if attach_image and review_candidate:
               raise SystemExit("Choose either Attach test image or Review saved candidate")
-          if four_message_smoke and (attach_image or review_candidate):
-              raise SystemExit("Four-message smoke mode is text-only; disable image and saved-candidate options")
+          if chunked_smoke and (attach_image or review_candidate):
+              raise SystemExit("Chunked smoke mode is text-only; disable image and saved-candidate options")
           review_dir = root / "website-review"
+          message_count = 3 if three_message_smoke else 4
           prompt = (
-              "We are testing a four-message guest chat. After receiving all four message parts, "
+              f"We are testing a {message_count}-message guest chat. After receiving all "
+              f"{message_count} message parts, "
               "reply with the exact token CHATGPT_CHUNK_SMOKE_OK."
-              if four_message_smoke else
+              if chunked_smoke else
               (review_dir / "prompt.txt").read_text(encoding="utf-8").strip()
               if review_candidate else
               "Inspect the attached screenshot and return exactly this JSON: "
@@ -156,7 +168,7 @@ jobs:
           )
           instructions = (
               "Return exactly CHATGPT_CHUNK_SMOKE_OK and no other text."
-              if four_message_smoke else
+              if chunked_smoke else
               (review_dir / "instructions.txt").read_text(encoding="utf-8").strip()
               if review_candidate else
               "Read the attached screenshot. Answer only from visible image content."
@@ -185,7 +197,9 @@ jobs:
             response_contract_args+=(--expect-review-score)
           fi
           chunk_args=()
-          if [[ "$FOUR_MESSAGE_SMOKE" == "true" ]]; then
+          if [[ "$THREE_MESSAGE_SMOKE" == "true" ]]; then
+            chunk_args+=(--chunks 3 --chunk-mode finalize_on_last_chunk)
+          elif [[ "$FOUR_MESSAGE_SMOKE" == "true" ]]; then
             chunk_args+=(--chunks 4 --chunk-mode finalize_on_last_chunk)
           fi
           set +e
