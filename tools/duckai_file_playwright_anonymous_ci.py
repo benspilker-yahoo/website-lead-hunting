@@ -41,7 +41,17 @@ DUCKAI_FINAL_INSTRUCTIONS = """Use the fixed-factors-v26 rubric and all candidat
 
 First put exactly `Confidence: low|medium|high` on its own line. Then return exactly one line for each factor, before other descriptive sections: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. Format: `Factor: assessed (none|minor|moderate|severe) — specific evidence. Source=screenshots|script_audit|screenshots_and_script_audit` or `Factor: uncertain — reason. Source=...`. Use not_applicable only where allowed. Rate a visible hero from the screenshot even if automated hero_media status is uncertain. If screenshot_fallback_allowed=true for broken images, classify only visible screenshot evidence; ambiguous request failures alone do not require uncertain.
 
-After the seven factors, give one concise observation each for Desktop top observations, Desktop mid observations, Mobile top observations, and Mobile mid observations, then concise Major issues, Moderate issue clusters, Severe issue clusters, Positive signals, Recommended redesign focus, and Limitations sections. Keep every claim tied to supplied evidence. Do not provide a score or overall verdict."""
+After the seven factors, add one compact `Cue audit:` line using yes/no/not visible for dated-pattern clusters, recurring readability, mobile navigation/layout, hero composition, image quality/placeholders, visible broken images, and tested interaction failures. Add a brief screenshot/audit reference for each yes; these checks inform the seven factors and do not add points by themselves. Then give one concise observation each for Desktop top observations, Desktop mid observations, Mobile top observations, and Mobile mid observations, followed by concise Major issues, Moderate issue clusters, Severe issue clusters, Positive signals, Recommended redesign focus, and Limitations sections. Keep every claim tied to supplied evidence. Do not provide a score or overall verdict."""
+
+DUCKAI_NIM_CUE_GUIDE = """Apply this NIM v9 inspired cue checklist to the supplied evidence before choosing the seven factor severities. Check desktop and mobile separately where applicable; use only named screenshot/audit evidence. A `yes` requires the concrete condition and citation; missing views mean not visible, not no.
+
+Freshness: Check for promotional overlay boxes, unmistakably dated graphics/controls, rigid or constrained layouts, and default typography without hierarchy. Moderate requires at least two distinct cues. Severe requires at least three distinct dated-pattern families across at least two major areas; cite `Dated patterns: ...; Major areas: ...`. Do not count synonyms, routine shadows/cards, bold headlines, strong colors, or personal style preference.
+Readability: Check small body text, dark text crossing dark illustrated backgrounds in the bottom-detail crops, and dense copy. Call it recurring only when a concrete problem affects at least two prominent sections.
+Mobile: Check edge clipping and horizontal scrolling; whether primary navigation links are reachable even without a menu toggle; opened-menu clipping, obstruction, or unreadable links; responsive header/control overlap using the supplied audit; and scroll-sequence jumps, duplicate controls, or blocked links across at least two ordered panels. A stable sticky header or one minor alignment flaw is not a failure. Severe needs repeated unusability; cite the elements and views.
+Hero and imagery: Check for no meaningful first-view image/video, generic unrelated stock imagery, hero copy plus a separate form with visible fields obscuring the same photo, blur/poor crops, conspicuous empty logo/content slots, and large blank media modules. Ordinary headline plus CTA buttons are not a form; whitespace alone is not a placeholder.
+Broken images and interactions: Count only confirmed customer-facing failed images in supplied screenshots or the source-backed audit; distinguish one visible failure from multiple and cite each. For interactions, use tested audit controls only; untested controls are not failures.
+
+Use these cue findings to make the factor evidence specific and repeatable. Do not apply a cue twice or change the Python point map."""
 
 # Duck.ai accepts up to 4,500 characters per message; retain a small margin.
 DUCKAI_MAX_MESSAGE_CHARS = 4480
@@ -128,14 +138,19 @@ def build_duckai_assessment_messages(context: dict) -> list[tuple[str, str]]:
     if not context_parts:
         context_parts.append(("candidate context", {"candidate": {}}))
 
-    total = len(context_parts) + 1
+    total = len(context_parts) + 2
     rubric_message = (
         f"Assessment message 1/{total}. Read and retain this complete v26 rubric for the following context and scoring messages. "
         f"Do not assess a site yet. Reply exactly: ACK 1/{total}\n\n"
         + DUCKAI_V26_RUBRIC
     )
-    messages = [("rubric", rubric_message)]
-    for index, (label, fragment) in enumerate(context_parts, start=2):
+    cue_message = (
+        f"Assessment message 2/{total}. Retain and apply this cue checklist with the rubric. Do not assess a site yet. "
+        f"Reply exactly: ACK 2/{total}\n\n"
+        + DUCKAI_NIM_CUE_GUIDE
+    )
+    messages = [("rubric", rubric_message), ("NIM inspired cue checklist", cue_message)]
+    for index, (label, fragment) in enumerate(context_parts, start=3):
         context_body = (
             f"Candidate {label} fragment (automated fields are not visually verified):\n"
             + json.dumps(fragment, ensure_ascii=False, separators=(",", ":"))
