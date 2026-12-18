@@ -1,0 +1,26 @@
+name: Dispatch Duck.ai compact visual-review probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      review_artifact_run_id:
+        description: "Completed visual-review run containing the saved prompt, context, and screenshots"
+        required: true
+        default: "50187161314"
+        type: string
+      review_artifact_name:
+        description: "Visual-review artifact to reuse for all three replicates"
+        required: true
+        default: "visual-review-50187161314-cal-001-aceoneelectricians_com"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  duckai_probe:
+    uses: hometownredesignsites/website-lead-hunting/.github/workflows/duckai-compact-xvfb-probe.yml@duckai-chatgpt
+    with:
+      review_artifact_run_id: ${{ inputs.review_artifact_run_id }}
+      review_artifact_name: ${{ inputs.review_artifact_name }}
