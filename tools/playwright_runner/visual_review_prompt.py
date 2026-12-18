@@ -5,8 +5,13 @@ import re
 
 
 FINAL_CHUNK_DIRECTIVE = (
-    "Now assess the site using all four messages in this thread and the attached screenshots. "
+    "Now assess the site using all messages in this thread and the attached screenshots. "
     "Follow the supplied rubric and return its required scorecard only; do not provide a score or verdict."
+)
+
+SINGLE_MESSAGE_REVIEW_DIRECTIVE = (
+    "Assess the site using the supplied context, rubric, and attached screenshots. "
+    "Return the required labeled assessment only, with evidence and no score or verdict."
 )
 
 # These shorter statements repeat rules stated in more detail later in the

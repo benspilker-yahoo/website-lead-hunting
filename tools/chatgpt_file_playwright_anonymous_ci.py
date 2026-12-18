@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +17,7 @@ from playwright_runner.recovery import refresh_chat, start_new_chat_if_available
 from playwright_runner.stage_runner import run_stage_once, write_stage_outputs
 from playwright_runner.visual_review_prompt import (
     FINAL_CHUNK_DIRECTIVE,
+    SINGLE_MESSAGE_REVIEW_DIRECTIVE,
     build_chunked_review_payload,
 )
 
@@ -67,7 +69,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chunks", type=int, default=1)
     parser.add_argument("--chunk-mode", choices=["none", "map_reduce", "finalize_on_last_chunk", "legacy"], default="none")
     parser.add_argument("--dedupe-review-prompt", action="store_true",
-                        help="Remove only exact repeated prose sentences; retain the full rubric and context")
+                        help="Remove repeated complete sentences and known redundant summaries while retaining unique rubric details and context")
+    parser.add_argument("--no-response-followup", action="store_true",
+                        help="Do not send an extra message if the first assistant response is empty or incomplete")
     return parser.parse_args()
 
 
@@ -98,7 +102,11 @@ def run() -> int:
         prompt_text, deduplication_metadata = build_chunked_review_payload(
             instructions_text, context_text, input_text
         )
-        instructions_text = FINAL_CHUNK_DIRECTIVE
+        instructions_text = (
+            FINAL_CHUNK_DIRECTIVE
+            if args.chunk_mode != "none" and args.chunks > 1
+            else SINGLE_MESSAGE_REVIEW_DIRECTIVE
+        )
     else:
         prompt_parts = []
         if context_file is not None and context_file.exists():
@@ -107,6 +115,28 @@ def run() -> int:
                 prompt_parts.append("Structured context:\n" + context_text)
         prompt_parts.append(input_text)
         prompt_text = "\n\n".join([p for p in prompt_parts if p]).strip()
+
+    submitted_prompt_text = (
+        f"{instructions_text}\n\n{prompt_text}" if instructions_text else prompt_text
+    )
+    if dedupe_review_prompt and args.chunk_mode == "none" and args.chunks == 1:
+        prompt_record = output_file.parent / "deduplicated-single-message.txt"
+        prompt_record.parent.mkdir(parents=True, exist_ok=True)
+        prompt_record.write_text(submitted_prompt_text + "\n", encoding="utf-8")
+        (output_file.parent / "single-message-submission-metadata.json").write_text(
+            json.dumps(
+                {
+                    "request_payload_chars": len(prompt_text),
+                    "sent_user_message_chars": len(submitted_prompt_text),
+                    "image_files": [path.name for path in image_files],
+                    "prompt_messages": 1,
+                    **deduplication_metadata,
+                },
+                indent=2,
+                ensure_ascii=False,
+            ) + "\n",
+            encoding="utf-8",
+        )
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
@@ -167,13 +197,14 @@ def run() -> int:
                 response_text, run_metadata = run_stage_once(
                     page=page,
                     timeout_ms=args.timeout_ms,
-                    prompt_text=(f"{instructions_text}\n\n{prompt_text}" if instructions_text else prompt_text),
+                    prompt_text=submitted_prompt_text,
                     wait_seconds=args.wait_seconds,
                     post_response_wait_seconds=args.post_response_wait_seconds,
                     response_settle_seconds=args.response_settle_seconds,
                     max_settle_wait_seconds=args.max_settle_wait_seconds,
                     allow_retry=args.allow_retry,
                     refresh_before_retry=args.refresh_before_retry,
+                    allow_response_followup=not args.no_response_followup,
                     stage_name=args.stage_name,
                     error_screenshot=error_screenshot,
                     image_files=image_files,
@@ -182,6 +213,11 @@ def run() -> int:
                 run_metadata["page_refreshed"] = bool(run_metadata.get("page_refreshed")) or bool(args.refresh_before_send)
                 run_metadata["thread_reused"] = bool(run_metadata.get("thread_reused", True)) and not started_new_chat
                 run_metadata["new_chat_started"] = bool(run_metadata.get("new_chat_started", False)) or started_new_chat
+                run_metadata["request_payload_chars"] = len(prompt_text)
+                run_metadata["sent_user_message_chars"] = len(submitted_prompt_text)
+                run_metadata["chunks"] = 1
+                run_metadata["dedupe_review_prompt"] = dedupe_review_prompt
+                run_metadata.update(deduplication_metadata)
             run_metadata["final_url"] = page.url
 
             if args.expect_json and args.fail_if_invalid_json and extract_json_payload(response_text) is None:
