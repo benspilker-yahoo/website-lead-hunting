@@ -16,7 +16,10 @@ from .browser_session import (
 from .diagnostics import save_failure_diagnostics
 from .prompt_contracts import extract_json_payload
 from .recovery import click_new_chat_button_if_visible, click_retry_if_visible, refresh_chat
-from visual_factor_scoring import has_complete_response_scorecard
+from visual_factor_scoring import (
+    has_complete_response_scorecard,
+    normalize_legacy_assessed_factor_lines,
+)
 
 
 class ResponseFollowupError(RuntimeError):
@@ -146,6 +149,8 @@ def run_stage_once(
             wait_seconds=wait_seconds,
             provider=provider,
         )
+        if provider == "Duck.ai":
+            response_text = normalize_legacy_assessed_factor_lines(response_text)
         followup_reason = None
         if not response_text:
             followup_reason = "empty_response"

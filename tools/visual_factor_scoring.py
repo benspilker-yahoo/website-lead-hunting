@@ -207,6 +207,29 @@ def parse_factor_assessments(response_text: str, review: dict) -> dict:
     return result
 
 
+def normalize_legacy_assessed_factor_lines(response_text: str) -> str:
+    """Make Duck.ai's legacy ``Factor: severity`` lines explicit assessments.
+
+    A supplied severity and evidence unambiguously mean that the factor was
+    assessed. Some providers omit the newer ``assessed`` state token despite
+    returning the complete factor scorecard; normalize only those exact,
+    line-leading factor forms, leaving uncertain/not-applicable lines intact.
+    """
+    labels = "|".join(re.escape(label) for label in FACTORS.values())
+    pattern = re.compile(
+        rf"^(?P<prefix>\s*(?:{labels})\s*:\s*)"
+        rf"(?P<severity>none|minor|moderate|severe)"
+        rf"(?P<separator>\s*(?:—|--|-|�)\s*)",
+        flags=re.IGNORECASE | re.MULTILINE,
+    )
+    return pattern.sub(
+        lambda match: (
+            f"{match.group('prefix')}assessed ({match.group('severity').casefold()}) — "
+        ),
+        response_text,
+    )
+
+
 def has_complete_response_scorecard(response_text: str, review: dict | None = None) -> bool:
     """Return true only when the response has a factor-only, evidence-complete contract."""
     review = review or {}
