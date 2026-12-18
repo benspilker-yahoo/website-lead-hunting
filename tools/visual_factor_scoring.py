@@ -574,9 +574,9 @@ def apply_responsive_navigation_audit(factors: dict, audit: dict | None) -> bool
 
 _DATED_PATTERN_FAMILIES = {
     "color_blocking": ("color blocking", "saturated color", "colored section", "colour blocking"),
-    "decorative_type": ("decorative typography", "traditional typography", "serif", "script lettering", "decorative lettering"),
+    "decorative_type": ("decorative typography", "traditional typography", "default type without hierarchy", "default typography without hierarchy", "serif", "script lettering", "decorative lettering"),
     "navigation_controls": ("navigation", "nav styling", "navigation controls", "menu controls"),
-    "rigid_layout": ("fixed-width", "fixed width", "rigid layout", "constrained column", "narrow column", "legacy layout"),
+    "rigid_layout": ("fixed-width", "fixed width", "rigid layout", "rigid horizontal bands", "constrained column", "narrow column", "legacy layout"),
     "graphics_effects": ("drop shadow", "heavy shadow", "beveled", "bevel", "gloss", "3d", "ornamental border", "dated graphic", "dated logo"),
     "gallery_treatment": ("gallery framing", "framed photographs", "gallery dividers", "dated gallery", "image-card styling"),
     "content_density": ("dense content", "cramped content", "undersized controls", "small controls", "crowded content"),

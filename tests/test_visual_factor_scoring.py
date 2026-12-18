@@ -135,6 +135,23 @@ class VisualFactorScoringTests(unittest.TestCase):
         self.assertEqual(result["factors"]["design_freshness"]["severity"], "moderate")
         self.assertFalse(result["design_freshness_adjustment"]["applied"])
 
+    def test_prompt_named_dated_families_and_areas_survive_freshness_safeguard(self):
+        factors = self.factors()
+        factors["design_freshness"].update(
+            severity="moderate",
+            evidence=("Dated patterns: beveled 3D logo; dated navigation controls; "
+                      "rigid horizontal bands; Major areas: header/navigation; hero; main content; "
+                      "Impact: mobile clipping and crowded bands reduce scanning and content access."),
+        )
+        factors["readability"].update(severity="moderate", evidence="Small navigation text is hard to read.")
+        factors["layout_mobile"].update(severity="moderate", evidence="Mobile navigation and hero text are clipped.")
+
+        result = normalize_and_score(factors)
+
+        self.assertFalse(result["design_freshness_adjustment"]["applied"])
+        self.assertEqual(result["factors"]["design_freshness"]["severity"], "moderate")
+        self.assertEqual((result["score"], result["verdict"]), (100, "high"))
+
     def test_mobile_navigation_probe_error_does_not_create_interaction_severity(self):
         factors = self.factors()
         factors["interactions"].update(severity="severe", evidence="Click timed out.")
