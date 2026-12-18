@@ -43,7 +43,8 @@ First put exactly `Confidence: low|medium|high` on its own line. Then return exa
 
 After the seven factors, give one concise observation each for Desktop top observations, Desktop mid observations, Mobile top observations, and Mobile mid observations, then concise Major issues, Moderate issue clusters, Severe issue clusters, Positive signals, Recommended redesign focus, and Limitations sections. Keep every claim tied to supplied evidence. Do not provide a score or overall verdict."""
 
-DUCKAI_MAX_MESSAGE_CHARS = 4200
+# Duck.ai accepts up to 4,500 characters per message; retain a small margin.
+DUCKAI_MAX_MESSAGE_CHARS = 4480
 
 
 def _wrapped_fragment(path: tuple[str, ...], value) -> dict:
