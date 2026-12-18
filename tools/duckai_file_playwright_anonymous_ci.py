@@ -18,40 +18,25 @@ from playwright_runner.stage_runner import run_stage_once, write_stage_outputs
 from visual_factor_scoring import ASSESSMENT_VERSION, mobile_content_overflow_audit
 
 
-DUCKAI_V26_RUBRIC = """Website opportunity assessment rubric: fixed-factors-v26.
+DUCKAI_V26_RUBRIC = """Website opportunity assessment rubric: fixed-factors-v26. Use only supplied screenshots and source-backed audit; filenames identify views. Cite source, page area, and user impact. Unseen evidence is not visible, not a clean finding. Keep visual and audit evidence distinct.
 
-Use only supplied screenshots and audit evidence; do not browse or infer unseen facts. Contact sheets map to filenames in context. Separate visual and audit findings; cite source and user impact. If a cue is not shown, call it not visible; missing evidence is not a clean finding.
+Return seven factors as assessed, not_applicable, or uncertain. Assessed factors need severity none/minor/moderate/severe and specific evidence. Python points: hero imagery, image quality, readability, layout/mobile, broken images = 0/5/25/50; design freshness = 0/5/50/60; interactions = 0/1/5/10. Python alone scores and assigns Pass 0–49, Medium 50–74, High 75–100 (cap 100); never total or choose a verdict. Required uncertain factors yield uncertain.
 
-Rate seven factors as assessed, not_applicable, or uncertain. Assessed factors need severity none/minor/moderate/severe and specific evidence. Python point maps (in that order): hero imagery, image quality, readability, layout/mobile, broken images = 0/5/25/50; design freshness = 0/5/50/60; interactions = 0/1/5/10. Do not total or choose a verdict.
+Use these concrete cues to choose factor severities; do not count one cue twice:
+- Freshness: check desktop and mobile for discount/overlay boxes; dated graphics or controls (starbursts, bevel/gloss/3D, clip-art); constrained/fixed layouts; and default type without hierarchy. Count distinct families across header/navigation, hero, main content, gallery, services, footer/contact. Moderate needs two distinct families across two areas plus impact; severe needs three across two areas plus impact. Cite `Dated patterns: ...; Major areas: ...`. One detail is minor. Do not count synonyms, ordinary shadows/cards, bold headlines, strong colors, or preferences. Copyright age alone is not dated styling.
+- Readability: inspect body text size, contrast, dense copy, and text over dark illustrated shapes, especially bottom-detail views. Call a problem recurring only when it affects two prominent sections; cite both.
+- Mobile/layout: check edge clipping, horizontal scrolling, reachable primary links (including plain link rows without a menu toggle), opened-menu clipping/obstruction/legibility, tested responsive header-control overlap, and scroll-sequence jumps/duplicates/blocked links across at least two ordered panels. Stable sticky headers and one minor alignment flaw are not failures. Cite view, control/link, and impact. Confirmed header hitbox overlap is at least moderate; large content-image clipping across multiple mobile areas triggers Python High floor.
+- Hero/images: assess meaningful first-view image/video and composition. A prominent video counts as present and neutral for hero/image quality; absence is confirmed only when all viewports show no prominent image/video/background, applying a 45-point floor. Assess generic unrelated stock photos, blur/pixelation/stretching/poor crops, inconsistent imagery, and conspicuous blank logo/content/media slots. Do not infer image quality from names/dimensions; whitespace alone is not a placeholder. Avoid double-counting hero composition and dated style.
+- Broken images: count confirmed customer-facing failures from audit or visible broken placeholders; cite each. One visible or prominent failure is moderate/severe respectively; two or more are severe. Transient cancellations, unattributed requests, unresolved evidence, and nonzero counts alone are not confirmed failures. A complete lazy-image scan or sufficient sample with none supports none. If screenshot_fallback_allowed=true and no failure/empty expected slot is visible, assess none for shown views and state coverage limits. Never use not_applicable.
+- Interactions: use tested script-audit controls only. Failed customer-facing controls count; with no safe controls use not_applicable; discovered but untested controls are uncertain. Probe errors/timeouts are inconclusive, not defects.
 
-Factor guidance:
-- Hero imagery: meaningful first-view image/video and composition. Isolated weakness is minor; substantial absence or unusable hero severe. Python treats prominent first-view video as present and neutral for hero imagery/image quality. Confirmed absence of prominent first-view image/video/background gets a 45-point Python floor; do not double-count. When the top screenshot shows the hero, assess it even if automated hero_media is uncertain; that status describes the detector.
-- Image quality: assess visible blur, pixelation, stretching, or poor crops; never infer from filenames/dimensions. One isolated weak image is minor, several prominent ones moderate, and poor imagery dominating hero/portfolio severe. Do not duplicate hero composition or dated styling.
-- Design freshness: use concrete dated patterns in typography, effects, controls, spacing, icons, or repeated visual language; trend preference alone is not evidence. One limited detail is minor. Moderate/severe thresholds are below; areas are header/navigation, hero, main content, gallery/portfolio, services, footer/contact. Families include saturated color blocking, decorative type, dated navigation/controls, rigid layout, graphics/effects, gallery framing, and dense content. Copyright age alone is not dated styling.
-- Readability: assess legibility, contrast, and text over images from shown user impact.
-- Layout and mobile use: assess screenshot-visible hierarchy, content organization, responsiveness, clipping, and navigation. Confirmed header hitbox overlap is at least moderate; large content-image clipping across multiple mobile areas triggers Python High floor.
-- Broken images: use the audit for confirmed customer-facing failures. One visible failure is moderate; two or more or one prominent failure is severe. Transient cancellations, unattributed requests, and unresolved evidence are not confirmed failures. A complete lazy-image scan or sufficient sample with none supports none. With screenshot_fallback_allowed=true, inspect supplied images: if no broken placeholder or clearly empty image slot appears, assess none from shown views and state coverage limits. Ambiguous/unattributed requests or a nonzero count alone do not mean uncertain. Never use not_applicable.
-- Interactions: use tested script-audit controls only. Rate a failed customer-facing control; with no safe controls use not_applicable; discovered but untested controls are uncertain. Do not infer success when none were tested.
-
-Python additions: displayed copyright 1–2 years old adds 5; older than 2 years adds 15; neither adds dated-style corroboration. Moderate dated styling needs two distinct pattern families across two major areas plus concrete user impact; severe needs three families across two areas plus impact. Confirmed final-page HTTP-only adds 55. Confirmed pervasive mobile content-image clipping can floor the total at 75; confirmed responsive header hitbox overlap at 50. Require supplied audit evidence. Probe errors are inconclusive, not defects. Hero media is present if any viewport confirms it, absent only if all confirm absence, otherwise uncertain.
-
-Python sums factor/audit points (cap 100) and assigns Pass 0–49, Medium 50–74, High 75–100. Any required uncertain factor means uncertain. Return factor evidence only; Python alone scores and assigns verdict."""
+Python adds 5 for a displayed copyright year 1–2 years old, 15 if older than two years; no extra dated-style bonus. Confirmed final-page HTTP-only adds 55; HTTP links on HTTPS add zero. Confirmed responsive header overlap floors Medium at 50; pervasive mobile content-image clipping may floor High at 75. Require supplied audit evidence for these floors."""
 
 DUCKAI_FINAL_INSTRUCTIONS = """Use the fixed-factors-v26 rubric and all candidate context fragments with the attached screenshots. Combine repeated context fragments without dropping evidence. Return concise plain text under 3000 characters; preserve all seven factor decisions and the four viewport observations.
 
 First put exactly `Confidence: low|medium|high` on its own line. Then return exactly one line for each factor, before other descriptive sections: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. Format: `Factor: assessed (none|minor|moderate|severe) — specific evidence. Source=screenshots|script_audit|screenshots_and_script_audit` or `Factor: uncertain — reason. Source=...`. Use not_applicable only where allowed. Rate a visible hero from the screenshot even if automated hero_media status is uncertain. If screenshot_fallback_allowed=true for broken images, classify only visible screenshot evidence; ambiguous request failures alone do not require uncertain.
 
 After the seven factors, add one compact `Cue audit:` line using yes/no/not visible for dated-pattern clusters, recurring readability, mobile navigation/layout, hero composition, image quality/placeholders, visible broken images, and tested interaction failures. Add a brief screenshot/audit reference for each yes; these checks inform the seven factors and do not add points by themselves. Then give one concise observation each for Desktop top observations, Desktop mid observations, Mobile top observations, and Mobile mid observations, followed by concise Major issues, Moderate issue clusters, Severe issue clusters, Positive signals, Recommended redesign focus, and Limitations sections. Keep every claim tied to supplied evidence. Do not provide a score or overall verdict."""
-
-DUCKAI_NIM_CUE_GUIDE = """Apply this NIM v9 inspired cue checklist to the supplied evidence before choosing the seven factor severities. Check desktop and mobile separately where applicable; use only named screenshot/audit evidence. A `yes` requires the concrete condition and citation; missing views mean not visible, not no.
-
-Freshness: Check for promotional overlay boxes, unmistakably dated graphics/controls, rigid or constrained layouts, and default typography without hierarchy. Moderate requires at least two distinct cues. Severe requires at least three distinct dated-pattern families across at least two major areas; cite `Dated patterns: ...; Major areas: ...`. Do not count synonyms, routine shadows/cards, bold headlines, strong colors, or personal style preference.
-Readability: Check small body text, dark text crossing dark illustrated backgrounds in the bottom-detail crops, and dense copy. Call it recurring only when a concrete problem affects at least two prominent sections.
-Mobile: Check edge clipping and horizontal scrolling; whether primary navigation links are reachable even without a menu toggle; opened-menu clipping, obstruction, or unreadable links; responsive header/control overlap using the supplied audit; and scroll-sequence jumps, duplicate controls, or blocked links across at least two ordered panels. A stable sticky header or one minor alignment flaw is not a failure. Severe needs repeated unusability; cite the elements and views.
-Hero and imagery: Check for no meaningful first-view image/video, generic unrelated stock imagery, hero copy plus a separate form with visible fields obscuring the same photo, blur/poor crops, conspicuous empty logo/content slots, and large blank media modules. Ordinary headline plus CTA buttons are not a form; whitespace alone is not a placeholder.
-Broken images and interactions: Count only confirmed customer-facing failed images in supplied screenshots or the source-backed audit; distinguish one visible failure from multiple and cite each. For interactions, use tested audit controls only; untested controls are not failures.
-
-Use these cue findings to make the factor evidence specific and repeatable. Do not apply a cue twice or change the Python point map."""
 
 # Duck.ai accepts up to 4,500 characters per message; retain a small margin.
 DUCKAI_MAX_MESSAGE_CHARS = 4480
@@ -138,19 +123,14 @@ def build_duckai_assessment_messages(context: dict) -> list[tuple[str, str]]:
     if not context_parts:
         context_parts.append(("candidate context", {"candidate": {}}))
 
-    total = len(context_parts) + 2
+    total = len(context_parts) + 1
     rubric_message = (
-        f"Assessment message 1/{total}. Read and retain this complete v26 rubric for the following context and scoring messages. "
+        f"Assessment message 1/{total}. Read and retain this complete v26 scoring contract and cue rubric for the following context and scoring messages. "
         f"Do not assess a site yet. Reply exactly: ACK 1/{total}\n\n"
         + DUCKAI_V26_RUBRIC
     )
-    cue_message = (
-        f"Assessment message 2/{total}. Retain and apply this cue checklist with the rubric. Do not assess a site yet. "
-        f"Reply exactly: ACK 2/{total}\n\n"
-        + DUCKAI_NIM_CUE_GUIDE
-    )
-    messages = [("rubric", rubric_message), ("NIM inspired cue checklist", cue_message)]
-    for index, (label, fragment) in enumerate(context_parts, start=3):
+    messages = [("rubric", rubric_message)]
+    for index, (label, fragment) in enumerate(context_parts, start=2):
         context_body = (
             f"Candidate {label} fragment (automated fields are not visually verified):\n"
             + json.dumps(fragment, ensure_ascii=False, separators=(",", ":"))

@@ -10,7 +10,7 @@ from duckai_file_playwright_anonymous_ci import (
 
 
 class DuckAICuePromptTests(unittest.TestCase):
-    def test_nim_cue_checklist_is_sent_as_a_bounded_acknowledged_message(self):
+    def test_nim_cues_are_deduplicated_inside_the_bounded_rubric_message(self):
         context = {
             "candidate_id": "cal-001-example_com",
             "business_name": "Example",
@@ -21,11 +21,14 @@ class DuckAICuePromptTests(unittest.TestCase):
 
         messages = build_duckai_assessment_messages(context)
 
-        self.assertEqual(messages[1][0], "NIM inspired cue checklist")
-        self.assertIn("ACK 2/4", messages[1][1])
-        self.assertIn("Dated patterns:", messages[1][1])
-        self.assertIn("bottom-detail crops", messages[1][1])
-        self.assertIn("opened-menu", messages[1][1])
+        rubric = messages[0][1]
+        self.assertEqual(len(messages), 3)
+        self.assertIn("ACK 1/3", rubric)
+        self.assertIn("Dated patterns:", rubric)
+        self.assertIn("bottom-detail views", rubric)
+        self.assertIn("opened-menu", rubric)
+        self.assertIn("scroll-sequence jumps", rubric)
+        self.assertNotIn("NIM v9 inspired cue checklist", rubric)
         self.assertTrue(all(len(message) <= DUCKAI_MAX_MESSAGE_CHARS for _, message in messages))
         self.assertIn("Cue audit:", messages[-1][1])
 
