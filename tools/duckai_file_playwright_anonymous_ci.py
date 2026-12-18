@@ -172,20 +172,13 @@ def run() -> int:
     if context_file is not None and context_file.exists():
         context_data = json.loads(context_file.read_text(encoding="utf-8"))
         compact_context = compact_candidate_context(context_data)
-    task_line = input_text.strip()
-    if task_line:
-        # The source prompt points to the full-size instruction/context files.
-        # Replace those references with a brief task that matches this compact
-        # Duck.ai payload and its hard message-size limit.
-        task_line = (
-            f"Task: visually assess {compact_context.get('business_name') or 'this website'} from the attached images. "
-            "Use the compact candidate context below and follow the scorecard contract."
-        )
-    evidence_text = "\n\n".join((
-        task_line,
-        "COMPACT CANDIDATE CONTEXT (automated fields are not visually verified):\n"
-        + json.dumps(compact_context, ensure_ascii=False, separators=(",", ":")),
-    )).strip()
+    # DUCKAI_FINAL_INSTRUCTIONS already tells the model to assess this candidate
+    # from screenshots/context. Keep the second turn to evidence only so that
+    # the same task instruction is not repeated in the bounded message.
+    evidence_text = (
+        "CONTEXT (automated fields are not visually verified):\n"
+        + json.dumps(compact_context, ensure_ascii=False, separators=(",", ":"))
+    ).strip()
     rubric_message = (
         "Assessment message 1/2. Read and retain this complete v25 rubric for the next message. "
         "Do not assess a site yet. Reply exactly: ACK 1/2\n\n"

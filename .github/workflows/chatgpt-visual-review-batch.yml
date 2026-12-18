@@ -1215,6 +1215,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Fail isolated Duck.ai trial without a validated score
+        if: always() && inputs.duckai_only == true && steps.envelope.outputs.status != 'passed'
+        env:
+          DUCKAI_STATUS: ${{ steps.envelope.outputs.status }}
+          REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
+        shell: bash
+        run: |
+          echo "Duck.ai isolated trial for $REVIEW_CANDIDATE_ID ended with status: ${DUCKAI_STATUS:-missing}; expected passed." >&2
+          exit 1
+
       - name: Report this candidate review outcome
         if: always() && inputs.duckai_only != true && (steps.envelope.outputs.status != 'passed' || steps.envelope.outputs.chatgpt_status != 'passed')
         env:
