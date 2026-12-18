@@ -77,7 +77,12 @@ on:
         default: ""
         type: string
       duckai_only:
-        description: "Run Duck.ai only for one candidate as an isolated trial"
+        description: "Run Duck.ai only for an isolated diagnostic or verified nine-site calibration"
+        required: true
+        default: false
+        type: boolean
+      duckai_verified_9site:
+        description: "Use the private verified cohort (3 High, 3 Medium, 3 Pass) for isolated Duck.ai calibration"
         required: true
         default: false
         type: boolean
@@ -206,6 +211,7 @@ jobs:
           REVIEW_CANDIDATE_IDS: ${{ inputs.review_candidate_ids }}
           REVIEW_RUN_KEY: ${{ inputs.review_run_key }}
           DUCKAI_ONLY: ${{ inputs.duckai_only }}
+          DUCKAI_VERIFIED_9SITE: ${{ inputs.duckai_verified_9site }}
           CHATGPT_CHUNK_EXPERIMENT: ${{ inputs.chatgpt_chunk_experiment }}
           DUCKAI_REPLICATE_COUNT: ${{ inputs.duckai_replicate_count }}
           RETRY_ROUND: ${{ inputs.automatic_retry_round }}
@@ -224,8 +230,40 @@ jobs:
           else
             matrix_args+=(--no-scan-init-pass)
           fi
+          if [[ "$DUCKAI_VERIFIED_9SITE" == "true" ]]; then
+            if [[ "$DUCKAI_ONLY" != "true" || "$DUCKAI_REPLICATE_COUNT" != "3" ]]; then
+              echo "The verified nine-site calibration requires Duck.ai-only mode and three replicates." >&2
+              exit 1
+            fi
+            REVIEW_CANDIDATE_IDS="$(python - <<'PY'
+          import csv
+          import re
+          from collections import Counter
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          path = Path("private-results/config/duckai_verified_9site_calibration.csv")
+          with path.open(encoding="utf-8-sig", newline="") as stream:
+              rows = list(csv.DictReader(stream))
+          labels = [str(row.get("human_label") or "").strip().lower() for row in rows]
+          counts = Counter(labels)
+          if len(rows) != 9 or counts != {"high": 3, "medium": 3, "pass": 3}:
+              raise SystemExit(f"Verified cohort must contain 3 High, 3 Medium, and 3 Pass rows; found {dict(counts)} across {len(rows)} rows")
+          ids = []
+          for index, row in enumerate(rows, 1):
+              host = (urlsplit(str(row.get("website") or "").strip()).hostname or "").lower()
+              if not host:
+                  raise SystemExit(f"Verified cohort row {index} has no valid website host")
+              slug = re.sub(r"[^A-Za-z0-9]+", "_", host).strip("_").lower()[:100]
+              ids.append(f"cal-{index:03d}-{slug}")
+          print(",".join(ids))
+          PY
+          )"
+            matrix_args+=(--candidate-ids "$REVIEW_CANDIDATE_IDS")
+            echo "Using the fixed verified cohort: 9 candidates (3 High, 3 Medium, 3 Pass)."
+          fi
           python tools/build_visual_review_matrix.py \
-            --candidate-ids "$REVIEW_CANDIDATE_IDS" \
+            --candidate-ids "${REVIEW_CANDIDATE_IDS:-}" \
             --run-dir "runs/$REVIEW_RUN_KEY" \
             --retry-round "$RETRY_ROUND" \
             --retry-request-id "$RETRY_REQUEST_ID" \
@@ -245,10 +283,13 @@ jobs:
               run_key = os.environ["REVIEW_RUN_KEY"]
               if not run_key.startswith("duckai-trial-0-"):
                   raise SystemExit("Duck.ai-only mode requires a run key beginning duckai-trial-0-.")
-              if len(ids) != 1:
-                  raise SystemExit("Duck.ai Trial 0 is limited to exactly one candidate.")
               if os.environ.get("DUCKAI_REPLICATE_COUNT") not in {"1", "3"}:
                   raise SystemExit("Duck.ai-only replicate count must be 1 or 3.")
+              verified_9site = os.environ.get("DUCKAI_VERIFIED_9SITE") == "true"
+              if verified_9site and len(ids) != 9:
+                  raise SystemExit("The verified Duck.ai calibration cohort must contain exactly nine candidates.")
+              if not verified_9site and len(ids) != 1:
+                  raise SystemExit("Duck.ai Trial 0 requires one diagnostic candidate unless the verified nine-site cohort is selected.")
           if os.environ.get("CHATGPT_CHUNK_EXPERIMENT") == "true":
               run_key = os.environ["REVIEW_RUN_KEY"]
               if not run_key.startswith("chatgpt-chunk-trial-"):
