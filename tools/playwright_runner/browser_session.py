@@ -444,6 +444,20 @@ def wait_for_valid_response(
                 raise
             except Exception:
                 pass
+            # Duck.ai may expose transient assistant text (including its
+            # hidden "Duck.ai said" label and title-generation status) before
+            # the chat stream completes. Do not accept any text while its
+            # stop-generation control is visible; otherwise a placeholder can
+            # be mistaken for the final response and fail scorecard checks.
+            try:
+                generating = page.locator(
+                    "button[aria-label*='Stop'], button[data-testid*='stop']"
+                ).first.is_visible()
+            except Exception:
+                generating = False
+            if generating:
+                page.wait_for_timeout(1000)
+                continue
         text = extract_response_text(assistant_messages, before_count, before_last_text)
         lowered = text.lower()
         if text and "something went wrong" not in lowered and not looks_like_non_answer_text(text):
