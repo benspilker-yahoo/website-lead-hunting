@@ -52,8 +52,32 @@ def enable_network_logging(page, log_file: Path, enabled: bool = True) -> None:
             if body:
                 append(f"ERR_BODY {body}")
 
+    def on_request_finished(request):
+        url = request.url
+        if not is_interesting(url):
+            return
+        append(f"FINISHED {request.method} {url}")
+        if "/duckchat/v1/chat" not in url:
+            return
+        try:
+            response = request.response()
+            body = response.body() if response is not None else b""
+            append(f"CHAT_BODY_BYTES {len(body)}")
+            snippet = body[:3000].decode("utf-8", errors="replace").replace("\n", " ").strip()
+            if snippet:
+                append(f"CHAT_BODY_SNIPPET {snippet}")
+        except Exception as exc:
+            append(f"CHAT_BODY_READ_ERROR {type(exc).__name__}: {exc}")
+
+    def on_request_failed(request):
+        url = request.url
+        if is_interesting(url):
+            append(f"FAILED {request.method} {url} error={request.failure or 'unknown'}")
+
     page.on("request", on_request)
     page.on("response", on_response)
+    page.on("requestfinished", on_request_finished)
+    page.on("requestfailed", on_request_failed)
     append("Network logging enabled.")
 
 
