@@ -136,6 +136,8 @@ jobs:
               --post-response-wait-seconds 2 \
               --response-settle-seconds 2 \
               --max-settle-wait-seconds 30 \
+              --chunks 2 \
+              --chunk-mode rubric_then_evidence \
               "${image_args[@]}" \
               > "$RUN_DIR/runner.log" 2>&1
           probe_rc=$?
@@ -164,7 +166,10 @@ jobs:
               "diagnostic_only": True,
               "provider": "Duck.ai",
               "replicate": int(sys.argv[2]),
-              "prompt_messages": 1,
+              "prompt_messages": metadata.get("chunks", 2),
+              "prompt_message_chars": metadata.get("chunk_payload_chars", []),
+              "rubric_version": metadata.get("rubric_version"),
+              "rubric_acknowledged": metadata.get("rubric_acknowledged", False),
               "screenshots_attached": 3,
               "automatic_retries": False,
               "automatic_followups": False,
@@ -182,6 +187,9 @@ jobs:
           summary_path.open("a", encoding="utf-8").write(
               f"\n### Duck.ai trial {sys.argv[2]}\n\n"
               f"- Status: **{status}**\n- Egress: `{egress}`\n"
+              f"- Prompt messages: {summary['prompt_messages']} ({summary['rubric_version'] or 'rubric version unavailable'})\n"
+              f"- Message sizes: {summary['prompt_message_chars']} characters each\n"
+              f"- Rubric acknowledged: {summary['rubric_acknowledged']}\n"
               f"- Response characters: {summary['response_chars']}\n"
               f"- Score / outcome: {score if score is not None else 'n/a'} / {outcome or 'n/a'}\n"
           )

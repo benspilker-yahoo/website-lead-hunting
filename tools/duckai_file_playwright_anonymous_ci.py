@@ -15,17 +15,37 @@ from playwright_runner.diagnostics import enable_network_logging, save_failure_d
 from playwright_runner.prompt_contracts import build_prompt_text, extract_json_payload
 from playwright_runner.recovery import refresh_chat, start_new_chat_if_available
 from playwright_runner.stage_runner import run_stage_once, write_stage_outputs
+from visual_factor_scoring import ASSESSMENT_VERSION, mobile_content_overflow_audit
 
 
-DUCKAI_ASSESSMENT_INSTRUCTIONS = """Assess the local-business website from the attached screenshots and compact audit context only; do not browse or infer unseen facts. Contact sheets map to the exact source filenames listed in context. Inspect: pervasive dated visual identity; dated/inconsistent imagery; broken/missing images; navigation usability; readability; footer copyright age; and measured mobile horizontal overflow. Cite exact screenshot or audit evidence and user impact. Say 'not visible in these captures' for unseen evidence; never infer clean from absence.
+DUCKAI_V25_RUBRIC = """Website opportunity assessment rubric: fixed-factors-v25.
 
-Return Confidence (low/medium/high); non-empty Desktop top observations, Desktop mid observations, Mobile top observations, Mobile mid observations; Major issues; Moderate issue clusters; Severe issue clusters; Positive signals; Recommended redesign focus; and Limitations.
+Assess only the supplied screenshots and audit evidence. Do not browse or infer unseen facts. Contact sheets map to the exact filenames in context. Keep visual observations separate from script-audit findings; cite the source and concrete user impact. If a cue is not shown, say it is not visible; absence of evidence is not a clean finding.
 
-Then return exactly these seven factor lines, each with concrete evidence or limitation and a source tag: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. Format each as 'Factor: assessed (none|minor|moderate|severe) — evidence. Source=screenshots|script_audit|screenshots_and_script_audit' or 'Factor: uncertain — reason. Source=...'. Broken images must be assessed or uncertain, never not_applicable. Use the audit for image failures, navigation overlap, interactions, and copyright year; automated evidence is not visually verified. Do not return a numeric score or overall verdict; Python calculates them."""
+Rate all seven factors with state assessed, not_applicable, or uncertain. For assessed factors use severity none, minor, moderate, or severe and specific evidence. Factor point mappings used by Python: hero imagery, image quality, readability, layout/mobile, and broken images = 0/5/25/50; design freshness = 0/5/50/60; interactions = 0/1/5/10. These are none/minor/moderate/severe. Do not calculate a total or choose a verdict.
+
+Factor guidance:
+- Hero imagery: meaningful first-view image/video and composition. An isolated weakness is minor; a substantial absence or unusable hero is severe. A clearly prominent first-view video is treated by Python as present and neutral for both hero imagery and image quality. Confirmed absence of prominent first-view image/video/background receives a Python 45-point floor; do not double-count the same absence.
+- Image quality: visible blur, pixelation, stretching, or poor crops across images; do not infer quality from filenames or dimensions. One isolated weak image is minor, several prominent weak images moderate, and poor imagery dominating the hero/portfolio severe. Do not duplicate hero-composition or dated-style concerns here.
+- Design freshness: concrete dated visual patterns in typography, effects, controls, spacing, icons, or repeated visual language; trend preference alone is not evidence. One limited detail is minor, repeated prominent patterns moderate, and pervasive obsolete styling that weakens credibility severe. Copyright age alone does not make styling dated.
+- Readability: legibility and contrast of visible text, including text over images. Rate the actual user impact shown.
+- Layout and mobile use: hierarchy, content organization, responsive usability, clipping, and navigation. Rate screenshot-visible impact. Confirmed header hitbox overlap is at least moderate by Python; measured large content-image clipping across multiple mobile page areas triggers a Python High floor.
+- Broken images: use the script audit for confirmed customer-facing image failures. One confirmed visible failure is moderate; two or more, or one prominent failure, is severe. Transient cancellations, unattributed requests, and unresolved evidence alone are not confirmed failures. A complete lazy-image scan or sufficient sample with no confirmed failures supports none. Never mark this factor not_applicable.
+- Interactions: use tested script-audit controls only. A failed customer-facing control can be rated; no safe controls means not_applicable; discovered but untested controls mean uncertain. Do not infer that controls work because none were tested.
+
+Version-specific deterministic additions applied by Python: displayed copyright 1–2 years old adds 5; more than 2 years old adds 15; if that old year accompanies moderate/severe dated styling, add 20 more. A final page confirmed HTTP-only adds 55. Confirmed pervasive mobile content-image clipping can raise the total to at least 75; confirmed responsive header hitbox overlap can raise it to at least 50. These require the supplied audit evidence; do not infer them visually.
+
+Python sums factor and applicable audit points (capped at 100) and assigns Pass 0–49, Medium 50–74, High 75–100. Any required uncertain factor makes the result uncertain. Return factor evidence only; Python is the sole score/verdict authority."""
+
+DUCKAI_FINAL_INSTRUCTIONS = """Use the fixed-factors-v25 rubric from the preceding message to assess this candidate from the attached screenshots and compact context. Return Confidence (low/medium/high); non-empty Desktop top observations, Desktop mid observations, Mobile top observations, Mobile mid observations; Major issues; Moderate issue clusters; Severe issue clusters; Positive signals; Recommended redesign focus; and Limitations.
+
+Then return exactly one line for each factor: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. Format: 'Factor: assessed (none|minor|moderate|severe) — specific evidence. Source=screenshots|script_audit|screenshots_and_script_audit' or 'Factor: uncertain — reason. Source=...'. Use state not_applicable only where allowed by the rubric. Do not return a numeric score or overall verdict."""
+
+DUCKAI_MAX_MESSAGE_CHARS = 4200
 
 
 def compact_candidate_context(context: dict) -> dict:
-    """Keep only evidence the reviewer needs, within Duck.ai's 4,500-char cap."""
+    """Keep only evidence the reviewer needs for the bounded Duck.ai payload."""
     audit = context.get("script_audit") or {}
 
     def pick(mapping, keys):
@@ -49,6 +69,7 @@ def compact_candidate_context(context: dict) -> dict:
                                              ("status", "viewports_tested", "confirmed_overlap_count", "findings")),
         "mobile_navigation_audit": pick(audit.get("mobile_navigation_audit"),
                                         ("status", "viewport", "evidence")),
+        "mobile_content_overflow": mobile_content_overflow_audit(audit),
     }
     links = audit.get("broken_links_and_interactions") or {}
     interactions = links.get("interactions") or {}
@@ -122,8 +143,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--error-screenshot", default="duckai_playwright_error.png")
     parser.add_argument("--success-screenshot", help="Save a full-page screenshot after a valid response")
     parser.add_argument("--image-file", action="append", help="Optional local image to attach to this one Duck.ai message; may be repeated")
-    parser.add_argument("--chunks", type=int, default=1)
-    parser.add_argument("--chunk-mode", choices=["none", "map_reduce", "finalize_on_last_chunk", "legacy"], default="none")
+    parser.add_argument("--chunks", type=int, default=2)
+    parser.add_argument("--chunk-mode", choices=["none", "map_reduce", "finalize_on_last_chunk", "rubric_then_evidence", "legacy"], default="rubric_then_evidence")
     return parser.parse_args()
 
 
@@ -160,19 +181,30 @@ def run() -> int:
             f"Task: visually assess {compact_context.get('business_name') or 'this website'} from the attached images. "
             "Use the compact candidate context below and follow the scorecard contract."
         )
-    prompt_text = "\n\n".join((
-        DUCKAI_ASSESSMENT_INSTRUCTIONS,
+    evidence_text = "\n\n".join((
         task_line,
         "COMPACT CANDIDATE CONTEXT (automated fields are not visually verified):\n"
         + json.dumps(compact_context, ensure_ascii=False, separators=(",", ":")),
     )).strip()
-    # run_stage_once receives the complete compact prompt directly. Retain only
-    # the concise rubric separately for optional chunked execution; never prepend
-    # the original large instructions file to this prompt.
-    instructions_text = DUCKAI_ASSESSMENT_INSTRUCTIONS
-    if len(prompt_text) > 4200:
+    rubric_message = (
+        "Assessment message 1/2. Read and retain this complete v25 rubric for the next message. "
+        "Do not assess a site yet. Reply exactly: ACK 1/2\n\n"
+        + DUCKAI_V25_RUBRIC
+    )
+    evidence_message = "\n\n".join((DUCKAI_FINAL_INSTRUCTIONS, evidence_text)).strip()
+    prompt_text = "\n\n".join((DUCKAI_V25_RUBRIC, evidence_message)).strip()
+    instructions_text = DUCKAI_FINAL_INSTRUCTIONS
+    if args.chunk_mode == "rubric_then_evidence":
+        for label, message in (("rubric", rubric_message), ("evidence", evidence_message)):
+            if len(message) > DUCKAI_MAX_MESSAGE_CHARS:
+                raise ValueError(
+                    f"Duck.ai {label} message is {len(message)} characters; limit each message to "
+                    f"{DUCKAI_MAX_MESSAGE_CHARS} characters."
+                )
+    elif len(prompt_text) > DUCKAI_MAX_MESSAGE_CHARS:
         raise ValueError(
-            f"Duck.ai assessment prompt is {len(prompt_text)} characters; limit it to 4,200 to stay below Duck.ai's 4,500-character maximum."
+            f"Duck.ai assessment prompt is {len(prompt_text)} characters; limit it to "
+            f"{DUCKAI_MAX_MESSAGE_CHARS} to stay below Duck.ai's 4,500-character maximum."
         )
 
     with sync_playwright() as p:
@@ -193,7 +225,61 @@ def run() -> int:
             if args.start_new_chat:
                 started_new_chat = start_new_chat_if_available(page, args.timeout_ms)
 
-            if args.chunk_mode != "none" and args.chunks > 1:
+            if args.chunk_mode == "rubric_then_evidence":
+                if args.chunks != 2:
+                    raise ValueError("rubric_then_evidence requires exactly --chunks 2.")
+                rubric_response, rubric_metadata = run_stage_once(
+                    page=page,
+                    timeout_ms=args.timeout_ms,
+                    prompt_text=rubric_message,
+                    wait_seconds=args.wait_seconds,
+                    post_response_wait_seconds=args.post_response_wait_seconds,
+                    response_settle_seconds=args.response_settle_seconds,
+                    max_settle_wait_seconds=args.max_settle_wait_seconds,
+                    allow_retry=False,
+                    stage_name=f"{args.stage_name}_rubric",
+                    error_screenshot=error_screenshot,
+                    image_files=[],
+                    provider="Duck.ai",
+                    allow_new_chat_fallback=False,
+                    allow_response_followup=False,
+                )
+                if "ACK 1/2" not in rubric_response.upper():
+                    raise RuntimeError(
+                        "Duck.ai did not acknowledge the rubric in the same chat; "
+                        "candidate evidence and screenshots were not sent."
+                    )
+                response_text, run_metadata = run_stage_once(
+                    page=page,
+                    timeout_ms=args.timeout_ms,
+                    prompt_text=evidence_message,
+                    wait_seconds=args.wait_seconds,
+                    post_response_wait_seconds=args.post_response_wait_seconds,
+                    response_settle_seconds=args.response_settle_seconds,
+                    max_settle_wait_seconds=args.max_settle_wait_seconds,
+                    allow_retry=False,
+                    stage_name=f"{args.stage_name}_evidence",
+                    error_screenshot=error_screenshot,
+                    image_files=image_files,
+                    expect_review_score=bool(args.expect_factor_scorecard or args.expect_review_score),
+                    provider="Duck.ai",
+                    allow_new_chat_fallback=False,
+                    allow_response_followup=False,
+                )
+                run_metadata.update({
+                    "chunk_mode": args.chunk_mode,
+                    "chunks": 2,
+                    "rubric_version": ASSESSMENT_VERSION,
+                    "chunk_payload_chars": [len(rubric_message), len(evidence_message)],
+                    "total_chunked_payload_chars": len(rubric_message) + len(evidence_message),
+                    "rubric_acknowledged": True,
+                    "rubric_stage_metadata": rubric_metadata,
+                    "evidence_image_count": len(image_files),
+                    "page_refreshed": bool(args.refresh_before_send),
+                    "thread_reused": True,
+                    "new_chat_started": False,
+                })
+            elif args.chunk_mode != "none" and args.chunks > 1:
                 response_text = run_chunk_plan(
                     page=page,
                     prompt_text=prompt_text,
@@ -205,6 +291,8 @@ def run() -> int:
                     post_response_wait_seconds=args.post_response_wait_seconds,
                     response_settle_seconds=args.response_settle_seconds,
                     max_settle_wait_seconds=args.max_settle_wait_seconds,
+                    image_files=image_files,
+                    expect_review_score=bool(args.expect_factor_scorecard or args.expect_review_score),
                 )
                 run_metadata = {
                     "attempt": 1,
