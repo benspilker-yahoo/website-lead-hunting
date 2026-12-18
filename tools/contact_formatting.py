@@ -46,3 +46,45 @@ def normalize_phone(value: str | None) -> str:
 
     formatted = f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
     return f"{formatted} ext. {extension}" if extension else formatted
+
+_NAME_STOP_WORDS = {
+    "about", "admin", "appointments", "billing", "bookings", "business", "call",
+    "client", "company", "contact", "customer", "email", "estimate", "frontdesk",
+    "hello", "help", "info", "inquiries", "mail", "manager", "message", "no",
+    "noreply", "office", "orders", "owner", "privacy", "quote", "reception",
+    "sales", "service", "services", "staff", "support", "team", "us", "webmaster",
+}
+
+_EMAIL_NAME_SEPARATOR_RE = re.compile(r"[._-]+")
+
+
+def is_plausible_person_name(value: str) -> bool:
+    """Accept two to four title-cased name tokens; reject common page/mailbox labels."""
+    words = re.sub(r"\s+", " ", str(value or "")).strip().split()
+    if not 2 <= len(words) <= 4:
+        return False
+    if any(word.casefold() in _NAME_STOP_WORDS for word in words):
+        return False
+    if any(not word[0].isupper() or not any(char.islower() for char in word) for word in words):
+        return False
+    return all(all(part and part.isalpha() for part in re.split(r"[-'’]", word)) for word in words)
+
+
+def resolve_contact_name(direct_name: str | None, email: str | None) -> dict[str, str]:
+    """Keep a plausible public name, infer only clear first.last-style emails, else use n/a."""
+    direct = re.sub(r"\s+", " ", str(direct_name or "")).strip()
+    if direct:
+        name = direct.split(",", 1)[0].strip()
+        if is_plausible_person_name(name):
+            return {"value": direct, "source": "public_site", "confidence": "high"}
+
+    local = str(email or "").strip().rsplit("@", 1)[0].split("+", 1)[0]
+    words = _EMAIL_NAME_SEPARATOR_RE.split(local)
+    if (2 <= len(words) <= 3 and
+            all(word.isalpha() and len(word) >= 2 and word.casefold() not in _NAME_STOP_WORDS
+                for word in words)):
+        name = " ".join(word[:1].upper() + word[1:].lower() for word in words)
+        if is_plausible_person_name(name):
+            return {"value": f"{name} (inferred from email)", "source": "email_local_part",
+                    "confidence": "low"}
+    return {"value": "n/a", "source": "none", "confidence": "none"}
