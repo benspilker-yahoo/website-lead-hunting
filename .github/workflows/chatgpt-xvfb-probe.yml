@@ -95,6 +95,17 @@ jobs:
       image: mcr.microsoft.com/playwright/python:v1.58.0-noble
       options: --user root
     steps:
+      - name: Log GitHub runner egress IP
+        shell: bash
+        run: |
+          mkdir -p artifacts/chatgpt-xvfb-probe
+          EGRESS_IP="$(curl --fail --silent --show-error --max-time 20 https://ifconfig.me/ip 2>/dev/null | tr -d '[:space:]' || true)"
+          if [[ -z "$EGRESS_IP" ]]; then
+            EGRESS_IP="unavailable"
+          fi
+          printf 'GitHub runner public egress IP: %s\n' "$EGRESS_IP" | tee artifacts/chatgpt-xvfb-probe/egress-ip.txt
+          printf '\nGitHub runner public egress IP: `%s`\n' "$EGRESS_IP" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check out repository
         uses: actions/checkout@v5
 
