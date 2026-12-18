@@ -63,6 +63,11 @@ on:
         required: true
         default: false
         type: boolean
+      large_compact_single_prompt_with_images:
+        description: "Send a deduplicated 15–20k character review prompt once with its three saved screenshots (diagnostic only)"
+        required: true
+        default: false
+        type: boolean
       review_artifact_run_id:
         description: "Completed visual-review run whose saved prompt/context artifact should be used for diagnostics"
         required: false
@@ -158,7 +163,7 @@ jobs:
             --output-dir artifacts/chatgpt-xvfb-probe/website-review
 
       - name: Download saved visual-review artifact for prompt diagnostic
-        if: inputs.large_four_chunk_text_only || inputs.large_four_chunk_with_images || inputs.large_three_chunk_with_images || inputs.large_single_prompt_with_images
+        if: inputs.large_four_chunk_text_only || inputs.large_four_chunk_with_images || inputs.large_three_chunk_with_images || inputs.large_single_prompt_with_images || inputs.large_compact_single_prompt_with_images
         uses: actions/download-artifact@v7
         with:
           name: ${{ inputs.review_artifact_name }}
@@ -167,12 +172,13 @@ jobs:
           path: artifacts/chatgpt-xvfb-probe/saved-review-source
 
       - name: Normalize saved visual-review artifact layout
-        if: inputs.large_four_chunk_text_only || inputs.large_four_chunk_with_images || inputs.large_three_chunk_with_images || inputs.large_single_prompt_with_images
+        if: inputs.large_four_chunk_text_only || inputs.large_four_chunk_with_images || inputs.large_three_chunk_with_images || inputs.large_single_prompt_with_images || inputs.large_compact_single_prompt_with_images
         shell: bash
         env:
           LARGE_FOUR_CHUNK_WITH_IMAGES: ${{ inputs.large_four_chunk_with_images }}
           LARGE_THREE_CHUNK_WITH_IMAGES: ${{ inputs.large_three_chunk_with_images }}
           LARGE_SINGLE_PROMPT_WITH_IMAGES: ${{ inputs.large_single_prompt_with_images }}
+          LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES: ${{ inputs.large_compact_single_prompt_with_images }}
         run: |
           SOURCE_DIR="artifacts/chatgpt-xvfb-probe/saved-review-source"
           TARGET_DIR="artifacts/chatgpt-xvfb-probe/website-review"
@@ -187,7 +193,7 @@ jobs:
             fi
             cp "$SOURCE_DIR/$filename" "$TARGET_DIR/$filename"
           done
-          if [[ "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" || "$LARGE_THREE_CHUNK_WITH_IMAGES" == "true" || "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
+          if [[ "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" || "$LARGE_THREE_CHUNK_WITH_IMAGES" == "true" || "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" || "$LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
             for filename in desktop_top.jpg desktop_review_sheet.jpg mobile_review_sheet.jpg; do
               if [[ ! -f "$SOURCE_DIR/$filename" ]]; then
                 echo "Downloaded visual-review artifact is missing screenshot $filename under $SOURCE_DIR" >&2
@@ -196,6 +202,13 @@ jobs:
               cp "$SOURCE_DIR/$filename" "$TARGET_DIR/$filename"
             done
           fi
+
+      - name: Build compact visual-review prompt
+        if: inputs.large_compact_single_prompt_with_images
+        run: |
+          python tools/compact_chatgpt_visual_review.py \
+            --source-dir artifacts/chatgpt-xvfb-probe/website-review \
+            --output-dir artifacts/chatgpt-xvfb-probe/compact-review
 
       - name: Submit prompt with the ChatGPT runner under Xvfb
         id: probe
@@ -210,6 +223,7 @@ jobs:
           LARGE_FOUR_CHUNK_WITH_IMAGES: ${{ inputs.large_four_chunk_with_images }}
           LARGE_THREE_CHUNK_WITH_IMAGES: ${{ inputs.large_three_chunk_with_images }}
           LARGE_SINGLE_PROMPT_WITH_IMAGES: ${{ inputs.large_single_prompt_with_images }}
+          LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES: ${{ inputs.large_compact_single_prompt_with_images }}
         run: |
           python - <<'PY'
           import os
@@ -223,15 +237,16 @@ jobs:
           large_four_with_images = os.environ["LARGE_FOUR_CHUNK_WITH_IMAGES"].lower() == "true"
           large_three_with_images = os.environ["LARGE_THREE_CHUNK_WITH_IMAGES"].lower() == "true"
           large_single_with_images = os.environ["LARGE_SINGLE_PROMPT_WITH_IMAGES"].lower() == "true"
-          large_with_images = large_four_with_images or large_three_with_images or large_single_with_images
+          large_compact_single_with_images = os.environ["LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES"].lower() == "true"
+          large_with_images = large_four_with_images or large_three_with_images or large_single_with_images or large_compact_single_with_images
           chunked_smoke = four_message_smoke or three_message_smoke
           if four_message_smoke and three_message_smoke:
               raise SystemExit("Choose either three-message or four-message smoke mode")
-          if sum((attach_image, review_candidate, large_text_only, large_four_with_images, large_three_with_images, large_single_with_images)) > 1:
+          if sum((attach_image, review_candidate, large_text_only, large_four_with_images, large_three_with_images, large_single_with_images, large_compact_single_with_images)) > 1:
               raise SystemExit("Choose only one diagnostic mode")
           if chunked_smoke and (attach_image or review_candidate or large_text_only or large_with_images):
               raise SystemExit("Chunked smoke mode is text-only; disable image and saved-candidate options")
-          review_dir = root / "website-review"
+          review_dir = root / "compact-review" if large_compact_single_with_images else root / "website-review"
           if (large_text_only or large_with_images) and (not (review_dir / "prompt.txt").is_file() or not (review_dir / "instructions.txt").is_file() or not (review_dir / "candidate-context.json").is_file()):
               raise SystemExit("Downloaded review artifact is missing prompt, instructions, or candidate context")
           if large_with_images and any(not (review_dir / filename).is_file() for filename in ("desktop_top.jpg", "desktop_review_sheet.jpg", "mobile_review_sheet.jpg")):
@@ -289,12 +304,18 @@ jobs:
             image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/mobile_review_sheet.jpg)
             echo "Large prompt image diagnostic: one user message, three saved screenshots, no automatic retry or follow-up."
           fi
+          if [[ "$LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
+            image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/desktop_top.jpg)
+            image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/desktop_review_sheet.jpg)
+            image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/mobile_review_sheet.jpg)
+            echo "Compact prompt diagnostic: one user message, three saved screenshots, 15–20k target, no retry or follow-up."
+          fi
           if [[ "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
             echo "Large prompt text-only diagnostic: one replicate, four messages, zero screenshot attachments."
           fi
           context_args=()
-          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" || "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" || "$LARGE_THREE_CHUNK_WITH_IMAGES" == "true" || "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
-            context_args+=(--context-file artifacts/chatgpt-xvfb-probe/website-review/candidate-context.json)
+          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" || "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" || "$LARGE_THREE_CHUNK_WITH_IMAGES" == "true" || "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" || "$LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
+            context_args+=(--context-file "$review_dir/candidate-context.json")
           fi
           response_contract_args=()
           if [[ "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" || "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" || "$LARGE_THREE_CHUNK_WITH_IMAGES" == "true" ]]; then
@@ -323,10 +344,12 @@ jobs:
             stage_name=chatgpt_three_chunk_with_images_diagnostic
           elif [[ "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
             stage_name=chatgpt_single_prompt_with_images_diagnostic
+          elif [[ "$LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
+            stage_name=chatgpt_compact_single_prompt_with_images_diagnostic
           fi
           recovery_args=(--allow-retry --refresh-before-retry)
           followup_args=()
-          if [[ "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
+          if [[ "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" || "$LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
             recovery_args=()
             followup_args+=(--no-response-followup)
           fi
@@ -342,8 +365,6 @@ jobs:
               --success-screenshot artifacts/chatgpt-xvfb-probe/chatgpt-response.png \
               --error-screenshot artifacts/chatgpt-xvfb-probe/chatgpt-error.png \
               --user-data-dir tmp/chatgpt-probe-profile \
-              --allow-retry \
-              --refresh-before-retry \
               --wait-seconds 70 \
               --timeout-ms 120000 \
               --post-response-wait-seconds 2 \
@@ -368,8 +389,9 @@ jobs:
               --context artifacts/chatgpt-xvfb-probe/website-review/candidate-context.json \
               --output artifacts/chatgpt-xvfb-probe/website-review/review-result.json || probe_rc=$?
           fi
-          if [[ "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
+          if [[ "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" || "$LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
             python - <<'PY'
+          import os
           import json
           from pathlib import Path
           root = Path("artifacts/chatgpt-xvfb-probe")
@@ -382,11 +404,15 @@ jobs:
               else {}
           )
           combined_metadata = {**submission_metadata, **metadata}
+          compact = os.environ.get("LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES", "false").lower() == "true"
+          prompt_dir = root / "compact-review" if compact else root / "website-review"
+          manifest_path = prompt_dir / "compact-prompt-manifest.json"
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
           response_path = root / "response.md"
           response = response_path.read_text(encoding="utf-8") if response_path.is_file() else ""
           result = {
               "diagnostic_only": True,
-              "mode": "single_prompt_with_three_images",
+              "mode": "compact_single_prompt_with_three_images" if compact else "single_prompt_with_three_images",
               "prompt_messages": 1,
               "automatic_retries": False,
               "automatic_followups": False,
@@ -395,6 +421,7 @@ jobs:
               "request_payload_chars": combined_metadata.get("request_payload_chars"),
               "sent_user_message_chars": combined_metadata.get("sent_user_message_chars"),
               "image_files": combined_metadata.get("image_files"),
+              "compact_prompt_manifest": manifest or None,
               "deduplication": {
                   key: combined_metadata.get(key)
                   for key in (
