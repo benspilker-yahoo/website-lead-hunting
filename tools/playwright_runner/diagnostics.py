@@ -23,6 +23,7 @@ def enable_network_logging(page, log_file: Path, enabled: bool = True) -> None:
         "/backend-api/",
         "/conversation",
         "/responses",
+        "/duckchat/",
         "/auth/",
         "/api/",
     ]
