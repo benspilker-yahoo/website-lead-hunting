@@ -924,7 +924,7 @@ jobs:
                   --post-response-wait-seconds 2 \
                   --response-settle-seconds 2 \
                   --max-settle-wait-seconds 30 \
-                  --chunks 2 \
+                  --chunks 3 \
                   --chunk-mode rubric_then_evidence \
                   "${image_args[@]}" \
                   > "$SESSION_DIR/runner.log" 2>&1 || review_rc=$?

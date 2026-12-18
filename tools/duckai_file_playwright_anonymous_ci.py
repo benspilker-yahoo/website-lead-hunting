@@ -37,11 +37,116 @@ Version-specific deterministic additions applied by Python: displayed copyright 
 
 Python sums factor and applicable audit points (capped at 100) and assigns Pass 0–49, Medium 50–74, High 75–100. Any required uncertain factor makes the result uncertain. Return factor evidence only; Python is the sole score/verdict authority."""
 
-DUCKAI_FINAL_INSTRUCTIONS = """Use the fixed-factors-v25 rubric from the preceding message to assess this candidate from the attached screenshots and compact context. Return Confidence (low/medium/high); non-empty Desktop top observations, Desktop mid observations, Mobile top observations, Mobile mid observations; Major issues; Moderate issue clusters; Severe issue clusters; Positive signals; Recommended redesign focus; and Limitations.
+DUCKAI_FINAL_INSTRUCTIONS = """Use the fixed-factors-v25 rubric from the first assessment message and all candidate context messages to assess this candidate from the attached screenshots. Combine all context fragments, including repeated array fragments, without dropping or altering evidence. Return Confidence (low/medium/high); non-empty Desktop top observations, Desktop mid observations, Mobile top observations, Mobile mid observations; Major issues; Moderate issue clusters; Severe issue clusters; Positive signals; Recommended redesign focus; and Limitations.
 
 Then return exactly one line for each factor: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. Format: 'Factor: assessed (none|minor|moderate|severe) — specific evidence. Source=screenshots|script_audit|screenshots_and_script_audit' or 'Factor: uncertain — reason. Source=...'. Use state not_applicable only where allowed by the rubric. Do not return a numeric score or overall verdict."""
 
 DUCKAI_MAX_MESSAGE_CHARS = 4200
+
+
+def _wrapped_fragment(path: tuple[str, ...], value) -> dict:
+    fragment = value
+    for key in reversed(path):
+        fragment = {key: fragment}
+    return fragment
+
+
+def _pack_context_mapping(mapping: dict, path: tuple[str, ...], max_chars: int) -> list[dict]:
+    """Split a mapping into lossless JSON fragments that fit one Duck.ai message."""
+    fragments = []
+    current = {}
+
+    def flush():
+        nonlocal current
+        if current:
+            fragments.append(_wrapped_fragment(path, current))
+            current = {}
+
+    def size(value_path: tuple[str, ...], value) -> int:
+        return len(json.dumps(_wrapped_fragment(value_path, value), ensure_ascii=False, separators=(",", ":")))
+
+    for key, value in mapping.items():
+        candidate = {**current, key: value}
+        if size(path, candidate) <= max_chars:
+            current = candidate
+            continue
+
+        flush()
+        if size(path + (key,), value) <= max_chars:
+            current = {key: value}
+            continue
+
+        if isinstance(value, dict):
+            fragments.extend(_pack_context_mapping(value, path + (key,), max_chars))
+            continue
+
+        if isinstance(value, list):
+            batch = []
+            for item in value:
+                if size(path + (key,), batch + [item]) <= max_chars:
+                    batch.append(item)
+                    continue
+                if not batch:
+                    raise ValueError(f"Duck.ai context item at {'.'.join(path + (key,))} exceeds the per-message limit.")
+                fragments.append(_wrapped_fragment(path + (key,), batch))
+                batch = [item]
+                if size(path + (key,), batch) > max_chars:
+                    raise ValueError(f"Duck.ai context item at {'.'.join(path + (key,))} exceeds the per-message limit.")
+            if batch:
+                fragments.append(_wrapped_fragment(path + (key,), batch))
+            continue
+
+        raise ValueError(f"Duck.ai context field at {'.'.join(path + (key,))} exceeds the per-message limit.")
+
+    flush()
+    return fragments
+
+
+def build_duckai_assessment_messages(context: dict) -> list[tuple[str, str]]:
+    """Build a rubric turn, bounded context turns, and a final scoring turn."""
+    final_reserve = len(DUCKAI_FINAL_INSTRUCTIONS) + 180
+    context_limit = DUCKAI_MAX_MESSAGE_CHARS - final_reserve
+    if context_limit <= 0:
+        raise ValueError("Duck.ai final scorecard instructions leave no room for candidate context.")
+
+    context_parts = []
+    candidate_fields = {key: value for key, value in context.items() if key != "audit"}
+    if candidate_fields:
+        context_parts.extend(
+            ("candidate details", fragment)
+            for fragment in _pack_context_mapping(candidate_fields, ("candidate",), context_limit)
+        )
+    audit = context.get("audit")
+    if isinstance(audit, dict) and audit:
+        context_parts.extend(
+            ("script audit", fragment)
+            for fragment in _pack_context_mapping(audit, ("audit",), context_limit)
+        )
+    if not context_parts:
+        context_parts.append(("candidate context", {"candidate": {}}))
+
+    total = len(context_parts) + 1
+    rubric_message = (
+        f"Assessment message 1/{total}. Read and retain this complete v25 rubric for the following context and scoring messages. "
+        f"Do not assess a site yet. Reply exactly: ACK 1/{total}\n\n"
+        + DUCKAI_V25_RUBRIC
+    )
+    messages = [("rubric", rubric_message)]
+    for index, (label, fragment) in enumerate(context_parts, start=2):
+        context_body = (
+            f"Candidate {label} fragment (automated fields are not visually verified):\n"
+            + json.dumps(fragment, ensure_ascii=False, separators=(",", ":"))
+        )
+        if index == total:
+            message = "\n\n".join((DUCKAI_FINAL_INSTRUCTIONS, context_body)).strip()
+        else:
+            message = (
+                f"Assessment message {index}/{total}. Retain this context fragment and combine it with every other fragment. "
+                f"If a JSON array appears in multiple fragments, concatenate its items in order. Reply exactly: ACK {index}/{total}\n\n"
+                + context_body
+            )
+        messages.append((label, message))
+    return messages
 
 
 def compact_candidate_context(context: dict) -> dict:
@@ -143,7 +248,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--error-screenshot", default="duckai_playwright_error.png")
     parser.add_argument("--success-screenshot", help="Save a full-page screenshot after a valid response")
     parser.add_argument("--image-file", action="append", help="Optional local image to attach to this one Duck.ai message; may be repeated")
-    parser.add_argument("--chunks", type=int, default=2)
+    parser.add_argument("--chunks", type=int, default=3)
     parser.add_argument("--chunk-mode", choices=["none", "map_reduce", "finalize_on_last_chunk", "rubric_then_evidence", "legacy"], default="rubric_then_evidence")
     return parser.parse_args()
 
@@ -172,23 +277,12 @@ def run() -> int:
     if context_file is not None and context_file.exists():
         context_data = json.loads(context_file.read_text(encoding="utf-8"))
         compact_context = compact_candidate_context(context_data)
-    # DUCKAI_FINAL_INSTRUCTIONS already tells the model to assess this candidate
-    # from screenshots/context. Keep the second turn to evidence only so that
-    # the same task instruction is not repeated in the bounded message.
-    evidence_text = (
-        "CONTEXT (automated fields are not visually verified):\n"
-        + json.dumps(compact_context, ensure_ascii=False, separators=(",", ":"))
-    ).strip()
-    rubric_message = (
-        "Assessment message 1/2. Read and retain this complete v25 rubric for the next message. "
-        "Do not assess a site yet. Reply exactly: ACK 1/2\n\n"
-        + DUCKAI_V25_RUBRIC
-    )
-    evidence_message = "\n\n".join((DUCKAI_FINAL_INSTRUCTIONS, evidence_text)).strip()
+    assessment_messages = build_duckai_assessment_messages(compact_context)
+    evidence_message = assessment_messages[-1][1]
     prompt_text = "\n\n".join((DUCKAI_V25_RUBRIC, evidence_message)).strip()
     instructions_text = DUCKAI_FINAL_INSTRUCTIONS
     if args.chunk_mode == "rubric_then_evidence":
-        for label, message in (("rubric", rubric_message), ("evidence", evidence_message)):
+        for label, message in assessment_messages:
             if len(message) > DUCKAI_MAX_MESSAGE_CHARS:
                 raise ValueError(
                     f"Duck.ai {label} message is {len(message)} characters; limit each message to "
@@ -219,54 +313,48 @@ def run() -> int:
                 started_new_chat = start_new_chat_if_available(page, args.timeout_ms)
 
             if args.chunk_mode == "rubric_then_evidence":
-                if args.chunks != 2:
-                    raise ValueError("rubric_then_evidence requires exactly --chunks 2.")
-                rubric_response, rubric_metadata = run_stage_once(
-                    page=page,
-                    timeout_ms=args.timeout_ms,
-                    prompt_text=rubric_message,
-                    wait_seconds=args.wait_seconds,
-                    post_response_wait_seconds=args.post_response_wait_seconds,
-                    response_settle_seconds=args.response_settle_seconds,
-                    max_settle_wait_seconds=args.max_settle_wait_seconds,
-                    allow_retry=False,
-                    stage_name=f"{args.stage_name}_rubric",
-                    error_screenshot=error_screenshot,
-                    image_files=[],
-                    provider="Duck.ai",
-                    allow_new_chat_fallback=False,
-                    allow_response_followup=False,
-                )
-                if "ACK 1/2" not in rubric_response.upper():
-                    raise RuntimeError(
-                        "Duck.ai did not acknowledge the rubric in the same chat; "
-                        "candidate evidence and screenshots were not sent."
+                if args.chunks < 3:
+                    raise ValueError("rubric_then_evidence requires at least --chunks 3 for bounded context delivery.")
+                acknowledgements = []
+                response_text = ""
+                run_metadata = {}
+                for index, (label, message) in enumerate(assessment_messages, start=1):
+                    is_final = index == len(assessment_messages)
+                    chunk_response, chunk_metadata = run_stage_once(
+                        page=page,
+                        timeout_ms=args.timeout_ms,
+                        prompt_text=message,
+                        wait_seconds=args.wait_seconds,
+                        post_response_wait_seconds=args.post_response_wait_seconds,
+                        response_settle_seconds=args.response_settle_seconds,
+                        max_settle_wait_seconds=args.max_settle_wait_seconds,
+                        allow_retry=False,
+                        stage_name=f"{args.stage_name}_{label.replace(' ', '_')}",
+                        error_screenshot=error_screenshot,
+                        image_files=image_files if is_final else [],
+                        expect_review_score=bool((args.expect_factor_scorecard or args.expect_review_score) and is_final),
+                        provider="Duck.ai",
+                        allow_new_chat_fallback=False,
+                        allow_response_followup=False,
                     )
-                response_text, run_metadata = run_stage_once(
-                    page=page,
-                    timeout_ms=args.timeout_ms,
-                    prompt_text=evidence_message,
-                    wait_seconds=args.wait_seconds,
-                    post_response_wait_seconds=args.post_response_wait_seconds,
-                    response_settle_seconds=args.response_settle_seconds,
-                    max_settle_wait_seconds=args.max_settle_wait_seconds,
-                    allow_retry=False,
-                    stage_name=f"{args.stage_name}_evidence",
-                    error_screenshot=error_screenshot,
-                    image_files=image_files,
-                    expect_review_score=bool(args.expect_factor_scorecard or args.expect_review_score),
-                    provider="Duck.ai",
-                    allow_new_chat_fallback=False,
-                    allow_response_followup=False,
-                )
+                    if is_final:
+                        response_text, run_metadata = chunk_response, chunk_metadata
+                    else:
+                        expected_ack = f"ACK {index}/{len(assessment_messages)}"
+                        if expected_ack not in chunk_response.upper():
+                            raise RuntimeError(
+                                f"Duck.ai did not acknowledge {label} in the same chat; "
+                                "remaining candidate context and screenshots were not sent."
+                            )
+                        acknowledgements.append(expected_ack)
                 run_metadata.update({
                     "chunk_mode": args.chunk_mode,
-                    "chunks": 2,
+                    "chunks": len(assessment_messages),
                     "rubric_version": ASSESSMENT_VERSION,
-                    "chunk_payload_chars": [len(rubric_message), len(evidence_message)],
-                    "total_chunked_payload_chars": len(rubric_message) + len(evidence_message),
-                    "rubric_acknowledged": True,
-                    "rubric_stage_metadata": rubric_metadata,
+                    "chunk_payload_chars": [len(message) for _, message in assessment_messages],
+                    "total_chunked_payload_chars": sum(len(message) for _, message in assessment_messages),
+                    "rubric_acknowledged": "ACK 1/" + str(len(assessment_messages)) in acknowledgements,
+                    "context_acknowledgements": acknowledgements[1:],
                     "evidence_image_count": len(image_files),
                     "page_refreshed": bool(args.refresh_before_send),
                     "thread_reused": True,
