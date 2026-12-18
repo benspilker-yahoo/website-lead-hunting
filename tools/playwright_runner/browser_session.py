@@ -160,7 +160,12 @@ def looks_like_non_answer_text(text: str) -> bool:
     # "Duck.ai said" while the chat stream is still open. Do not mistake that
     # placeholder (or its title-generation status) for a completed response.
     placeholder_text = lowered.replace("…", "...")
-    if placeholder_text in {"duck.ai said", "generating title", "generating title..."}:
+    # The active Duck.ai assistant node can expose both its accessible label
+    # and title-generation status as one string, e.g. "Duck.ai said\nGenerating
+    # title...". Treat that combined empty-turn state as a placeholder too, or
+    # the runner returns immediately and rejects it as a missing scorecard.
+    placeholder_text = re.sub(r"^duck\.ai said\s*", "", placeholder_text).strip()
+    if placeholder_text in {"", "generating title", "generating title..."}:
         return True
     blocked_markers = [
         "i hit an internal automation issue while generating a response",
