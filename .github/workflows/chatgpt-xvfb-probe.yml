@@ -157,6 +157,7 @@ jobs:
         run: |
           SOURCE_DIR="artifacts/chatgpt-xvfb-probe/saved-review-source"
           TARGET_DIR="artifacts/chatgpt-xvfb-probe/website-review"
+          mkdir -p "$TARGET_DIR"
           if [[ -d "$SOURCE_DIR/website-review" ]]; then
             SOURCE_DIR="$SOURCE_DIR/website-review"
           fi
