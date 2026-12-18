@@ -156,6 +156,12 @@ def looks_like_non_answer_text(text: str) -> bool:
     lowered = (text or "").strip().lower()
     if not lowered:
         return True
+    # Duck.ai renders an empty assistant turn as the literal accessible label
+    # "Duck.ai said" while the chat stream is still open. Do not mistake that
+    # placeholder (or its title-generation status) for a completed response.
+    placeholder_text = lowered.replace("…", "...")
+    if placeholder_text in {"duck.ai said", "generating title", "generating title..."}:
+        return True
     blocked_markers = [
         "i hit an internal automation issue while generating a response",
         "please send your message again",
