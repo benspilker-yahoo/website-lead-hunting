@@ -9,7 +9,7 @@ on:
         default: "50187161314"
         type: string
       review_artifact_name:
-        description: "Visual-review artifact to reuse for each replicate"
+        description: "Visual-review artifact to reuse for the single diagnostic replicate"
         required: true
         default: "visual-review-50187161314-cal-001-aceoneelectricians_com"
         type: string
@@ -41,6 +41,11 @@ jobs:
       image: mcr.microsoft.com/playwright/python:v1.58.0-noble
       options: --user root
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+
       - name: Log GitHub runner egress IP
         shell: bash
         run: |
@@ -49,11 +54,6 @@ jobs:
           if [[ -z "$EGRESS_IP" ]]; then EGRESS_IP="unavailable"; fi
           printf 'GitHub runner public egress IP: %s\n' "$EGRESS_IP" | tee artifacts/duckai-compact-xvfb-probe/egress-ip.txt
           printf '\nDuck.ai trial %s egress IP: `%s`\n' '${{ matrix.replicate }}' "$EGRESS_IP" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Check out repository
-        uses: actions/checkout@v5
-        with:
-          ref: duckai-chatgpt
 
       - name: Install pinned Python dependencies
         run: |
