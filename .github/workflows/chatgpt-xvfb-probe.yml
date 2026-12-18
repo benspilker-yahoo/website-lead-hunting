@@ -149,7 +149,24 @@ jobs:
           name: ${{ inputs.review_artifact_name }}
           github-token: ${{ github.token }}
           run-id: ${{ inputs.review_artifact_run_id }}
-          path: artifacts/chatgpt-xvfb-probe/website-review
+          path: artifacts/chatgpt-xvfb-probe/saved-review-source
+
+      - name: Normalize saved visual-review artifact layout
+        if: inputs.large_four_chunk_text_only
+        shell: bash
+        run: |
+          SOURCE_DIR="artifacts/chatgpt-xvfb-probe/saved-review-source"
+          TARGET_DIR="artifacts/chatgpt-xvfb-probe/website-review"
+          if [[ -d "$SOURCE_DIR/website-review" ]]; then
+            SOURCE_DIR="$SOURCE_DIR/website-review"
+          fi
+          for filename in prompt.txt instructions.txt candidate-context.json; do
+            if [[ ! -f "$SOURCE_DIR/$filename" ]]; then
+              echo "Downloaded visual-review artifact is missing $filename under $SOURCE_DIR" >&2
+              exit 1
+            fi
+            cp "$SOURCE_DIR/$filename" "$TARGET_DIR/$filename"
+          done
 
       - name: Submit prompt with the ChatGPT runner under Xvfb
         id: probe
