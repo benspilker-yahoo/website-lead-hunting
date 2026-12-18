@@ -15,9 +15,9 @@ from html.parser import HTMLParser
 from urllib.parse import unquote, urljoin, urlsplit
 
 try:
-    from .contact_formatting import normalize_phone
+    from .contact_formatting import normalize_phone, resolve_contact_name, is_plausible_person_name
 except ImportError:
-    from contact_formatting import normalize_phone
+    from contact_formatting import normalize_phone, resolve_contact_name, is_plausible_person_name
 
 
 MAX_LINK_CHECKS = 12
@@ -151,7 +151,8 @@ def _contact_name_candidates(text: str, source_url: str, structured_people: list
     def add(name: str, role: str, source: str, confidence: str) -> None:
         clean_name = re.sub(r"\s+", " ", (name or "")).strip(" ,|–—-\t\r\n")
         clean_role = re.sub(r"\s+", " ", (role or "")).strip(" ,|–—-\t\r\n")
-        if not re.fullmatch(PERSON_NAME, clean_name) or not clean_role:
+        if (not re.fullmatch(PERSON_NAME, clean_name) or not clean_role or
+                not is_plausible_person_name(clean_name)):
             return
         key = (clean_name + "|" + clean_role).casefold()
         if key in seen:
@@ -161,10 +162,12 @@ def _contact_name_candidates(text: str, source_url: str, structured_people: list
                       "title": clean_role.title(), "source_url": _safe_url(source_url),
                       "source": source, "confidence": confidence})
 
-    for match in ROLE_THEN_NAME_RE.finditer(text or ""):
-        add(match.group("name"), match.group("role"), "labeled_visible_text", "high")
-    for match in NAME_THEN_ROLE_RE.finditer(text or ""):
-        add(match.group("name"), match.group("role"), "labeled_visible_text", "high")
+    # Keep matches within one visible line to avoid joining unrelated page labels.
+    for line in (text or "").splitlines():
+        for match in ROLE_THEN_NAME_RE.finditer(line):
+            add(match.group("name"), match.group("role"), "labeled_visible_text", "high")
+        for match in NAME_THEN_ROLE_RE.finditer(line):
+            add(match.group("name"), match.group("role"), "labeled_visible_text", "high")
     for person in structured_people or []:
         if not isinstance(person, dict):
             continue
@@ -809,9 +812,9 @@ async def _request_page(context, url: str, public_cache: dict[str, bool], public
                 "redirected": bool(redirect_chain), "redirect_chain": redirect_chain, "form_count": parsed.forms,
                 "title": parsed.title, "images": parsed.images[:100],
                 "text_chars": parsed.text_chars,
-                "visible_text": " ".join(" ".join(parsed.visible_text_parts).split())[:40000],
+                "visible_text": "\n".join(" ".join(line.split()) for line in "".join(parsed.visible_text_parts).splitlines() if line.strip())[:40000],
                 "contact_name_candidates": _contact_name_candidates(
-                    " ".join(parsed.visible_text_parts), final_url, parsed.structured_people),
+                    "".join(parsed.visible_text_parts), final_url, parsed.structured_people),
         "emails": sorted(set(parsed.emails))[:30],
         "phones": list(dict.fromkeys(phone for value in parsed.phones if (phone := _normalize_phone(value))))[:30],
         "privacy_links": sorted(set(parsed.privacy_links)), "blog_links": sorted(set(parsed.blog_links)),
@@ -1175,6 +1178,22 @@ async def run_site_checks(page, base_url: str, observer: PageObserver, public_ho
             normalized = _normalize_phone(str(value or ""))
             if normalized and normalized not in {item["value"] for item in phone_candidates}:
                 phone_candidates.append({"value": normalized, "source_url": contact_page["url"]})
+    direct_contact = contact_name_candidates[0] if contact_name_candidates else None
+    resolved_name = resolve_contact_name(
+        direct_contact.get("value") if direct_contact else "",
+        email_candidates[0]["value"] if email_candidates else "",
+    )
+    if resolved_name["source"] == "email_local_part":
+        inferred_name = resolved_name["value"].split(" (inferred from email)", 1)[0]
+        contact_name_candidates.append({
+            "value": resolved_name["value"], "name": inferred_name, "title": "",
+            "source_url": email_candidates[0]["source_url"], "source": "email_local_part",
+            "confidence": "low",
+        })
+    contact_name_source_url = (
+        direct_contact.get("source_url", "") if direct_contact else
+        email_candidates[0]["source_url"] if resolved_name["source"] == "email_local_part" and email_candidates else ""
+    )
     contact_information = {
         "status": "complete" if email_candidates and phone_candidates else
                   "partial" if email_candidates or phone_candidates else "not_found",
@@ -1182,14 +1201,14 @@ async def run_site_checks(page, base_url: str, observer: PageObserver, public_ho
         "phone": phone_candidates[0]["value"] if phone_candidates else "",
         "email_source_url": email_candidates[0]["source_url"] if email_candidates else "",
         "phone_source_url": phone_candidates[0]["source_url"] if phone_candidates else "",
-        "contact_name": contact_name_candidates[0]["value"] if contact_name_candidates else "",
-        "contact_name_source_url": contact_name_candidates[0]["source_url"] if contact_name_candidates else "",
-        "contact_name_confidence": contact_name_candidates[0]["confidence"] if contact_name_candidates else "none",
+        "contact_name": resolved_name["value"],
+        "contact_name_source_url": contact_name_source_url,
+        "contact_name_confidence": resolved_name["confidence"],
+        "contact_name_candidates": contact_name_candidates[:10],
         "email_candidates": email_candidates[:10],
         "phone_candidates": phone_candidates[:10],
-        "contact_name_candidates": contact_name_candidates[:10],
         "pages_inspected": [item["url"] for item in contact_pages_data],
-        "scope_note": "Publicly displayed values only; homepage plus up to two same-site Contact/About/Team links. Contact names require an explicit role label or structured Person role. Forms are not submitted. Blank means not found in inspected pages, not that the business has no contact details.",
+        "scope_note": "Public contact names require a role link on inspected pages. Otherwise, only a clearly separated personal email local-part is used and marked as inferred; if neither source yields a plausible name, contact_name is n/a. Forms are not submitted.",
     }
 
     # Discover linked blog/news pages. If none are linked, try a few conventional read-only routes.
