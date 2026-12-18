@@ -1,0 +1,192 @@
+name: Duck.ai compact visual-review probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      review_artifact_run_id:
+        description: "Completed visual-review run containing the prompt, context, and saved screenshots"
+        required: true
+        default: "50187161314"
+        type: string
+      review_artifact_name:
+        description: "Visual-review artifact to reuse for each replicate"
+        required: true
+        default: "visual-review-50187161314-cal-001-aceoneelectricians_com"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: duckai-compact-xvfb-probe-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        replicate: [1, 2, 3]
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+      options: --user root
+    steps:
+      - name: Log GitHub runner egress IP
+        shell: bash
+        run: |
+          mkdir -p artifacts/duckai-compact-xvfb-probe
+          EGRESS_IP="$(curl --fail --silent --show-error --max-time 20 https://ifconfig.me/ip 2>/dev/null | tr -d '[:space:]' || true)"
+          if [[ -z "$EGRESS_IP" ]]; then EGRESS_IP="unavailable"; fi
+          printf 'GitHub runner public egress IP: %s\n' "$EGRESS_IP" | tee artifacts/duckai-compact-xvfb-probe/egress-ip.txt
+          printf '\nDuck.ai trial %s egress IP: `%s`\n' '${{ matrix.replicate }}' "$EGRESS_IP" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install pinned Python dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m playwright install chromium
+
+      - name: Download the saved visual-review artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ inputs.review_artifact_name }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.review_artifact_run_id }}
+          path: artifacts/duckai-compact-xvfb-probe/saved-review-source
+
+      - name: Prepare exact shared screenshots and scorecard inputs
+        id: prepare
+        shell: bash
+        run: |
+          SOURCE_DIR="artifacts/duckai-compact-xvfb-probe/saved-review-source"
+          TARGET_DIR="artifacts/duckai-compact-xvfb-probe/website-review"
+          if [[ -d "$SOURCE_DIR/website-review" ]]; then SOURCE_DIR="$SOURCE_DIR/website-review"; fi
+          mkdir -p "$TARGET_DIR"
+          for filename in prompt.txt instructions.txt candidate-context.json desktop_top.jpg desktop_review_sheet.jpg mobile_review_sheet.jpg; do
+            if [[ ! -f "$SOURCE_DIR/$filename" ]]; then
+              echo "Saved visual-review artifact is missing $filename under $SOURCE_DIR" >&2
+              exit 1
+            fi
+            cp "$SOURCE_DIR/$filename" "$TARGET_DIR/$filename"
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from PIL import Image
+
+          root = Path("artifacts/duckai-compact-xvfb-probe/website-review")
+          context = json.loads((root / "candidate-context.json").read_text(encoding="utf-8"))
+          expected = {item.get("filename") for item in context.get("upload_images", []) if isinstance(item, dict)}
+          actual = {"desktop_top.jpg", "desktop_review_sheet.jpg", "mobile_review_sheet.jpg"}
+          if expected and expected != actual:
+              raise SystemExit(f"Saved artifact image set differs from the shared 3-image probe: expected={sorted(expected)} actual={sorted(actual)}")
+          for filename in sorted(actual):
+              with Image.open(root / filename) as image:
+                  image.verify()
+          print(f"Prepared {context.get('business_name', 'candidate')} with the same three saved review screenshots.")
+          PY
+
+      - name: Submit one compact Duck.ai guest assessment
+        id: assessment
+        shell: bash
+        env:
+          REPLICATE: ${{ matrix.replicate }}
+        run: |
+          ROOT="artifacts/duckai-compact-xvfb-probe"
+          REVIEW_DIR="$ROOT/website-review"
+          RUN_DIR="$ROOT/replicate-$REPLICATE"
+          mkdir -p "$RUN_DIR"
+          image_args=(
+            --image-file "$REVIEW_DIR/desktop_top.jpg"
+            --image-file "$REVIEW_DIR/desktop_review_sheet.jpg"
+            --image-file "$REVIEW_DIR/mobile_review_sheet.jpg"
+          )
+          set +e
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+            python tools/duckai_file_playwright_anonymous_ci.py \
+              --stage-name "duckai_compact_single_prompt_three_images_trial_${REPLICATE}" \
+              --input-file "$REVIEW_DIR/prompt.txt" \
+              --instructions-file "$REVIEW_DIR/instructions.txt" \
+              --context-file "$REVIEW_DIR/candidate-context.json" \
+              --output-file "$RUN_DIR/response.md" \
+              --metadata-output-file "$RUN_DIR/metadata.json" \
+              --success-screenshot "$RUN_DIR/duckai-response.png" \
+              --error-screenshot "$RUN_DIR/duckai-error.png" \
+              --network-log \
+              --network-log-file "$RUN_DIR/duckai-network.log" \
+              --user-data-dir "tmp/duckai-compact-probe-profile-$REPLICATE" \
+              --expect-review-score \
+              --no-response-followup \
+              --wait-seconds 70 \
+              --timeout-ms 120000 \
+              --post-response-wait-seconds 2 \
+              --response-settle-seconds 2 \
+              --max-settle-wait-seconds 30 \
+              "${image_args[@]}" \
+              > "$RUN_DIR/runner.log" 2>&1
+          probe_rc=$?
+          echo "probe_rc=$probe_rc" >> "$GITHUB_OUTPUT"
+          if [[ "$probe_rc" -eq 0 ]]; then
+            python tools/validate_chatgpt_visual_review.py \
+              --response "$RUN_DIR/response.md" \
+              --metadata "$RUN_DIR/metadata.json" \
+              --context "$REVIEW_DIR/candidate-context.json" \
+              --output "$RUN_DIR/review-result.json" \
+              > "$RUN_DIR/validation.log" 2>&1
+            validation_rc=$?
+          else
+            validation_rc=1
+          fi
+          echo "validation_rc=$validation_rc" >> "$GITHUB_OUTPUT"
+          python - "$RUN_DIR" "$REPLICATE" "$probe_rc" "$validation_rc" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          run_dir = Path(sys.argv[1])
+          result = json.loads((run_dir / "review-result.json").read_text(encoding="utf-8")) if (run_dir / "review-result.json").is_file() else None
+          metadata = json.loads((run_dir / "metadata.json").read_text(encoding="utf-8")) if (run_dir / "metadata.json").is_file() else {}
+          status = "passed" if int(sys.argv[3]) == 0 and int(sys.argv[4]) == 0 and result else "failed"
+          summary = {
+              "diagnostic_only": True,
+              "provider": "Duck.ai",
+              "replicate": int(sys.argv[2]),
+              "prompt_messages": 1,
+              "screenshots_attached": 3,
+              "automatic_retries": False,
+              "automatic_followups": False,
+              "status": status,
+              "response_present": (run_dir / "response.md").is_file(),
+              "response_chars": len((run_dir / "response.md").read_text(encoding="utf-8")) if (run_dir / "response.md").is_file() else 0,
+              "image_attachments": metadata.get("image_attachments", []),
+              "review_result": result,
+          }
+          (run_dir / "trial-result.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          egress = Path("artifacts/duckai-compact-xvfb-probe/egress-ip.txt").read_text(encoding="utf-8").strip()
+          summary_path = Path(__import__("os").environ["GITHUB_STEP_SUMMARY"])
+          score = ((result or {}).get("review") or {}).get("visual_opportunity_score")
+          outcome = (result or {}).get("site_outcome")
+          summary_path.open("a", encoding="utf-8").write(
+              f"\n### Duck.ai trial {sys.argv[2]}\n\n"
+              f"- Status: **{status}**\n- Egress: `{egress}`\n"
+              f"- Response characters: {summary['response_chars']}\n"
+              f"- Score / outcome: {score if score is not None else 'n/a'} / {outcome or 'n/a'}\n"
+          )
+          print(f"Duck.ai trial {sys.argv[2]}: status={status}, response_chars={summary['response_chars']}, score={score!r}, outcome={outcome!r}, egress={egress}")
+          PY
+          if [[ "$probe_rc" -ne 0 || "$validation_rc" -ne 0 ]]; then exit 1; fi
+
+      - name: Upload Duck.ai trial diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: duckai-compact-xvfb-probe-${{ github.run_id }}-replicate-${{ matrix.replicate }}
+          path: artifacts/duckai-compact-xvfb-probe/
+          if-no-files-found: warn
+          retention-days: 7

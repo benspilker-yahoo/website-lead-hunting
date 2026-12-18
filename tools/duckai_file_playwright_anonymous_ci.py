@@ -115,6 +115,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--refresh-before-send", action="store_true")
     parser.add_argument("--allow-retry", action="store_true")
     parser.add_argument("--refresh-before-retry", action="store_true")
+    parser.add_argument("--no-response-followup", action="store_true",
+                        help="Do not send a corrective follow-up after an empty or incomplete response")
     parser.add_argument("--network-log", action="store_true")
     parser.add_argument("--network-log-file", default="duckai_network.log")
     parser.add_argument("--error-screenshot", default="duckai_playwright_error.png")
@@ -230,6 +232,7 @@ def run() -> int:
                     image_files=image_files,
                     expect_review_score=bool(args.expect_factor_scorecard or args.expect_review_score),
                     provider="Duck.ai",
+                    allow_response_followup=not args.no_response_followup,
                 )
                 run_metadata["page_refreshed"] = bool(run_metadata.get("page_refreshed")) or bool(args.refresh_before_send)
                 run_metadata["thread_reused"] = not started_new_chat
