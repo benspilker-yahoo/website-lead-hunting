@@ -249,7 +249,8 @@ jobs:
           review_dir = root / "compact-review" if large_compact_single_with_images else root / "website-review"
           if (large_text_only or large_with_images) and (not (review_dir / "prompt.txt").is_file() or not (review_dir / "instructions.txt").is_file() or not (review_dir / "candidate-context.json").is_file()):
               raise SystemExit("Downloaded review artifact is missing prompt, instructions, or candidate context")
-          if large_with_images and any(not (review_dir / filename).is_file() for filename in ("desktop_top.jpg", "desktop_review_sheet.jpg", "mobile_review_sheet.jpg")):
+          image_dir = root / "website-review"
+          if large_with_images and any(not (image_dir / filename).is_file() for filename in ("desktop_top.jpg", "desktop_review_sheet.jpg", "mobile_review_sheet.jpg")):
               raise SystemExit("Downloaded review artifact is missing one or more screenshots")
           message_count = 3 if three_message_smoke else 4
           prompt = (
