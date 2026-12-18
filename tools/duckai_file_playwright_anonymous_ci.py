@@ -18,24 +18,24 @@ from playwright_runner.stage_runner import run_stage_once, write_stage_outputs
 from visual_factor_scoring import ASSESSMENT_VERSION, mobile_content_overflow_audit
 
 
-DUCKAI_V25_RUBRIC = """Website opportunity assessment rubric: fixed-factors-v26.
+DUCKAI_V26_RUBRIC = """Website opportunity assessment rubric: fixed-factors-v26.
 
-Assess only the supplied screenshots and audit evidence. Do not browse or infer unseen facts. Contact sheets map to the exact filenames in context. Keep visual observations separate from script-audit findings; cite the source and concrete user impact. If a cue is not shown, say it is not visible; absence of evidence is not a clean finding.
+Use only supplied screenshots and audit evidence; do not browse or infer unseen facts. Contact sheets map to filenames in context. Separate visual and audit findings; cite source and user impact. If a cue is not shown, call it not visible; missing evidence is not a clean finding.
 
-Rate all seven factors with state assessed, not_applicable, or uncertain. For assessed factors use severity none, minor, moderate, or severe and specific evidence. Factor point mappings used by Python: hero imagery, image quality, readability, layout/mobile, and broken images = 0/5/25/50; design freshness = 0/5/50/60; interactions = 0/1/5/10. These are none/minor/moderate/severe. Do not calculate a total or choose a verdict.
+Rate seven factors as assessed, not_applicable, or uncertain. Assessed factors need severity none/minor/moderate/severe and specific evidence. Python point maps (in that order): hero imagery, image quality, readability, layout/mobile, broken images = 0/5/25/50; design freshness = 0/5/50/60; interactions = 0/1/5/10. Do not total or choose a verdict.
 
 Factor guidance:
-- Hero imagery: meaningful first-view image/video and composition. An isolated weakness is minor; a substantial absence or unusable hero is severe. A clearly prominent first-view video is treated by Python as present and neutral for both hero imagery and image quality. Confirmed absence of prominent first-view image/video/background receives a Python 45-point floor; do not double-count the same absence. If the top screenshot clearly shows the hero composition, assess what is visible even when the automated hero_media status is uncertain; that status describes the detector, not an instruction to leave the visual factor uncertain.
-- Image quality: visible blur, pixelation, stretching, or poor crops across images; do not infer quality from filenames or dimensions. One isolated weak image is minor, several prominent weak images moderate, and poor imagery dominating the hero/portfolio severe. Do not duplicate hero-composition or dated-style concerns here.
-- Design freshness: concrete dated visual patterns in typography, effects, controls, spacing, icons, or repeated visual language; trend preference alone is not evidence. One limited detail is minor, repeated prominent patterns moderate, and pervasive obsolete styling that weakens credibility severe. Copyright age alone does not make styling dated.
-- Readability: legibility and contrast of visible text, including text over images. Rate the actual user impact shown.
-- Layout and mobile use: hierarchy, content organization, responsive usability, clipping, and navigation. Rate screenshot-visible impact. Confirmed header hitbox overlap is at least moderate by Python; measured large content-image clipping across multiple mobile page areas triggers a Python High floor.
-- Broken images: use the script audit for confirmed customer-facing image failures. One confirmed visible failure is moderate; two or more, or one prominent failure, is severe. Transient cancellations, unattributed requests, and unresolved evidence alone are not confirmed failures. A complete lazy-image scan or sufficient sample with no confirmed failures supports none. If screenshot_fallback_allowed=true, inspect the supplied images: when no broken-image placeholder or clearly empty image slot is visible, assess none based on the shown views and name the coverage limit. Do not mark uncertain solely because the audit has ambiguous/unattributed requests or a nonzero reported count. Never mark this factor not_applicable.
-- Interactions: use tested script-audit controls only. A failed customer-facing control can be rated; no safe controls means not_applicable; discovered but untested controls mean uncertain. Do not infer that controls work because none were tested.
+- Hero imagery: meaningful first-view image/video and composition. Isolated weakness is minor; substantial absence or unusable hero severe. Python treats prominent first-view video as present and neutral for hero imagery/image quality. Confirmed absence of prominent first-view image/video/background gets a 45-point Python floor; do not double-count. When the top screenshot shows the hero, assess it even if automated hero_media is uncertain; that status describes the detector.
+- Image quality: assess visible blur, pixelation, stretching, or poor crops; never infer from filenames/dimensions. One isolated weak image is minor, several prominent ones moderate, and poor imagery dominating hero/portfolio severe. Do not duplicate hero composition or dated styling.
+- Design freshness: use concrete dated patterns in typography, effects, controls, spacing, icons, or repeated visual language; trend preference alone is not evidence. One limited detail is minor. Moderate/severe thresholds are below; areas are header/navigation, hero, main content, gallery/portfolio, services, footer/contact. Families include saturated color blocking, decorative type, dated navigation/controls, rigid layout, graphics/effects, gallery framing, and dense content. Copyright age alone is not dated styling.
+- Readability: assess legibility, contrast, and text over images from shown user impact.
+- Layout and mobile use: assess screenshot-visible hierarchy, content organization, responsiveness, clipping, and navigation. Confirmed header hitbox overlap is at least moderate; large content-image clipping across multiple mobile areas triggers Python High floor.
+- Broken images: use the audit for confirmed customer-facing failures. One visible failure is moderate; two or more or one prominent failure is severe. Transient cancellations, unattributed requests, and unresolved evidence are not confirmed failures. A complete lazy-image scan or sufficient sample with none supports none. With screenshot_fallback_allowed=true, inspect supplied images: if no broken placeholder or clearly empty image slot appears, assess none from shown views and state coverage limits. Ambiguous/unattributed requests or a nonzero count alone do not mean uncertain. Never use not_applicable.
+- Interactions: use tested script-audit controls only. Rate a failed customer-facing control; with no safe controls use not_applicable; discovered but untested controls are uncertain. Do not infer success when none were tested.
 
-Version-specific deterministic additions applied by Python: displayed copyright 1–2 years old adds 5; more than 2 years old adds 15, with no extra corroboration points. Moderate dated styling requires two distinct dated-pattern families across two major areas and concrete user impact; severe requires three such families. A final page confirmed HTTP-only adds 55. Confirmed pervasive mobile content-image clipping can raise the total to at least 75; confirmed responsive header hitbox overlap can raise it to at least 50. These require the supplied audit evidence; do not infer them visually. Probe errors are inconclusive and contribute no defect points. Hero media is present if any viewport confirms it, absent only if every viewport confirms absence, and uncertain otherwise.
+Python additions: displayed copyright 1–2 years old adds 5; older than 2 years adds 15; neither adds dated-style corroboration. Moderate dated styling needs two distinct pattern families across two major areas plus concrete user impact; severe needs three families across two areas plus impact. Confirmed final-page HTTP-only adds 55. Confirmed pervasive mobile content-image clipping can floor the total at 75; confirmed responsive header hitbox overlap at 50. Require supplied audit evidence. Probe errors are inconclusive, not defects. Hero media is present if any viewport confirms it, absent only if all confirm absence, otherwise uncertain.
 
-Python sums factor and applicable audit points (capped at 100) and assigns Pass 0–49, Medium 50–74, High 75–100. Any required uncertain factor makes the result uncertain. Return factor evidence only; Python is the sole score/verdict authority."""
+Python sums factor/audit points (cap 100) and assigns Pass 0–49, Medium 50–74, High 75–100. Any required uncertain factor means uncertain. Return factor evidence only; Python alone scores and assigns verdict."""
 
 DUCKAI_FINAL_INSTRUCTIONS = """Use the fixed-factors-v26 rubric and all candidate context fragments with the attached screenshots. Combine repeated context fragments without dropping evidence. Return concise plain text under 3000 characters; preserve all seven factor decisions and the four viewport observations.
 
@@ -130,9 +130,9 @@ def build_duckai_assessment_messages(context: dict) -> list[tuple[str, str]]:
 
     total = len(context_parts) + 1
     rubric_message = (
-        f"Assessment message 1/{total}. Read and retain this complete v25 rubric for the following context and scoring messages. "
+        f"Assessment message 1/{total}. Read and retain this complete v26 rubric for the following context and scoring messages. "
         f"Do not assess a site yet. Reply exactly: ACK 1/{total}\n\n"
-        + DUCKAI_V25_RUBRIC
+        + DUCKAI_V26_RUBRIC
     )
     messages = [("rubric", rubric_message)]
     for index, (label, fragment) in enumerate(context_parts, start=2):
@@ -282,7 +282,7 @@ def run() -> int:
         compact_context = compact_candidate_context(context_data)
     assessment_messages = build_duckai_assessment_messages(compact_context)
     evidence_message = assessment_messages[-1][1]
-    prompt_text = "\n\n".join((DUCKAI_V25_RUBRIC, evidence_message)).strip()
+    prompt_text = "\n\n".join((DUCKAI_V26_RUBRIC, evidence_message)).strip()
     instructions_text = DUCKAI_FINAL_INSTRUCTIONS
     if args.chunk_mode == "rubric_then_evidence":
         for label, message in assessment_messages:
