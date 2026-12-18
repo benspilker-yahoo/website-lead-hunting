@@ -369,7 +369,12 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
                         continue
                     sent_text = messages.last.inner_text(timeout=1000).strip()
                     normalize = lambda value: " ".join(value.split())
-                    if normalize(prompt_text) in normalize(sent_text):
+                    # Duck.ai decorates and reformats rendered user turns, and
+                    # long messages with attachments may not round-trip as one
+                    # exact text string. A newly added turn containing a
+                    # stable prompt prefix is sufficient to confirm submission.
+                    prompt_prefix = normalize(prompt_text)[:160]
+                    if prompt_prefix and prompt_prefix in normalize(sent_text):
                         return True
                 except Exception:
                     continue
