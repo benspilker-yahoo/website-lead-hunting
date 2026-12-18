@@ -59,11 +59,10 @@ def classify_attempt(
 ) -> dict:
     """Return a durable status and whether another fresh-session attempt is useful.
 
-    Missing source files, invalid candidate identity, and recognized permanent
-    setup errors are deterministic failures. ChatGPT transport, blank/invalid
-    output, image-upload confirmation failures, and unclassified runner exits
-    are retried in a bounded fresh browser session because the underlying cause
-    may be transient and the retry queue caps repeated attempts.
+    Missing source files, invalid candidate identity, deterministic prompt-size
+    errors, and recognized permanent setup errors are failures. Provider
+    transport, blank/invalid output, image-upload confirmation failures, and
+    unclassified runner exits may be retried in a fresh browser session.
     """
     if not source_artifact_available:
         return {"status": FAIL, "retryable": False,
@@ -111,6 +110,12 @@ def classify_attempt(
         return {"status": FAIL, "retryable": False,
                 "failure_class": "candidate_or_screenshot_identity_mismatch",
                 "error": identity_error}
+
+    if ("duck.ai" in log_lower and "message is " in log_lower
+            and "characters; limit each message to" in log_lower):
+        return {"status": FAIL, "retryable": False,
+                "failure_class": "prompt_message_too_long",
+                "error": "Duck.ai evidence message exceeds the configured character limit; reduce the serialized context before retrying."}
 
     if errors:
         if any("screenshots were not confirmed uploaded" in error for error in errors):
