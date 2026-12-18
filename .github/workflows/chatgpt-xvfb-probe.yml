@@ -43,6 +43,21 @@ on:
         required: true
         default: "0001-kakitchenremodelsandmore_com"
         type: string
+      large_four_chunk_text_only:
+        description: "Send the saved large review prompt as four text messages with no screenshot attachments (one diagnostic replicate)"
+        required: true
+        default: false
+        type: boolean
+      review_artifact_run_id:
+        description: "Completed visual-review run whose saved prompt/context artifact should be used for the text-only diagnostic"
+        required: false
+        default: "50187161314"
+        type: string
+      review_artifact_name:
+        description: "Visual-review artifact name from that run"
+        required: false
+        default: "visual-review-50187161314-cal-001-aceoneelectricians_com"
+        type: string
 
 permissions:
   actions: read
@@ -127,6 +142,15 @@ jobs:
             --candidate-id "$REVIEW_CANDIDATE_ID" \
             --output-dir artifacts/chatgpt-xvfb-probe/website-review
 
+      - name: Download saved visual-review artifact for text-only diagnostic
+        if: inputs.large_four_chunk_text_only
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ inputs.review_artifact_name }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.review_artifact_run_id }}
+          path: artifacts/chatgpt-xvfb-probe/website-review
+
       - name: Submit prompt with the ChatGPT runner under Xvfb
         id: probe
         shell: bash
@@ -136,6 +160,7 @@ jobs:
           FOUR_MESSAGE_SMOKE: ${{ inputs.four_message_smoke }}
           THREE_MESSAGE_SMOKE: ${{ inputs.three_message_smoke }}
           REVIEW_SAVED_CANDIDATE: ${{ inputs.review_saved_candidate }}
+          LARGE_FOUR_CHUNK_TEXT_ONLY: ${{ inputs.large_four_chunk_text_only }}
         run: |
           python - <<'PY'
           import os
@@ -145,14 +170,17 @@ jobs:
           four_message_smoke = os.environ["FOUR_MESSAGE_SMOKE"].lower() == "true"
           three_message_smoke = os.environ["THREE_MESSAGE_SMOKE"].lower() == "true"
           review_candidate = os.environ["REVIEW_SAVED_CANDIDATE"].lower() == "true"
+          large_text_only = os.environ["LARGE_FOUR_CHUNK_TEXT_ONLY"].lower() == "true"
           chunked_smoke = four_message_smoke or three_message_smoke
           if four_message_smoke and three_message_smoke:
               raise SystemExit("Choose either three-message or four-message smoke mode")
-          if attach_image and review_candidate:
-              raise SystemExit("Choose either Attach test image or Review saved candidate")
-          if chunked_smoke and (attach_image or review_candidate):
+          if sum((attach_image, review_candidate, large_text_only)) > 1:
+              raise SystemExit("Choose only one of Attach test image, Review saved candidate, or Large text-only review")
+          if chunked_smoke and (attach_image or review_candidate or large_text_only):
               raise SystemExit("Chunked smoke mode is text-only; disable image and saved-candidate options")
           review_dir = root / "website-review"
+          if large_text_only and (not (review_dir / "prompt.txt").is_file() or not (review_dir / "instructions.txt").is_file() or not (review_dir / "candidate-context.json").is_file()):
+              raise SystemExit("Downloaded review artifact is missing prompt, instructions, or candidate context")
           message_count = 3 if three_message_smoke else 4
           prompt = (
               f"We are testing a {message_count}-message guest chat. After receiving all "
@@ -160,7 +188,7 @@ jobs:
               "reply with the exact token CHATGPT_CHUNK_SMOKE_OK."
               if chunked_smoke else
               (review_dir / "prompt.txt").read_text(encoding="utf-8").strip()
-              if review_candidate else
+              if review_candidate or large_text_only else
               "Inspect the attached screenshot and return exactly this JSON: "
               "{\"visible_code\":\"...\",\"circle_color\":\"...\"}. "
               "If you cannot access the image, return {\"error\":\"image_not_accessible\"}. Do not guess."
@@ -170,7 +198,7 @@ jobs:
               "Return exactly CHATGPT_CHUNK_SMOKE_OK and no other text."
               if chunked_smoke else
               (review_dir / "instructions.txt").read_text(encoding="utf-8").strip()
-              if review_candidate else
+              if review_candidate or large_text_only else
               "Read the attached screenshot. Answer only from visible image content."
               if attach_image else
               "Use ChatGPT web search when the prompt asks for current local businesses. "
@@ -188,16 +216,21 @@ jobs:
             image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/mobile_top.jpg)
             image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/mobile_mid.jpg)
           fi
+          if [[ "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
+            echo "Large prompt text-only diagnostic: one replicate, four messages, zero screenshot attachments."
+          fi
           context_args=()
-          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" ]]; then
+          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
             context_args+=(--context-file artifacts/chatgpt-xvfb-probe/website-review/candidate-context.json)
           fi
           response_contract_args=()
-          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" ]]; then
+          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
             response_contract_args+=(--expect-review-score)
           fi
           chunk_args=()
-          if [[ "$THREE_MESSAGE_SMOKE" == "true" ]]; then
+          if [[ "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
+            chunk_args+=(--dedupe-review-prompt --chunks 4 --chunk-mode finalize_on_last_chunk)
+          elif [[ "$THREE_MESSAGE_SMOKE" == "true" ]]; then
             chunk_args+=(--chunks 3 --chunk-mode finalize_on_last_chunk)
           elif [[ "$FOUR_MESSAGE_SMOKE" == "true" ]]; then
             chunk_args+=(--chunks 4 --chunk-mode finalize_on_last_chunk)
@@ -205,7 +238,7 @@ jobs:
           set +e
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
             python tools/chatgpt_file_playwright_anonymous_ci.py \
-              --stage-name chatgpt_runner_check \
+              --stage-name chatgpt_chunk_text_only_diagnostic \
               --input-file artifacts/chatgpt-xvfb-probe/prompt.txt \
               --instructions-file artifacts/chatgpt-xvfb-probe/instructions.txt \
               "${context_args[@]}" \
@@ -230,7 +263,7 @@ jobs:
               --response artifacts/chatgpt-xvfb-probe/response.md \
               --metadata artifacts/chatgpt-xvfb-probe/metadata.json \
               --output artifacts/chatgpt-xvfb-probe/probe-result.json || probe_rc=$?
-          elif [[ "$probe_rc" -eq 0 && "$REVIEW_SAVED_CANDIDATE" == "true" ]]; then
+          elif [[ "$probe_rc" -eq 0 && ( "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ) ]]; then
             python tools/validate_chatgpt_visual_review.py \
               --response artifacts/chatgpt-xvfb-probe/response.md \
               --metadata artifacts/chatgpt-xvfb-probe/metadata.json \
