@@ -8,9 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from visual_factor_scoring import (ASSESSMENT_VERSION, FACTOR_SOURCES, FACTORS, enforce_script_audit_evidence,
+from visual_factor_scoring import (ASSESSMENT_VERSION, FACTOR_SOURCES, FACTORS, apply_mobile_content_overflow_evidence,
+                                   enforce_script_audit_evidence,
                                    enforce_design_freshness_evidence, has_complete_response_scorecard,
-                                   normalize_and_score, parse_factor_assessments)
+                                   mobile_content_overflow_audit, normalize_and_score, parse_factor_assessments)
 from build_human_review_benchmark import assessment_fields, assign_stratified_split, summarize
 from validate_chatgpt_visual_review import main as validate_chatgpt_review
 
@@ -30,6 +31,31 @@ class VisualFactorScoringTests(unittest.TestCase):
         factors["layout_mobile"]["severity"] = "moderate"
         result = normalize_and_score(factors)
         self.assertEqual((result["score"], result["verdict"]), (75, "high"))
+
+    def test_mobile_fixed_width_flow_uses_capture_viewport_and_detects_clipped_sections(self):
+        audit = {
+            "visual_page_flow": {"mobile": {
+                # This is the expanded page width, not the 390px browser viewport.
+                "viewport": {"width": 1101},
+                "content_images": [
+                    {"x": 358, "document_y": 1831, "width": 344, "height": 242, "alt": "Kitchen"},
+                    {"x": 730, "document_y": 2371, "width": 344, "height": 242, "alt": "Fences"},
+                ],
+            }},
+            "mobile_navigation_audit": {"viewport": {"width": 390}},
+        }
+
+        measured = mobile_content_overflow_audit(audit)
+        factors = self.factors()
+        apply_mobile_content_overflow_evidence(factors, audit)
+        result = normalize_and_score(factors, audit)
+
+        self.assertEqual(measured["viewport_width"], 390)
+        self.assertTrue(measured["high_floor_qualified"])
+        self.assertEqual(len(measured["page_areas"]), 2)
+        self.assertEqual(result["score"], 75)
+        self.assertEqual(result["verdict"], "high")
+        self.assertEqual(result["factors"]["layout_mobile"]["severity"], "severe")
 
     def test_absent_hero_floor_adds_independent_factor_points_without_double_counting(self):
         factors = self.factors()

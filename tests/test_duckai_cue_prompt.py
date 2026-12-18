@@ -29,6 +29,8 @@ class DuckAICuePromptTests(unittest.TestCase):
         self.assertIn("bottom-detail views", rubric)
         self.assertIn("opened-menu", rubric)
         self.assertIn("scroll-sequence jumps", rubric)
+        self.assertIn("Floating accessibility/chat controls covering headline or CTA text are real obstructions", rubric)
+        self.assertIn("flat-color text banner is not an image-led hero", rubric)
         self.assertIn("Several independent moderate factors can correctly reach High", messages[-1][1])
         self.assertIn("material obstacle to a key task", messages[-1][1])
         self.assertNotIn("NIM v9 inspired cue checklist", rubric)

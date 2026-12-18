@@ -313,9 +313,15 @@ def _screenshot_explicitly_finds_no_broken_images(item: dict | None) -> bool:
 
 def mobile_content_overflow_audit(audit: dict | None) -> dict:
     """Confirm pervasive mobile clipping from measured content-image bounds."""
-    flow = (audit or {}).get("visual_page_flow") or {}
+    audit = audit or {}
+    flow = audit.get("visual_page_flow") or {}
     mobile = flow.get("mobile") or {}
-    viewport = mobile.get("viewport") or {}
+    # visual_page_flow.mobile.viewport can reflect the page's expanded layout
+    # width on fixed-width sites (for example, 1101px at a 390px capture). The
+    # navigation probe records the actual browser viewport and is authoritative.
+    viewport = (audit.get("mobile_navigation_audit") or {}).get("viewport") or {}
+    if not viewport.get("width"):
+        viewport = mobile.get("viewport") or {}
     try:
         viewport_width = int(viewport.get("width") or 0)
     except (TypeError, ValueError):
@@ -337,7 +343,10 @@ def mobile_content_overflow_audit(audit: dict | None) -> dict:
             continue
         visible_width = max(0, min(viewport_width, x + width) - max(0, x))
         clipped_fraction = 1 - visible_width / max(1, width)
-        if width >= viewport_width * 1.15 and height >= 100 and clipped_fraction >= 0.2:
+        # Images need not be wider than the viewport to be materially clipped:
+        # a normal 344px project image placed at x=730 is entirely unreachable
+        # on a 390px screen. Use a modest size floor and measure visible area.
+        if width >= max(200, viewport_width * 0.6) and height >= 100 and clipped_fraction >= 0.2:
             overflowing.append({"x": x, "document_y": y, "width": width, "height": height,
                                 "clipped_fraction": round(clipped_fraction, 2),
                                 "alt": str(item.get("alt") or "")[:120]})
