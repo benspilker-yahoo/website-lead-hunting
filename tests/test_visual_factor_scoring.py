@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from visual_factor_scoring import (ASSESSMENT_VERSION, FACTOR_SOURCES, FACTORS, enforce_script_audit_evidence, has_complete_response_scorecard,
+from visual_factor_scoring import (ASSESSMENT_VERSION, FACTOR_SOURCES, FACTORS, enforce_script_audit_evidence,
+                                   enforce_design_freshness_evidence, has_complete_response_scorecard,
                                    normalize_and_score, parse_factor_assessments)
 from build_human_review_benchmark import assessment_fields, assign_stratified_split, summarize
 from validate_chatgpt_visual_review import main as validate_chatgpt_review
@@ -88,9 +89,13 @@ class VisualFactorScoringTests(unittest.TestCase):
         self.assertEqual(https_final["http_only_points"], 0)
         self.assertEqual(https_final["http_only_transport_status"], "https_observed")
 
-    def test_old_copyright_adds_shared_evidence_points_and_corroborates_dated_design(self):
+    def test_old_copyright_adds_supporting_points_without_second_datedness_bonus(self):
         factors = self.factors()
         factors["design_freshness"]["severity"] = "moderate"
+        factors["design_freshness"]["evidence"] = (
+            "Dated patterns: rigid fixed-width content; traditional serif typography; "
+            "Major areas: header/navigation; main content; Impact: the narrow column and dense text reduce scanability."
+        )
         audit = {"copyright_footer_signal": {
             "current_year": 2026, "displayed_years": [2014],
         }}
@@ -98,9 +103,51 @@ class VisualFactorScoringTests(unittest.TestCase):
         result = normalize_and_score(factors, audit)
 
         self.assertEqual(result["stale_copyright_points"], 15)
-        self.assertEqual(result["dated_style_corroboration_points"], 20)
-        self.assertEqual(result["score"], 85)
-        self.assertEqual(result["verdict"], "high")
+        self.assertEqual(result["dated_style_corroboration_points"], 0)
+        self.assertEqual(result["score"], 65)
+        self.assertEqual(result["verdict"], "medium")
+
+    def test_unsupported_moderate_datedness_is_downgraded(self):
+        factors = self.factors()
+        factors["design_freshness"].update(
+            severity="moderate",
+            evidence=("Dated patterns: dark green panels; Major areas: hero; "
+                      "Impact: the palette looks dated."),
+        )
+
+        result = normalize_and_score(factors)
+
+        self.assertEqual(result["factors"]["design_freshness"]["severity"], "minor")
+        self.assertEqual(result["factor_points"]["design_freshness"], 5)
+        self.assertTrue(result["design_freshness_adjustment"]["applied"])
+
+    def test_supported_moderate_datedness_requires_two_families_and_areas(self):
+        factors = self.factors()
+        factors["design_freshness"].update(
+            severity="moderate",
+            evidence=("Dated patterns: rigid fixed-width content; traditional serif typography; "
+                      "Major areas: header/navigation; main content; "
+                      "Impact: constrained copy and dense text slow scanning."),
+        )
+
+        result = normalize_and_score(factors)
+
+        self.assertEqual(result["factors"]["design_freshness"]["severity"], "moderate")
+        self.assertFalse(result["design_freshness_adjustment"]["applied"])
+
+    def test_mobile_navigation_probe_error_does_not_create_interaction_severity(self):
+        factors = self.factors()
+        factors["interactions"].update(severity="severe", evidence="Click timed out.")
+        audit = {"mobile_navigation_audit": {
+            "status": "inconclusive", "evidence": "The click probe timed out."
+        }, "broken_images": {"status": "clear"}}
+
+        normalized = enforce_script_audit_evidence(factors, audit)
+        result = normalize_and_score(normalized)
+
+        self.assertEqual(result["factors"]["interactions"]["state"], "not_applicable")
+        self.assertEqual(result["factor_points"]["interactions"], 0)
+        self.assertEqual((result["score"], result["verdict"]), (0, "pass"))
 
     def test_factor_source_is_canonicalized_to_its_evidence_type(self):
         factors = self.factors()

@@ -187,8 +187,11 @@ async def capture(url: str, output_dir: Path) -> dict:
                     result["evidence"] = ("The menu control did not provide enough observable state to establish a failure; "
                                           f"visible navigation links changed from {nav_links_before} to {nav_links_after}.")
             except Exception as exc:
-                result["status"] = "confirmed_unusable"
-                result["evidence"] = f"Tapping the identified mobile menu control failed: {type(exc).__name__}."
+                # A failed automation click is not evidence that the site's menu
+                # is unusable. Reserve that verdict for a completed click with
+                # an observed absent/failed menu state.
+                result["status"] = "inconclusive"
+                result["evidence"] = f"The mobile-menu click probe did not complete ({type(exc).__name__}); no site failure was confirmed."
         except Exception as exc:
             result["status"] = "probe_error"
             result["evidence"] = f"Mobile navigation probe failed: {type(exc).__name__}."

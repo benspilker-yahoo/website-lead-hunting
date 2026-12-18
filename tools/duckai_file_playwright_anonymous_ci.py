@@ -18,7 +18,7 @@ from playwright_runner.stage_runner import run_stage_once, write_stage_outputs
 from visual_factor_scoring import ASSESSMENT_VERSION, mobile_content_overflow_audit
 
 
-DUCKAI_V25_RUBRIC = """Website opportunity assessment rubric: fixed-factors-v25.
+DUCKAI_V25_RUBRIC = """Website opportunity assessment rubric: fixed-factors-v26.
 
 Assess only the supplied screenshots and audit evidence. Do not browse or infer unseen facts. Contact sheets map to the exact filenames in context. Keep visual observations separate from script-audit findings; cite the source and concrete user impact. If a cue is not shown, say it is not visible; absence of evidence is not a clean finding.
 
@@ -33,11 +33,11 @@ Factor guidance:
 - Broken images: use the script audit for confirmed customer-facing image failures. One confirmed visible failure is moderate; two or more, or one prominent failure, is severe. Transient cancellations, unattributed requests, and unresolved evidence alone are not confirmed failures. A complete lazy-image scan or sufficient sample with no confirmed failures supports none. If screenshot_fallback_allowed=true, inspect the supplied images: when no broken-image placeholder or clearly empty image slot is visible, assess none based on the shown views and name the coverage limit. Do not mark uncertain solely because the audit has ambiguous/unattributed requests or a nonzero reported count. Never mark this factor not_applicable.
 - Interactions: use tested script-audit controls only. A failed customer-facing control can be rated; no safe controls means not_applicable; discovered but untested controls mean uncertain. Do not infer that controls work because none were tested.
 
-Version-specific deterministic additions applied by Python: displayed copyright 1–2 years old adds 5; more than 2 years old adds 15; if that old year accompanies moderate/severe dated styling, add 20 more. A final page confirmed HTTP-only adds 55. Confirmed pervasive mobile content-image clipping can raise the total to at least 75; confirmed responsive header hitbox overlap can raise it to at least 50. These require the supplied audit evidence; do not infer them visually.
+Version-specific deterministic additions applied by Python: displayed copyright 1–2 years old adds 5; more than 2 years old adds 15, with no extra corroboration points. Moderate dated styling requires two distinct dated-pattern families across two major areas and concrete user impact; severe requires three such families. A final page confirmed HTTP-only adds 55. Confirmed pervasive mobile content-image clipping can raise the total to at least 75; confirmed responsive header hitbox overlap can raise it to at least 50. These require the supplied audit evidence; do not infer them visually. Probe errors are inconclusive and contribute no defect points. Hero media is present if any viewport confirms it, absent only if every viewport confirms absence, and uncertain otherwise.
 
 Python sums factor and applicable audit points (capped at 100) and assigns Pass 0–49, Medium 50–74, High 75–100. Any required uncertain factor makes the result uncertain. Return factor evidence only; Python is the sole score/verdict authority."""
 
-DUCKAI_FINAL_INSTRUCTIONS = """Use the fixed-factors-v25 rubric and all candidate context fragments with the attached screenshots. Combine repeated context fragments without dropping evidence. Return concise plain text under 3000 characters; preserve all seven factor decisions and the four viewport observations.
+DUCKAI_FINAL_INSTRUCTIONS = """Use the fixed-factors-v26 rubric and all candidate context fragments with the attached screenshots. Combine repeated context fragments without dropping evidence. Return concise plain text under 3000 characters; preserve all seven factor decisions and the four viewport observations.
 
 First put exactly `Confidence: low|medium|high` on its own line. Then return exactly one line for each factor, before other descriptive sections: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. Format: `Factor: assessed (none|minor|moderate|severe) — specific evidence. Source=screenshots|script_audit|screenshots_and_script_audit` or `Factor: uncertain — reason. Source=...`. Use not_applicable only where allowed. Rate a visible hero from the screenshot even if automated hero_media status is uncertain. If screenshot_fallback_allowed=true for broken images, classify only visible screenshot evidence; ambiguous request failures alone do not require uncertain.
 

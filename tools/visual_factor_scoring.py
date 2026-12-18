@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 
-ASSESSMENT_VERSION = "fixed-factors-v25"
+ASSESSMENT_VERSION = "fixed-factors-v26"
 
 FACTORS = {
     "hero_imagery": "Hero imagery",
@@ -19,7 +19,8 @@ SEVERITY_POINTS = {"none": 0, "minor": 5, "moderate": 25, "severe": 50}
 DESIGN_FRESHNESS_POINTS = {"none": 0, "minor": 5, "moderate": 50, "severe": 60}
 STALE_COPYRIGHT_POINTS_OVER_TWO_YEARS = 15
 STALE_COPYRIGHT_POINTS_ONE_OR_TWO_YEARS = 5
-DATED_STYLE_OLD_COPYRIGHT_BONUS = 20
+# Copyright age is a secondary technical cue. It does not add a second design bonus.
+DATED_STYLE_OLD_COPYRIGHT_BONUS = 0
 HTTP_ONLY_TRANSPORT_POINTS = 55
 RESPONSIVE_NAVIGATION_MEDIUM_FLOOR = 50
 # Interaction audit findings support redesign triage, but should not outweigh
@@ -461,6 +462,13 @@ def enforce_script_audit_evidence(factors: dict, audit: dict, screenshots_availa
         }
     mobile_navigation = audit.get("mobile_navigation_audit") or {}
     mobile_navigation_status = mobile_navigation.get("status")
+    if mobile_navigation_status in {"inconclusive", "probe_error", "probe_unresolved", "rate_limited"}:
+        factors["interactions"] = {
+            "state": "not_applicable", "severity": None, "source": "script_audit",
+            "evidence": ("The mobile-navigation probe did not produce a confirmed site behavior result; "
+                         "an automation timeout or probe error is not scored as a website defect."),
+        }
+        return factors
     interaction_audit = (audit.get("broken_links_and_interactions") or {}).get("interactions") or {}
     interaction_findings = interaction_audit.get("findings") or []
     remaining_controls = (int(interaction_audit.get("available_count", 0) or 0)
@@ -564,6 +572,53 @@ def apply_responsive_navigation_audit(factors: dict, audit: dict | None) -> bool
     return True
 
 
+_DATED_PATTERN_FAMILIES = {
+    "color_blocking": ("color blocking", "saturated color", "colored section", "colour blocking"),
+    "decorative_type": ("decorative typography", "traditional typography", "serif", "script lettering", "decorative lettering"),
+    "navigation_controls": ("navigation", "nav styling", "navigation controls", "menu controls"),
+    "rigid_layout": ("fixed-width", "fixed width", "rigid layout", "constrained column", "narrow column", "legacy layout"),
+    "graphics_effects": ("drop shadow", "heavy shadow", "beveled", "bevel", "gloss", "3d", "ornamental border", "dated graphic", "dated logo"),
+    "gallery_treatment": ("gallery framing", "framed photographs", "gallery dividers", "dated gallery", "image-card styling"),
+    "content_density": ("dense content", "cramped content", "undersized controls", "small controls", "crowded content"),
+}
+_DATED_AREAS = {
+    "header/navigation", "hero", "main content", "gallery/portfolio", "services", "footer/contact",
+}
+
+
+def enforce_design_freshness_evidence(factors: dict) -> dict:
+    """Downgrade datedness claims that lack distinct, cross-area visual evidence."""
+    item = factors.get("design_freshness")
+    if not isinstance(item, dict) or item.get("state") != "assessed":
+        return {"applied": False, "reason": "not_assessed"}
+    severity = str(item.get("severity") or "").casefold()
+    if severity not in {"moderate", "severe"}:
+        return {"applied": False, "reason": "below_moderate"}
+    evidence = str(item.get("evidence") or "")
+    patterns_match = re.search(r"dated patterns:\s*(.*?)(?=;\s*major areas:|$)", evidence, re.I | re.S)
+    areas_match = re.search(r"major areas:\s*(.*?)(?=;\s*impact:|$)", evidence, re.I | re.S)
+    impact_match = re.search(r"impact:\s*(.*?)(?=;\s*source=|$)", evidence, re.I | re.S)
+    patterns = [part.strip().casefold() for part in (patterns_match.group(1) if patterns_match else "").split(";")
+                if part.strip() and part.strip().casefold() != "none"]
+    areas = {part.strip().casefold() for part in (areas_match.group(1) if areas_match else "").split(";")
+             if part.strip() and part.strip().casefold() != "none"}
+    families = {family for pattern in patterns for family, terms in _DATED_PATTERN_FAMILIES.items()
+                if any(term in pattern for term in terms)}
+    has_impact = bool(impact_match and len(re.findall(r"\b\w+\b", impact_match.group(1))) >= 4)
+    moderate_supported = len(families) >= 2 and len(areas & _DATED_AREAS) >= 2 and has_impact
+    severe_supported = len(families) >= 3 and len(areas & _DATED_AREAS) >= 2 and has_impact
+    if severity == "moderate" and moderate_supported or severity == "severe" and severe_supported:
+        return {"applied": False, "reason": "evidence_meets_threshold", "pattern_families": sorted(families),
+                "major_areas": sorted(areas & _DATED_AREAS)}
+    new_severity = "moderate" if severity == "severe" and moderate_supported else "minor"
+    item["severity"] = new_severity
+    reason = ("severe requires three distinct dated-pattern families across two major areas and concrete user impact; "
+              "moderate requires two distinct families across two major areas and concrete user impact")
+    item["evidence"] = evidence.rstrip() + f" Rubric safeguard: severity reduced to {new_severity}; {reason}."
+    return {"applied": True, "from": severity, "to": new_severity, "reason": reason,
+            "pattern_families": sorted(families), "major_areas": sorted(areas & _DATED_AREAS)}
+
+
 def normalize_and_score(
     factors: dict,
     audit: dict | None = None,
@@ -572,6 +627,7 @@ def normalize_and_score(
 ) -> dict:
     """Validate factor evidence and apply deterministic floors for major redesign signals."""
     factors = dict(factors or {})
+    design_freshness_adjustment = enforce_design_freshness_evidence(factors)
     hero_video_present = apply_first_view_video_overrides(factors, audit or {})
     responsive_navigation_confirmed = apply_responsive_navigation_audit(factors, audit or {})
     hero = (audit or {}).get("hero_media") or {}
@@ -662,9 +718,8 @@ def normalize_and_score(
         else:
             points[key] = SEVERITY_POINTS[item["severity"]]
 
-    # An old displayed copyright date is separate, source-backed evidence.
-    # When it accompanies moderate/severe dated styling, its corroboration
-    # bonus raises the combined score without assigning design severity alone.
+    # An old displayed copyright date is separate, source-backed supporting evidence.
+    # It does not corroborate visual severity or stack a second design bonus.
     dated_design_floor_points = 0
     copyright_signal = (audit or {}).get("copyright_footer_signal") or {}
     current_year = copyright_signal.get("current_year")
@@ -679,12 +734,7 @@ def normalize_and_score(
         else STALE_COPYRIGHT_POINTS_ONE_OR_TWO_YEARS if any(age > 0 for age in year_ages)
         else 0
     )
-    dated_style_severity = (normalized.get("design_freshness") or {}).get("severity")
-    dated_style_corroboration_points = (
-        DATED_STYLE_OLD_COPYRIGHT_BONUS
-        if stale_copyright_is_old and dated_style_severity in {"moderate", "severe"}
-        else 0
-    )
+    dated_style_corroboration_points = 0
     if hero_absence_points:
         # The missing first-view image/video is one named issue. It replaces a
         # weaker model rating for that same root cause and never double-counts it.
@@ -758,6 +808,7 @@ def normalize_and_score(
             "hero_media_status": hero_status,
             "hero_video_present": hero_video_present,
             "dated_design_floor_points": dated_design_floor_points,
+            "design_freshness_adjustment": design_freshness_adjustment,
             "stale_copyright_points": stale_copyright_points,
             "dated_style_corroboration_points": dated_style_corroboration_points,
             "responsive_navigation_floor_points": responsive_navigation_floor_points,
