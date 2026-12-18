@@ -48,6 +48,11 @@ on:
         required: true
         default: false
         type: boolean
+      large_four_chunk_with_images:
+        description: "Send the saved large review prompt as four messages with its three saved screenshot images (one diagnostic replicate)"
+        required: true
+        default: false
+        type: boolean
       review_artifact_run_id:
         description: "Completed visual-review run whose saved prompt/context artifact should be used for the text-only diagnostic"
         required: false
@@ -142,8 +147,8 @@ jobs:
             --candidate-id "$REVIEW_CANDIDATE_ID" \
             --output-dir artifacts/chatgpt-xvfb-probe/website-review
 
-      - name: Download saved visual-review artifact for text-only diagnostic
-        if: inputs.large_four_chunk_text_only
+      - name: Download saved visual-review artifact for chunked diagnostic
+        if: inputs.large_four_chunk_text_only || inputs.large_four_chunk_with_images
         uses: actions/download-artifact@v7
         with:
           name: ${{ inputs.review_artifact_name }}
@@ -152,8 +157,10 @@ jobs:
           path: artifacts/chatgpt-xvfb-probe/saved-review-source
 
       - name: Normalize saved visual-review artifact layout
-        if: inputs.large_four_chunk_text_only
+        if: inputs.large_four_chunk_text_only || inputs.large_four_chunk_with_images
         shell: bash
+        env:
+          LARGE_FOUR_CHUNK_WITH_IMAGES: ${{ inputs.large_four_chunk_with_images }}
         run: |
           SOURCE_DIR="artifacts/chatgpt-xvfb-probe/saved-review-source"
           TARGET_DIR="artifacts/chatgpt-xvfb-probe/website-review"
@@ -168,6 +175,15 @@ jobs:
             fi
             cp "$SOURCE_DIR/$filename" "$TARGET_DIR/$filename"
           done
+          if [[ "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" ]]; then
+            for filename in desktop_top.jpg desktop_review_sheet.jpg mobile_review_sheet.jpg; do
+              if [[ ! -f "$SOURCE_DIR/$filename" ]]; then
+                echo "Downloaded visual-review artifact is missing screenshot $filename under $SOURCE_DIR" >&2
+                exit 1
+              fi
+              cp "$SOURCE_DIR/$filename" "$TARGET_DIR/$filename"
+            done
+          fi
 
       - name: Submit prompt with the ChatGPT runner under Xvfb
         id: probe
@@ -179,6 +195,7 @@ jobs:
           THREE_MESSAGE_SMOKE: ${{ inputs.three_message_smoke }}
           REVIEW_SAVED_CANDIDATE: ${{ inputs.review_saved_candidate }}
           LARGE_FOUR_CHUNK_TEXT_ONLY: ${{ inputs.large_four_chunk_text_only }}
+          LARGE_FOUR_CHUNK_WITH_IMAGES: ${{ inputs.large_four_chunk_with_images }}
         run: |
           python - <<'PY'
           import os
@@ -189,16 +206,19 @@ jobs:
           three_message_smoke = os.environ["THREE_MESSAGE_SMOKE"].lower() == "true"
           review_candidate = os.environ["REVIEW_SAVED_CANDIDATE"].lower() == "true"
           large_text_only = os.environ["LARGE_FOUR_CHUNK_TEXT_ONLY"].lower() == "true"
+          large_with_images = os.environ["LARGE_FOUR_CHUNK_WITH_IMAGES"].lower() == "true"
           chunked_smoke = four_message_smoke or three_message_smoke
           if four_message_smoke and three_message_smoke:
               raise SystemExit("Choose either three-message or four-message smoke mode")
-          if sum((attach_image, review_candidate, large_text_only)) > 1:
-              raise SystemExit("Choose only one of Attach test image, Review saved candidate, or Large text-only review")
-          if chunked_smoke and (attach_image or review_candidate or large_text_only):
+          if sum((attach_image, review_candidate, large_text_only, large_with_images)) > 1:
+              raise SystemExit("Choose only one of Attach test image, Review saved candidate, Large text-only review, or Large review with images")
+          if chunked_smoke and (attach_image or review_candidate or large_text_only or large_with_images):
               raise SystemExit("Chunked smoke mode is text-only; disable image and saved-candidate options")
           review_dir = root / "website-review"
-          if large_text_only and (not (review_dir / "prompt.txt").is_file() or not (review_dir / "instructions.txt").is_file() or not (review_dir / "candidate-context.json").is_file()):
+          if (large_text_only or large_with_images) and (not (review_dir / "prompt.txt").is_file() or not (review_dir / "instructions.txt").is_file() or not (review_dir / "candidate-context.json").is_file()):
               raise SystemExit("Downloaded review artifact is missing prompt, instructions, or candidate context")
+          if large_with_images and any(not (review_dir / filename).is_file() for filename in ("desktop_top.jpg", "desktop_review_sheet.jpg", "mobile_review_sheet.jpg")):
+              raise SystemExit("Downloaded review artifact is missing one or more screenshots")
           message_count = 3 if three_message_smoke else 4
           prompt = (
               f"We are testing a {message_count}-message guest chat. After receiving all "
@@ -206,7 +226,7 @@ jobs:
               "reply with the exact token CHATGPT_CHUNK_SMOKE_OK."
               if chunked_smoke else
               (review_dir / "prompt.txt").read_text(encoding="utf-8").strip()
-              if review_candidate or large_text_only else
+              if review_candidate or large_text_only or large_with_images else
               "Inspect the attached screenshot and return exactly this JSON: "
               "{\"visible_code\":\"...\",\"circle_color\":\"...\"}. "
               "If you cannot access the image, return {\"error\":\"image_not_accessible\"}. Do not guess."
@@ -216,7 +236,7 @@ jobs:
               "Return exactly CHATGPT_CHUNK_SMOKE_OK and no other text."
               if chunked_smoke else
               (review_dir / "instructions.txt").read_text(encoding="utf-8").strip()
-              if review_candidate or large_text_only else
+              if review_candidate or large_text_only or large_with_images else
               "Read the attached screenshot. Answer only from visible image content."
               if attach_image else
               "Use ChatGPT web search when the prompt asks for current local businesses. "
@@ -234,29 +254,41 @@ jobs:
             image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/mobile_top.jpg)
             image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/mobile_mid.jpg)
           fi
+          if [[ "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" ]]; then
+            image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/desktop_top.jpg)
+            image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/desktop_review_sheet.jpg)
+            image_args+=(--image-file artifacts/chatgpt-xvfb-probe/website-review/mobile_review_sheet.jpg)
+            echo "Large prompt image diagnostic: one replicate, four messages, three saved screenshots."
+          fi
           if [[ "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
             echo "Large prompt text-only diagnostic: one replicate, four messages, zero screenshot attachments."
           fi
           context_args=()
-          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
+          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" || "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" ]]; then
             context_args+=(--context-file artifacts/chatgpt-xvfb-probe/website-review/candidate-context.json)
           fi
           response_contract_args=()
-          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
+          if [[ "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" || "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" ]]; then
             response_contract_args+=(--expect-review-score)
           fi
           chunk_args=()
-          if [[ "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
+          if [[ "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" || "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" ]]; then
             chunk_args+=(--dedupe-review-prompt --chunks 4 --chunk-mode finalize_on_last_chunk)
           elif [[ "$THREE_MESSAGE_SMOKE" == "true" ]]; then
             chunk_args+=(--chunks 3 --chunk-mode finalize_on_last_chunk)
           elif [[ "$FOUR_MESSAGE_SMOKE" == "true" ]]; then
             chunk_args+=(--chunks 4 --chunk-mode finalize_on_last_chunk)
           fi
+          stage_name=chatgpt_runner_check
+          if [[ "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ]]; then
+            stage_name=chatgpt_chunk_text_only_diagnostic
+          elif [[ "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" ]]; then
+            stage_name=chatgpt_chunk_with_images_diagnostic
+          fi
           set +e
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
             python tools/chatgpt_file_playwright_anonymous_ci.py \
-              --stage-name chatgpt_chunk_text_only_diagnostic \
+              --stage-name "$stage_name" \
               --input-file artifacts/chatgpt-xvfb-probe/prompt.txt \
               --instructions-file artifacts/chatgpt-xvfb-probe/instructions.txt \
               "${context_args[@]}" \
@@ -281,7 +313,7 @@ jobs:
               --response artifacts/chatgpt-xvfb-probe/response.md \
               --metadata artifacts/chatgpt-xvfb-probe/metadata.json \
               --output artifacts/chatgpt-xvfb-probe/probe-result.json || probe_rc=$?
-          elif [[ "$probe_rc" -eq 0 && ( "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" ) ]]; then
+          elif [[ "$probe_rc" -eq 0 && ( "$REVIEW_SAVED_CANDIDATE" == "true" || "$LARGE_FOUR_CHUNK_TEXT_ONLY" == "true" || "$LARGE_FOUR_CHUNK_WITH_IMAGES" == "true" ) ]]; then
             python tools/validate_chatgpt_visual_review.py \
               --response artifacts/chatgpt-xvfb-probe/response.md \
               --metadata artifacts/chatgpt-xvfb-probe/metadata.json \
