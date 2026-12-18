@@ -30,7 +30,7 @@ class DuckAICuePromptTests(unittest.TestCase):
         self.assertIn("scroll-sequence jumps", rubric)
         self.assertNotIn("NIM v9 inspired cue checklist", rubric)
         self.assertTrue(all(len(message) <= DUCKAI_MAX_MESSAGE_CHARS for _, message in messages))
-        self.assertIn("Cue audit:", messages[-1][1])
+        self.assertIn("Desktop top observations", messages[-1][1])
 
 
 if __name__ == "__main__":
