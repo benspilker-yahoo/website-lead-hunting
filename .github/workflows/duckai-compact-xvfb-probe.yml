@@ -13,15 +13,20 @@ on:
         required: true
         default: "visual-review-50187161314-cal-001-aceoneelectricians_com"
         type: string
+  workflow_call:
+    inputs:
+      review_artifact_run_id:
+        description: "Completed visual-review run containing the prompt, context, and saved screenshots"
+        required: true
+        type: string
+      review_artifact_name:
+        description: "Visual-review artifact to reuse for each replicate"
+        required: true
+        type: string
 
 permissions:
   actions: read
   contents: read
-
-concurrency:
-  group: duckai-compact-xvfb-probe-${{ github.ref }}
-  queue: max
-  cancel-in-progress: false
 
 jobs:
   probe:
@@ -47,6 +52,8 @@ jobs:
 
       - name: Check out repository
         uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
 
       - name: Install pinned Python dependencies
         run: |
