@@ -131,8 +131,8 @@ jobs:
               --user-data-dir "tmp/duckai-compact-probe-profile-$REPLICATE" \
               --expect-review-score \
               --no-response-followup \
-              --wait-seconds 70 \
-              --timeout-ms 120000 \
+              --wait-seconds 180 \
+              --timeout-ms 240000 \
               --post-response-wait-seconds 2 \
               --response-settle-seconds 2 \
               --max-settle-wait-seconds 30 \
