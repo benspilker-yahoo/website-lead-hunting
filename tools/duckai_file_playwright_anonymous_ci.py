@@ -54,22 +54,22 @@ def compact_candidate_context(context: dict) -> dict:
         return {key: mapping[key] for key in keys if key in mapping and mapping[key] not in (None, "", [], {})}
 
     compact_audit = {
-        "site_availability": pick(audit.get("site_availability"), ("status", "source", "evidence")),
+        "availability": pick(audit.get("site_availability"), ("status", "source", "evidence")),
         "signals": pick(audit.get("signals"), ("no_https",)),
-        "hero_media": {
+        "hero": {
             "status": (audit.get("hero_media") or {}).get("status"),
             "desktop": pick((audit.get("hero_media") or {}).get("desktop"), ("status", "headline", "prominent_media_count")),
             "mobile": pick((audit.get("hero_media") or {}).get("mobile"), ("status", "headline", "prominent_media_count")),
         },
         "broken_images": pick(audit.get("broken_images"),
                               ("status", "failed_image_count", "reported_failed_image_count", "unresolved_image_count", "images", "unresolved_images")),
-        "copyright_footer_signal": pick(audit.get("copyright_footer_signal"),
-                                        ("status", "displayed_years", "older_years", "current_year")),
-        "responsive_navigation_audit": pick(audit.get("responsive_navigation_audit"),
-                                             ("status", "viewports_tested", "confirmed_overlap_count", "findings")),
-        "mobile_navigation_audit": pick(audit.get("mobile_navigation_audit"),
-                                        ("status", "viewport", "evidence")),
-        "mobile_content_overflow": mobile_content_overflow_audit(audit),
+        "copyright": pick(audit.get("copyright_footer_signal"),
+                           ("status", "displayed_years", "older_years", "current_year")),
+        "responsive_nav": pick(audit.get("responsive_navigation_audit"),
+                                ("status", "viewports_tested", "confirmed_overlap_count", "findings")),
+        "mobile_nav": pick(audit.get("mobile_navigation_audit"),
+                            ("status", "viewport", "evidence")),
+        "mobile_overflow": mobile_content_overflow_audit(audit),
     }
     links = audit.get("broken_links_and_interactions") or {}
     interactions = links.get("interactions") or {}
@@ -84,15 +84,15 @@ def compact_candidate_context(context: dict) -> dict:
         for item in (context.get("screenshots") or [])
     ]
     return {
-        "candidate_id": context.get("candidate_id"),
-        "business_name": context.get("business_name"),
-        "website_url": context.get("website_url"),
-        "site_title": context.get("site_title"),
-        "upload_images": compact_images,
-        "source_screenshots": compact_screenshots,
-        "capture_limitations": context.get("capture_limitations") or [],
-        "user_reported_observation": context.get("user_reported_observation"),
-        "script_audit": compact_audit,
+        "id": context.get("candidate_id"),
+        "business": context.get("business_name"),
+        "url": context.get("website_url"),
+        "title": context.get("site_title"),
+        "images": compact_images,
+        "screenshots": compact_screenshots,
+        "limitations": context.get("capture_limitations") or [],
+        "user_note": context.get("user_reported_observation"),
+        "audit": compact_audit,
     }
 
 
