@@ -84,12 +84,13 @@ def capture_chrome_xvfb_views(url: str, base_dir: Path) -> dict:
         "fallback_reason": "Playwright main-document navigation returned HTTP 403",
         "website_url": safe_manifest_url,
         "browser_scroll_geometry_verified": False,
-        "mobile_user_agent_or_touch_emulation": False,
+        "mobile_user_agent_or_touch_emulation": True,
+        "mobile_emulation": manifests["mobile"].get("mobile_emulation"),
         "mobile_navigation_audit": "not_run",
         "viewports": manifests,
         "limitations": [
             "Top, mid, lower, and bottom are X11 viewport screenshots; exact document scroll offsets are not DOM-verified.",
-            "Mobile uses a 390x844 Chrome window without a mobile user agent or touch emulation.",
+            "Mobile uses a 390x844 Galaxy S24-class Android profile with mobile device metrics, user agent, and touch emulation; screenshots remain X11 captures.",
             "Browser DOM checks, broken-image checks, and mobile navigation interaction checks did not run.",
         ],
     }
@@ -147,6 +148,7 @@ def main() -> int:
     record["playwright_capture_error"] = prior_error
     record["capture_method"] = "google_chrome_xvfb_screenshot_fallback"
     record["capture_fallback_reason"] = "playwright_http_403"
+    record["mobile_emulation"] = fallback_manifest.get("mobile_emulation")
     record["site_check_status"] = "captured_screenshots_only"
     record["hero_media"] = {"status": "uncertain", "trigger_views": ["desktop", "mobile"]}
     record["visual_page_flow"] = {}
@@ -174,6 +176,7 @@ def main() -> int:
                           "site_checks": record["site_checks"]}
     record["chrome_xvfb_capture"] = {
             "manifest_path": manifest_path.relative_to(run_dir).as_posix(),
+        "mobile_emulation": fallback_manifest.get("mobile_emulation"),
         "viewports": {
             viewport: {
                 "top_path": (base_dir / viewport / manifest["views"]["top"]["file"])

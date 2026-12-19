@@ -16,6 +16,11 @@ from urllib.parse import urlsplit
 from playwright.async_api import async_playwright
 
 try:
+    from .mobile_emulation import mobile_context_options, mobile_emulation_metadata
+except ImportError:
+    from mobile_emulation import mobile_context_options, mobile_emulation_metadata
+
+try:
     from .site_audit import PageObserver, load_lazy_images, run_site_checks
     from .page_flow import inspect_page_flow
 except ImportError:
@@ -230,24 +235,10 @@ async def capture_run(args) -> int:
                                        "notes": target.get("human_review_note") or target.get("notes")}}
             desktop_context = await browser.new_context(ignore_https_errors=False,
                 viewport={"width": 1440, "height": 1000})
-            mobile_context = await browser.new_context(ignore_https_errors=False,
-                viewport={"width": 390, "height": 844}, device_scale_factor=1,
-                is_mobile=True, has_touch=True)
+            mobile_options = mobile_context_options(browser.version, ignore_https_errors=False)
+            mobile_context = await browser.new_context(**mobile_options)
             mobile_page = await mobile_context.new_page()
-            await mobile_page.add_init_script("""(() => {
-          const ensureViewport = () => {
-            if (!document.head) return;
-            let viewport = document.querySelector('meta[name="viewport"]');
-            if (!viewport) {
-              viewport = document.createElement('meta');
-              viewport.name = 'viewport';
-              document.head.appendChild(viewport);
-            }
-            viewport.content = 'width=device-width, initial-scale=1';
-          };
-          new MutationObserver(ensureViewport).observe(document, {childList: true, subtree: true});
-          ensureViewport();
-        })();""")
+            record["mobile_emulation"] = mobile_emulation_metadata(browser.version)
             desktop_page = await desktop_context.new_page()
             observer = PageObserver(desktop_page)
             try:
@@ -296,6 +287,7 @@ async def capture_run(args) -> int:
     manifest = {"run_key": run_dir.name, "run_type": "human_review_calibration_capture",
                 "created_at": now_iso(), "target_count": len(candidates),
                 "capture_method": "Playwright Chromium; per-site desktop and mobile full-page screenshots plus bounded desktop script audit",
+                "mobile_emulation": (candidates[0].get("mobile_emulation") if candidates else None),
                 "human_labels_are_not_sent_to_visual_model": True}
     (run_dir / "RUN_MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"run_key": run_dir.name, "candidate_count": len(candidates),

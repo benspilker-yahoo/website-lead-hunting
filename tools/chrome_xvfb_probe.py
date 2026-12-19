@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import os
@@ -13,6 +14,17 @@ import subprocess
 import tempfile
 import time
 from urllib.parse import urlparse, urlsplit, urlunsplit
+
+try:
+    from .mobile_emulation import (
+        MOBILE_DEVICE_SCALE_FACTOR, MOBILE_SCREEN, MOBILE_VIEWPORT,
+        chrome_cdp_user_agent_metadata, mobile_emulation_metadata, mobile_user_agent,
+    )
+except ImportError:
+    from mobile_emulation import (
+        MOBILE_DEVICE_SCALE_FACTOR, MOBILE_SCREEN, MOBILE_VIEWPORT,
+        chrome_cdp_user_agent_metadata, mobile_emulation_metadata, mobile_user_agent,
+    )
 
 
 ALLOWED_HOSTS = {
@@ -33,6 +45,57 @@ def capture(path: Path) -> dict:
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     dimensions = run("identify", "-format", "%wx%h", str(path)).stdout
     return {"file": path.name, "sha256": digest, "image_dimensions": dimensions}
+
+
+def wait_for_devtools_port(profile: Path, chrome: subprocess.Popen) -> int:
+    port_file = profile / "DevToolsActivePort"
+    for _ in range(60):
+        if chrome.poll() is not None:
+            raise RuntimeError(f"Chrome exited before enabling CDP (status {chrome.returncode})")
+        if port_file.is_file():
+            try:
+                return int(port_file.read_text(encoding="utf-8").splitlines()[0])
+            except (OSError, ValueError, IndexError):
+                pass
+        time.sleep(0.25)
+    raise RuntimeError("Chrome did not publish its local DevTools port")
+
+
+async def configure_mobile_emulation(port: int, url: str, chrome_version: str) -> None:
+    """Apply mobile metrics and Android identity before the page's first navigation."""
+    from playwright.async_api import async_playwright
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+        if not browser.contexts or not browser.contexts[0].pages:
+            raise RuntimeError("Chrome CDP did not expose the expected blank app page")
+        context = browser.contexts[0]
+        page = context.pages[0]
+        session = await context.new_cdp_session(page)
+        try:
+            await session.send("Emulation.setDeviceMetricsOverride", {
+                "width": MOBILE_VIEWPORT["width"],
+                "height": MOBILE_VIEWPORT["height"],
+                "screenWidth": MOBILE_SCREEN["width"],
+                "screenHeight": MOBILE_SCREEN["height"],
+                "deviceScaleFactor": MOBILE_DEVICE_SCALE_FACTOR,
+                "mobile": True,
+                "screenOrientation": {"angle": 0, "type": "portraitPrimary"},
+            })
+            await session.send("Emulation.setTouchEmulationEnabled", {
+                "enabled": True, "maxTouchPoints": 5,
+            })
+            await session.send("Network.setUserAgentOverride", {
+                "userAgent": mobile_user_agent(chrome_version),
+                "platform": "Android",
+                "acceptLanguage": "en-US,en;q=0.9",
+                "userAgentMetadata": chrome_cdp_user_agent_metadata(chrome_version),
+            })
+            await session.send("Page.enable")
+            await session.send("Page.navigate", {"url": url})
+        finally:
+            await session.detach()
+            await browser.close()
 
 
 def main() -> int:
@@ -59,12 +122,22 @@ def main() -> int:
     parts = urlsplit(args.url)
     safe_manifest_url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
     profile = Path(tempfile.mkdtemp(prefix="chrome-xvfb-profile-"))
-    chrome = subprocess.Popen([
+    chrome_version = run("google-chrome", "--version").stdout.strip()
+    mobile = args.viewport == "mobile"
+    chrome_url = "about:blank" if mobile else args.url
+    chrome_args = [
         "google-chrome", "--no-sandbox", "--disable-dev-shm-usage",
         "--no-first-run", "--no-default-browser-check",
         "--disable-session-crashed-bubble", "--user-data-dir=" + str(profile),
-        f"--window-size={args.width},{args.height}", "--kiosk", "--app=" + args.url,
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=os.environ.copy())
+        f"--window-size={args.width},{args.height}", "--kiosk", "--app=" + chrome_url,
+    ]
+    if mobile:
+        chrome_args.extend([
+            "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
+            "--remote-allow-origins=*",
+        ])
+    chrome = subprocess.Popen(chrome_args, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, env=os.environ.copy())
 
     try:
         window_id = None
@@ -79,6 +152,9 @@ def main() -> int:
         if window_id is None:
             raise RuntimeError("Could not find the visible Chrome window")
         run("xdotool", "windowactivate", "--sync", window_id, check=False)
+        if mobile:
+            port = wait_for_devtools_port(profile, chrome)
+            asyncio.run(configure_mobile_emulation(port, args.url, chrome_version))
         time.sleep(12)  # Allow ordinary page scripts and images to settle.
         run("xdotool", "mousemove", str(args.width // 2), str(args.height // 2))
 
@@ -113,11 +189,12 @@ def main() -> int:
             "url": safe_manifest_url,
             "viewport": args.viewport,
             "requested_screen_dimensions": f"{args.width}x{args.height}",
-            "capture_method": "Stock Google Chrome GUI under Xvfb; X11 root-window screenshots; xdotool keyboard/wheel scrolling",
+            "capture_method": "Stock Google Chrome GUI under Xvfb; local CDP mobile emulation/navigation; X11 screenshots and xdotool scrolling",
+            "mobile_emulation": mobile_emulation_metadata(chrome_version) if mobile else None,
             "views": views,
             "scroll_sequence": sequence,
             "limitations": [
-                "Mobile uses a narrow desktop Chrome window; no mobile user agent or touch emulation was applied.",
+                "Mobile uses a Galaxy S24-class Android Chrome user agent, mobile device metrics, and touch emulation through local CDP.",
                 "Scroll positions are driven by X11 input and are not DOM-verified; short pages can repeat views.",
                 "This probe does not run the assessment, broken-image audit, or mobile-navigation interaction audit.",
             ],

@@ -18,11 +18,13 @@ try:
         SiteCaptureHTTPError, capture, public_host, safe_url,
     )
     from .lead_hunt import score_signals
+    from .mobile_emulation import mobile_context_options, mobile_emulation_metadata
     from .page_flow import inspect_page_flow
     from .site_audit import PageObserver, load_lazy_images, run_site_checks
 except ImportError:
     from capture_human_high_calibration import SiteCaptureHTTPError, capture, public_host, safe_url
     from lead_hunt import score_signals
+    from mobile_emulation import mobile_context_options, mobile_emulation_metadata
     from page_flow import inspect_page_flow
     from site_audit import PageObserver, load_lazy_images, run_site_checks
 
@@ -117,19 +119,9 @@ async def capture_one(args: argparse.Namespace) -> dict:
         browser = await playwright.chromium.launch(headless=headless)
         desktop_context = await browser.new_context(ignore_https_errors=False,
             viewport={"width": 1440, "height": 1000})
-        mobile_context = await browser.new_context(ignore_https_errors=False,
-            viewport={"width": 390, "height": 844}, device_scale_factor=1,
-            is_mobile=True, has_touch=True)
-        await mobile_context.add_init_script("""(() => {
-          const ensureViewport = () => {
-            if (!document.head) return;
-            let viewport = document.querySelector('meta[name="viewport"]');
-            if (!viewport) { viewport = document.createElement('meta'); viewport.name = 'viewport'; document.head.appendChild(viewport); }
-            viewport.content = 'width=device-width, initial-scale=1';
-          };
-          new MutationObserver(ensureViewport).observe(document, {childList: true, subtree: true});
-          ensureViewport();
-        })();""")
+        mobile_options = mobile_context_options(browser.version, ignore_https_errors=False)
+        mobile_context = await browser.new_context(**mobile_options)
+        record["mobile_emulation"] = mobile_emulation_metadata(browser.version)
         desktop_page = await desktop_context.new_page()
         mobile_page = await mobile_context.new_page()
         observer = PageObserver(desktop_page)
@@ -232,6 +224,7 @@ async def capture_one(args: argparse.Namespace) -> dict:
     manifest = {"run_key": args.run_key, "run_type": "direct_url_assessment",
                 "created_at": now_iso(), "target_count": 1,
                 "capture_method": "Playwright Chromium desktop/mobile screenshots and bounded homepage script audit",
+                "mobile_emulation": record.get("mobile_emulation"),
                 "visual_review_dispatched": False,
                 "capture_status": "failed" if record.get("capture_error") else "loaded",
                 "capture_failure_class": record.get("capture_failure_class")}

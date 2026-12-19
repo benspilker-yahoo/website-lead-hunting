@@ -22,10 +22,12 @@ if __package__:
     from .site_audit import PageObserver, load_lazy_images, run_site_checks
     from .page_flow import inspect_page_flow
     from .apply_chrome_xvfb_fallback import capture_chrome_xvfb_views
+    from .mobile_emulation import mobile_context_options, mobile_emulation_metadata
 else:  # Supports the workflow's direct `python tools/lead_hunt.py` invocation.
     from site_audit import PageObserver, load_lazy_images, run_site_checks
     from page_flow import inspect_page_flow
     from apply_chrome_xvfb_fallback import capture_chrome_xvfb_views
+    from mobile_emulation import mobile_context_options, mobile_emulation_metadata
 
 
 
@@ -599,8 +601,9 @@ async def page_metrics(page) -> dict:
     }""")
 
 
-async def assess_site(page, result: dict, query: dict, run_dir: Path,
-                      public_host_cache: dict[str, bool], logger: BehaviorLogger | None = None) -> dict:
+async def assess_site(page, mobile_page, result: dict, query: dict, run_dir: Path,
+                      public_host_cache: dict[str, bool], mobile_profile: dict,
+                      logger: BehaviorLogger | None = None) -> dict:
     url = result["url"]
     requested_host = result["domain"]
     if requested_host not in public_host_cache:
@@ -703,6 +706,7 @@ async def assess_site(page, result: dict, query: dict, run_dir: Path,
                     "site_title": "",
                     "capture_method": "google_chrome_xvfb_screenshot_fallback",
                     "capture_fallback_reason": "playwright_http_403",
+                    "mobile_emulation": fallback_manifest.get("mobile_emulation"),
                     "playwright_http_status": 403,
                     "automated_priority": "uncertain",
                     "website_opportunity_score": None,
@@ -741,11 +745,12 @@ async def assess_site(page, result: dict, query: dict, run_dir: Path,
                                                  logger=logger, stage="desktop")
         shots["desktop"] = desktop
 
-        await page.set_viewport_size({"width": 390, "height": 844})
-        await page.wait_for_timeout(350)
-        metrics["mobile"] = await page_metrics(page)
-        metrics["mobile"]["pageFlow"] = await inspect_page_flow(page)
-        mobile = await screenshot_with_fallback(page, run_dir / "screenshots" / f"{stem}_mobile.png", 25000,
+        mobile_response = await mobile_page.goto(final_url, wait_until="domcontentloaded", timeout=25000)
+        await mobile_page.wait_for_timeout(350)
+        metrics["mobile"] = await page_metrics(mobile_page)
+        metrics["mobile"]["http_status"] = mobile_response.status if mobile_response else None
+        metrics["mobile"]["pageFlow"] = await inspect_page_flow(mobile_page)
+        mobile = await screenshot_with_fallback(mobile_page, run_dir / "screenshots" / f"{stem}_mobile.png", 25000,
                                                 logger=logger, stage="mobile")
         shots["mobile"] = mobile
         try:
@@ -756,6 +761,7 @@ async def assess_site(page, result: dict, query: dict, run_dir: Path,
                                       "error": f"{type(audit_error).__name__}: {audit_error}"[:500]}
         signals = score_signals(metrics)
         return {"site_check_status": "loaded", "domain": final_host, "final_url": final_url,
+                "mobile_emulation": mobile_profile,
                 "site_title": metrics.get("title", ""), "automated_priority": signals["automated_priority"],
                 "website_opportunity_score": signals["website_opportunity_score"],
                 "hero_media": signals["hero_media"],
@@ -775,6 +781,7 @@ async def assess_site(page, result: dict, query: dict, run_dir: Path,
         metrics["assessment_error"] = f"{type(exc).__name__}: {exc}"[:700]
         signals = score_signals(metrics)
         return {"site_check_status": "error", "domain": host_of(page.url) or requested_host,
+                "mobile_emulation": mobile_profile,
                 "final_url": page.url, "automated_priority": signals["automated_priority"],
                 "website_opportunity_score": signals["website_opportunity_score"],
                 "hero_media": signals["hero_media"],
@@ -1132,6 +1139,11 @@ async def run_chatgpt_batch(args: argparse.Namespace) -> int:
 
             await context.route("**/*", guard_local_navigation)
             page = await context.new_page()
+            mobile_profile = mobile_emulation_metadata(browser.version)
+            mobile_context = await browser.new_context(
+                **mobile_context_options(browser.version, locale="en-US"))
+            await mobile_context.route("**/*", guard_local_navigation)
+            mobile_page = await mobile_context.new_page()
             logger.emit("browser_ready", browser="playwright_chromium_headed", display="xvfb",
                         site_navigation="direct URL after ChatGPT extraction", result_link_clicks=0)
             for query in batch:
@@ -1190,7 +1202,8 @@ async def run_chatgpt_batch(args: argparse.Namespace) -> int:
                             result["candidate_domain"] = host
                         else:
                             eligible_sites += 1
-                            site = await assess_site(page, result, query, run_dir, public_host_cache, logger)
+                            site = await assess_site(page, mobile_page, result, query, run_dir,
+                                                     public_host_cache, mobile_profile, logger)
                             if site.get("domain") and site["domain"] in candidate_by_domain:
                                 result["result_disposition"] = "duplicate_domain"
                                 result["disposition_reason"] = "Redirected to a domain already assessed earlier in the run"
@@ -1236,6 +1249,7 @@ async def run_chatgpt_batch(args: argparse.Namespace) -> int:
                     records[idx] = row
                     save_run(run_dir, queries, records, candidates, manifest)
                     print(f"ChatGPT query {idx} failed: {row['error']}", file=sys.stderr, flush=True)
+            await mobile_context.close()
             await context.close()
             await browser.close()
     finally:
@@ -1331,6 +1345,11 @@ async def run_duckduckgo_batch(args: argparse.Namespace) -> int:
 
         await context.route("**/*", guard_local_navigation)
         page = await context.new_page()
+        mobile_profile = mobile_emulation_metadata(browser.version)
+        mobile_context = await browser.new_context(
+            **mobile_context_options(browser.version, locale="en-US"))
+        await mobile_context.route("**/*", guard_local_navigation)
+        mobile_page = await mobile_context.new_page()
         observe_ddg_requests(page, logger)
         logger.emit("browser_ready", browser="playwright_chromium_headed", display="xvfb",
                     page_count=len(context.pages), context_reused_for_direct_sites=True,
@@ -1426,7 +1445,8 @@ async def run_duckduckgo_batch(args: argparse.Namespace) -> int:
                         result["candidate_domain"] = host
                     else:
                         eligible_sites += 1
-                        site = await assess_site(page, result, query, run_dir, public_host_cache, logger)
+                        site = await assess_site(page, mobile_page, result, query, run_dir,
+                                                 public_host_cache, mobile_profile, logger)
                         if site.get("domain") and site["domain"] in candidate_by_domain:
                             result["result_disposition"] = "duplicate_domain"
                             result["disposition_reason"] = "Redirected to a domain already assessed earlier in the run"
@@ -1473,6 +1493,7 @@ async def run_duckduckgo_batch(args: argparse.Namespace) -> int:
                 records[idx] = row
                 save_run(run_dir, queries, records, candidates, manifest)
                 print(f"Query {idx} failed: {row['error']}", file=sys.stderr, flush=True)
+        await mobile_context.close()
         await context.close()
         await browser.close()
     logger.close()
