@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the identical three-image upload set used by ChatGPT and Duck.ai."""
+"""Build a shared upload set that stays within Duck.ai's three-image limit."""
 from __future__ import annotations
 
 import argparse
@@ -50,12 +50,61 @@ def make_view_sheet(review_dir: Path, viewport: str, views: list[dict], filename
         sheet.save(target, format="JPEG", quality=90, optimize=True)
         return {
             "filename": target.name,
+            "viewport": viewport,
             "covers": covers,
             "dimensions": {"width": width, "height": height},
         }
     finally:
         sheet.close()
         for _, image in images:
+            image.close()
+
+
+def combine_view_sheets(review_dir: Path, sheets: list[dict], filename: str) -> dict:
+    """Combine desktop/mobile scroll sheets while keeping both top views standalone."""
+    if not sheets:
+        raise ValueError("At least one scroll-view sheet is required")
+    opened = []
+    for item in sheets:
+        path = review_dir / item["filename"]
+        if not path.is_file():
+            raise FileNotFoundError(f"Missing scroll-view sheet: {path}")
+        opened.append((item, Image.open(path).convert("RGB")))
+
+    width = max(image.width for _, image in opened)
+    banner = 42
+    gap = 12
+    height = sum(image.height + banner for _, image in opened) + gap * (len(opened) - 1)
+    combined = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(combined)
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", 22)
+    except OSError:
+        font = ImageFont.load_default()
+
+    y = 0
+    covers = []
+    try:
+        for index, (item, image) in enumerate(opened):
+            label = f"{str(item['viewport']).upper()} SCROLL VIEWS"
+            draw.rectangle((0, y, width, y + banner), fill="#162536")
+            draw.text((14, y + 8), label, fill="white", font=font)
+            y += banner
+            combined.paste(image, ((width - image.width) // 2, y))
+            y += image.height
+            if index < len(opened) - 1:
+                y += gap
+            covers.extend(item["covers"])
+        target = review_dir / filename
+        combined.save(target, format="JPEG", quality=90, optimize=True)
+        return {
+            "filename": target.name,
+            "covers": covers,
+            "dimensions": {"width": width, "height": height},
+        }
+    finally:
+        combined.close()
+        for _, image in opened:
             image.close()
 
 
@@ -72,17 +121,18 @@ def prepare_upload_set(review_dir: Path) -> list[dict]:
         raise ValueError("Desktop top screenshot is missing from candidate context")
 
     uploads: list[dict] = []
+    scroll_sheets: list[dict] = []
     desktop_views = [item for item in source_screenshots if item.get("viewport") == "desktop"]
     desktop_rest = [item for item in desktop_views if item.get("view") != "top"]
     if desktop_rest:
-        uploads.append(make_view_sheet(review_dir, "desktop", desktop_rest, "desktop_review_sheet.jpg"))
+        scroll_sheets.append(make_view_sheet(review_dir, "desktop", desktop_rest, "desktop_review_sheet.jpg"))
     desktop_top_path = review_dir / desktop_top["filename"]
     if not desktop_top_path.is_file():
         raise FileNotFoundError(f"Missing desktop top screenshot: {desktop_top_path}")
     with Image.open(desktop_top_path) as image:
         dimensions = {"width": image.width, "height": image.height}
-    uploads.insert(0, {"filename": desktop_top["filename"], "covers": [desktop_top["filename"]],
-                       "dimensions": dimensions})
+    uploads.append({"filename": desktop_top["filename"], "covers": [desktop_top["filename"]],
+                    "dimensions": dimensions})
 
     mobile_views = [item for item in source_screenshots if item.get("viewport") == "mobile"]
     mobile_top = by_view.get(("mobile", "top"))
@@ -96,11 +146,13 @@ def prepare_upload_set(review_dir: Path) -> list[dict]:
                         "dimensions": mobile_dimensions})
         mobile_rest = [item for item in mobile_views if item.get("view") != "top"]
         if mobile_rest:
-            uploads.append(make_view_sheet(review_dir, "mobile", mobile_rest, "mobile_review_sheet.jpg"))
+            scroll_sheets.append(make_view_sheet(review_dir, "mobile", mobile_rest, "mobile_review_sheet.jpg"))
     elif mobile_views:
-        uploads.append(make_view_sheet(review_dir, "mobile", mobile_views, "mobile_review_sheet.jpg"))
-    if len(uploads) > 4:
-        raise ValueError(f"Shared provider upload set must contain at most four images, got {len(uploads)}")
+        scroll_sheets.append(make_view_sheet(review_dir, "mobile", mobile_views, "mobile_review_sheet.jpg"))
+    if scroll_sheets:
+        uploads.append(combine_view_sheets(review_dir, scroll_sheets, "combined_scroll_views.jpg"))
+    if len(uploads) > 3:
+        raise ValueError(f"Shared provider upload set must contain at most three images, got {len(uploads)}")
 
     covered = [filename for image in uploads for filename in image["covers"]]
     source_names = [item["filename"] for item in source_screenshots]

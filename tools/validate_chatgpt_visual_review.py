@@ -152,7 +152,7 @@ def main() -> int:
             len(expected_upload_names) == len(upload_images)
             and len(covered_upload_names) == len(set(covered_upload_names))
             and set(covered_upload_names) == expected_names
-            and 1 <= len(upload_images) <= 4
+            and 1 <= len(upload_images) <= 3
         )
     else:
         expected_upload_names = expected_names

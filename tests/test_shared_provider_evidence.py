@@ -9,7 +9,7 @@ from tools.prepare_shared_provider_evidence import prepare_upload_set
 
 
 class SharedProviderEvidenceTests(unittest.TestCase):
-    def test_four_uploads_keep_both_top_views_standalone_and_cover_every_capture(self):
+    def test_three_uploads_keep_both_top_views_standalone_and_cover_every_capture(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             review_dir = Path(temp_dir)
             screenshots = []
@@ -28,13 +28,15 @@ class SharedProviderEvidenceTests(unittest.TestCase):
             uploads = prepare_upload_set(review_dir)
             covered = [name for item in uploads for name in item["covers"]]
 
-            self.assertEqual(len(uploads), 4)
+            self.assertEqual(len(uploads), 3)
             self.assertEqual(set(covered), {item["filename"] for item in screenshots})
             self.assertEqual(len(covered), len(set(covered)))
             self.assertTrue((review_dir / "desktop_review_sheet.jpg").is_file())
             self.assertTrue((review_dir / "mobile_review_sheet.jpg").is_file())
+            self.assertTrue((review_dir / "combined_scroll_views.jpg").is_file())
             self.assertEqual(uploads[0]["filename"], "desktop_top.jpg")
-            self.assertEqual(uploads[2]["filename"], "mobile_top.jpg")
+            self.assertEqual(uploads[1]["filename"], "mobile_top.jpg")
+            self.assertEqual(uploads[2]["filename"], "combined_scroll_views.jpg")
             context = json.loads((review_dir / "candidate-context.json").read_text(encoding="utf-8"))
             self.assertEqual(context["upload_images"], uploads)
 
