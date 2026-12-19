@@ -948,6 +948,7 @@ jobs:
                   --metadata "$SESSION_DIR/metadata.json" \
                   --context "$REVIEW_DIR/website-review/candidate-context.json" \
                   --output "$SESSION_DIR/review-result.json" \
+                  --provider Duck.ai \
                   > "$SESSION_DIR/validation.log" 2>&1 || review_rc=$?
               fi
 
@@ -998,6 +999,7 @@ jobs:
           python tools/aggregate_visual_review_replicates.py \
             --attempt-root "$ATTEMPT_ROOT" \
             --replicate-count "$REPLICATE_COUNT" \
+            --mean-on-disagreement \
             --output "$REVIEW_DIR/website-review/duckai-review-result.json" \
             > "$REVIEW_DIR/duckai-replicate-aggregation.json" || true
           python - "$REVIEW_DIR/website-review/duckai-review-result.json" <<'PY'

@@ -211,15 +211,20 @@ def has_specific_scored_factor_evidence(review: dict[str, Any]) -> bool:
     return False
 
 
-def choose_aggregate_values(scores: list[int], highest_evidence_supported: bool) -> dict[str, Any]:
-    """Use the maximum on large, evidence-backed disagreement; otherwise mean."""
+def choose_aggregate_values(
+    scores: list[int],
+    highest_evidence_supported: bool,
+    *,
+    allow_highest_override: bool = True,
+) -> dict[str, Any]:
+    """Aggregate scores, optionally requiring review instead of choosing a high outlier."""
     scores = [int(score) for score in scores]
     exact_mean = statistics.mean(scores)
     rounded_mean = int(exact_mean + 0.5)
     score_range = max(scores) - min(scores)
     trigger = score_range >= DISAGREEMENT_THRESHOLD_POINTS
     highest_index = max(range(len(scores)), key=scores.__getitem__)
-    applied = trigger and highest_evidence_supported
+    applied = trigger and highest_evidence_supported and allow_highest_override
     score = scores[highest_index] if applied else rounded_mean
     return {
         "score": score,
@@ -228,7 +233,7 @@ def choose_aggregate_values(scores: list[int], highest_evidence_supported: bool)
         "method": "highest_valid_replicate_on_range_gte_30" if applied else "arithmetic_mean_rounded_half_up",
         "disagreement_triggered": trigger,
         "override_applied": applied,
-        "disagreement_review_required": trigger and not highest_evidence_supported,
+        "disagreement_review_required": trigger and not applied,
         "selected_replicate": highest_index + 1 if applied else None,
         "selected_score": scores[highest_index] if applied else None,
         "evidence_supported": highest_evidence_supported,
@@ -236,12 +241,18 @@ def choose_aggregate_values(scores: list[int], highest_evidence_supported: bool)
     }
 
 
-def choose_aggregate_score(reviews: list[dict[str, Any]]) -> dict[str, Any]:
-    """Aggregate validated replicate reviews using the shared threshold rule."""
+def choose_aggregate_score(
+    reviews: list[dict[str, Any]],
+    *,
+    allow_highest_override: bool = True,
+) -> dict[str, Any]:
+    """Aggregate validated replicate reviews using the selected disagreement policy."""
     scores = [int(review["visual_opportunity_score"]) for review in reviews]
     highest_index = max(range(len(scores)), key=scores.__getitem__)
     evidence_supported = has_specific_scored_factor_evidence(reviews[highest_index])
-    aggregation = choose_aggregate_values(scores, evidence_supported)
+    aggregation = choose_aggregate_values(
+        scores, evidence_supported, allow_highest_override=allow_highest_override
+    )
     dated_identity = pervasive_dated_identity_summary(reviews)
     aggregation["pervasive_dated_identity"] = dated_identity
     aggregation["pervasive_dated_identity_floor_applied"] = dated_identity["applied"]

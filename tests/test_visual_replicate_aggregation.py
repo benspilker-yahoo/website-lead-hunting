@@ -75,6 +75,27 @@ class PervasiveDatedIdentityTests(unittest.TestCase):
         self.assertEqual(result["selected_replicate"], 1)
         self.assertEqual(result["method"], "highest_valid_replicate_on_range_gte_30")
 
+    def test_mean_policy_flags_large_disagreement_instead_of_selecting_highest(self):
+        winner = {
+            "scorecard_validation_status": "valid",
+            "visual_opportunity_score": 80,
+            "factor_assessments": {"image_quality": {
+                "state": "assessed", "source": "screenshots",
+                "evidence": ("The mobile_mid screenshot shows a visibly pixelated project photo "
+                             "with a poor crop in the portfolio area, weakening trust in the work."),
+            }},
+            "score_calibration": {"factor_points": {"image_quality": {"points": 50}}},
+        }
+        other = {"scorecard_validation_status": "valid", "visual_opportunity_score": 50}
+
+        result = choose_aggregate_score([winner, other, other], allow_highest_override=False)
+
+        self.assertEqual(result["score"], 60)
+        self.assertTrue(result["disagreement_triggered"])
+        self.assertTrue(result["disagreement_review_required"])
+        self.assertFalse(result["override_applied"])
+        self.assertIsNone(result["selected_replicate"])
+
 
 if __name__ == "__main__":
     unittest.main()

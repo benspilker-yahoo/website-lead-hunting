@@ -240,7 +240,12 @@ def apply_event(repo: Path, event: dict) -> dict:
             {"score": int(exact + 0.5), "range": max(scores) - min(scores),
              "method": "jev_arithmetic_mean_rounded_half_up",
              "disagreement_review_required": False, "override_applied": False}
-            if provider == "Jev" else choose_aggregate_values(scores, highest_evidence_supported)
+            if provider == "Jev"
+            else choose_aggregate_values(
+                scores,
+                highest_evidence_supported,
+                allow_highest_override=provider != "Duck.ai",
+            )
         )
         if provider == "Jev":
             aggregation["method"] = "jev_arithmetic_mean_rounded_half_up"

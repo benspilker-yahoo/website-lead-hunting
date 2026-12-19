@@ -10,7 +10,7 @@ from duckai_file_playwright_anonymous_ci import (
 
 
 class DuckAICuePromptTests(unittest.TestCase):
-    def test_nim_cues_are_deduplicated_inside_the_bounded_rubric_message(self):
+    def test_compact_v27_rubric_keeps_core_cues_without_score_anchors(self):
         context = {
             "candidate_id": "cal-001-example_com",
             "business_name": "Example",
@@ -24,15 +24,15 @@ class DuckAICuePromptTests(unittest.TestCase):
         rubric = messages[0][1]
         self.assertEqual(len(messages), 3)
         self.assertIn("ACK 1/3", rubric)
-        self.assertIn("Dated patterns:", rubric)
-        self.assertIn("Major areas: <named areas>; Impact:", rubric)
-        self.assertIn("bottom-detail views", rubric)
-        self.assertIn("opened-menu", rubric)
-        self.assertIn("scroll-sequence jumps", rubric)
-        self.assertIn("Floating accessibility/chat controls covering headline or CTA text are real obstructions", rubric)
-        self.assertIn("flat-color text banner is not an image-led hero", rubric)
-        self.assertIn("Several independent moderate factors can correctly reach High", messages[-1][1])
-        self.assertIn("material obstacle to a key task", messages[-1][1])
+        self.assertIn("rubric v27", rubric)
+        self.assertIn("freshness—dated typography", rubric)
+        self.assertIn("horizontal overflow", rubric)
+        self.assertIn("source-backed failed assets", rubric)
+        self.assertIn("Python calculates points and bands", rubric)
+        self.assertNotIn("0/5/25/50", rubric)
+        self.assertNotIn("Dated patterns: <distinct families>", messages[-1][1])
+        self.assertNotIn("Several independent moderate factors can correctly reach High", messages[-1][1])
+        self.assertIn("no score, band, or overall verdict", messages[-1][1])
         self.assertNotIn("NIM v9 inspired cue checklist", rubric)
         self.assertTrue(all(len(message) <= DUCKAI_MAX_MESSAGE_CHARS for _, message in messages))
         self.assertIn("Desktop top observations", messages[-1][1])

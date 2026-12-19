@@ -5,6 +5,7 @@ import re
 
 
 ASSESSMENT_VERSION = "fixed-factors-v26"
+DUCKAI_ASSESSMENT_VERSION = "fixed-factors-v27-duckai"
 
 FACTORS = {
     "hero_imagery": "Hero imagery",
@@ -632,11 +633,16 @@ def normalize_and_score(
     factors: dict,
     audit: dict | None = None,
     *,
+    strict_design_freshness_evidence: bool = True,
     stale_copyright_points_over_two_years: int = STALE_COPYRIGHT_POINTS_OVER_TWO_YEARS,
 ) -> dict:
     """Validate factor evidence and apply deterministic floors for major redesign signals."""
     factors = dict(factors or {})
-    design_freshness_adjustment = enforce_design_freshness_evidence(factors)
+    design_freshness_adjustment = (
+        enforce_design_freshness_evidence(factors)
+        if strict_design_freshness_evidence
+        else {"applied": False, "reason": "semantic_evidence_review; no phrase-count downgrade"}
+    )
     hero_video_present = apply_first_view_video_overrides(factors, audit or {})
     responsive_navigation_confirmed = apply_responsive_navigation_audit(factors, audit or {})
     hero = (audit or {}).get("hero_media") or {}

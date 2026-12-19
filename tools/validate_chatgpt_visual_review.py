@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from playwright_runner.prompt_contracts import extract_json_payload
-from visual_factor_scoring import (ASSESSMENT_VERSION, FACTORS, classify_broken_image_audit,
+from visual_factor_scoring import (ASSESSMENT_VERSION, DUCKAI_ASSESSMENT_VERSION, FACTORS, classify_broken_image_audit,
                                    enforce_script_audit_evidence,
                                    has_prominent_first_view_video, normalize_and_score,
                                    parse_factor_assessments)
@@ -123,6 +123,7 @@ def main() -> int:
     parser.add_argument("--metadata", type=Path, required=True)
     parser.add_argument("--context", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--provider", choices=("ChatGPT", "Duck.ai"), default="ChatGPT")
     args = parser.parse_args()
 
     response_text = args.response.read_text(encoding="utf-8")
@@ -241,6 +242,7 @@ def main() -> int:
         scorecard = normalize_and_score(
             factors,
             audit,
+            strict_design_freshness_evidence=args.provider != "Duck.ai",
         )
         review["factor_assessments"] = scorecard["factors"]
         errors.extend(scorecard["errors"])
@@ -266,8 +268,12 @@ def main() -> int:
         review["site_outcome"] = scorecard["verdict"]
         review["review_execution_status"] = "completed"
         review["score_calibration"] = {
-            "version": ASSESSMENT_VERSION,
-            "method": "Shared Python-only scoring contract for ChatGPT and NIM. A source-audited homepage explicitly identified as parked or expired is always Pass/0 and excluded as a prospect, regardless of visual redesign cues. Screenshot design-freshness points are none=0, minor=5, moderate=50, severe=60; other screenshot factors plus broken_images use none=0, minor=5, moderate=25, severe=50; interactions use none=0, minor=1, moderate=5, severe=10. Two or more confirmed visible broken customer images or one prominent failed image are severe; broken_images cannot be not_applicable. A confirmed responsive_navigation_audit overlap forces at least moderate layout_mobile and applies a 50-point Medium floor. A confirmed HTTP-only final page adds 55 points while HTTP links/subresources on an HTTPS page add zero. A displayed copyright year more than two years old adds 15 points; a one- or two-year-old date adds 5, with no additional dated-design bonus. Moderate/severe datedness requires distinct dated-pattern families across two areas and concrete impact; unsupported evidence is downgraded to minor. Other not_applicable factors contribute zero; uncertain factors produce a null score unless the parked/expired override applies. Prominent first-viewport video forces hero-imagery and image-quality points to zero; hero absence requires every inspected viewport to confirm absence and applies a 45-point floor. Probe errors/timeouts do not count as interaction failures. Pervasive dated visual identity applies the shared aggregate High floor when at least two of three replicates identify three distinct patterns across two page areas. Measured mobile content-image overflow is severe when at least two large images are materially clipped across at least two separate page areas; it applies the same 75-point High floor to ChatGPT and NIM. Capped at 100.",
+            "version": DUCKAI_ASSESSMENT_VERSION if args.provider == "Duck.ai" else ASSESSMENT_VERSION,
+            "method": (
+                "Duck.ai v27 uses shared deterministic factor points; datedness severity follows visible evidence and impact without a phrase-count downgrade."
+                if args.provider == "Duck.ai" else
+                "Shared Python-only scoring contract for ChatGPT and NIM. A source-audited homepage explicitly identified as parked or expired is always Pass/0 and excluded as a prospect, regardless of visual redesign cues. Screenshot design-freshness points are none=0, minor=5, moderate=50, severe=60; other screenshot factors plus broken_images use none=0, minor=5, moderate=25, severe=50; interactions use none=0, minor=1, moderate=5, severe=10. Two or more confirmed visible broken customer images or one prominent failed image are severe; broken_images cannot be not_applicable. A confirmed responsive_navigation_audit overlap forces at least moderate layout_mobile and applies a 50-point Medium floor. A confirmed HTTP-only final page adds 55 points while HTTP links/subresources on an HTTPS page add zero. A displayed copyright year more than two years old adds 15 points; a one- or two-year-old date adds 5, with no additional dated-design bonus. Moderate/severe datedness requires distinct dated-pattern families across two areas and concrete impact; unsupported evidence is downgraded to minor. Other not_applicable factors contribute zero; uncertain factors produce a null score unless the parked/expired override applies. Prominent first-viewport video forces hero-imagery and image-quality points to zero; hero absence requires every inspected viewport to confirm absence and applies a 45-point floor. Probe errors/timeouts do not count as interaction failures. Pervasive dated visual identity applies the shared aggregate High floor when at least two of three replicates identify three distinct patterns across two page areas. Measured mobile content-image overflow is severe when at least two large images are materially clipped across at least two separate page areas; it applies the same 75-point High floor to ChatGPT and NIM. Capped at 100."
+            ),
             "factor_points": {key: {"state": scorecard["factors"][key]["state"], "severity": scorecard["factors"][key]["severity"], "points": value} for key, value in scorecard.get("factor_points", {}).items()},
             "score_contributions": scorecard.get("score_contributions", []),
             "hero_media_status": scorecard.get("hero_media_status"),

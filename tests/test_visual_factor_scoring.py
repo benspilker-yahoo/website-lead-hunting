@@ -147,6 +147,21 @@ class VisualFactorScoringTests(unittest.TestCase):
         self.assertEqual(result["factor_points"]["design_freshness"], 5)
         self.assertTrue(result["design_freshness_adjustment"]["applied"])
 
+    def test_duckai_semantic_policy_keeps_impact_supported_datedness_without_phrase_gate(self):
+        factors = self.factors()
+        factors["design_freshness"].update(
+            severity="moderate",
+            evidence="The homepage uses a visibly dated visual style that makes the business appear less professional.",
+        )
+
+        result = normalize_and_score(factors, strict_design_freshness_evidence=False)
+
+        self.assertEqual(result["factors"]["design_freshness"]["severity"], "moderate")
+        self.assertEqual(result["factor_points"]["design_freshness"], 50)
+        self.assertFalse(result["design_freshness_adjustment"]["applied"])
+        self.assertEqual(result["design_freshness_adjustment"]["reason"],
+                         "semantic_evidence_review; no phrase-count downgrade")
+
     def test_supported_moderate_datedness_requires_two_families_and_areas(self):
         factors = self.factors()
         factors["design_freshness"].update(

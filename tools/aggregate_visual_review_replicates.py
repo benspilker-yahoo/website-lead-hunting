@@ -13,7 +13,13 @@ from visual_replicate_aggregation import choose_aggregate_score, factor_points_f
 DEFAULT_REPLICATE_COUNT = 3
 
 
-def aggregate(attempt_root: Path, output: Path, replicate_count: int = DEFAULT_REPLICATE_COUNT) -> dict:
+def aggregate(
+    attempt_root: Path,
+    output: Path,
+    replicate_count: int = DEFAULT_REPLICATE_COUNT,
+    *,
+    mean_on_disagreement: bool = False,
+) -> dict:
     if replicate_count not in (1, 3):
         raise ValueError("replicate_count must be 1 (diagnostic) or 3 (final aggregate)")
     attempts = []
@@ -46,7 +52,9 @@ def aggregate(attempt_root: Path, output: Path, replicate_count: int = DEFAULT_R
     complete = len(valid_reviews) == replicate_count
     retryable = any(item["status"].get("retryable", False) for item in attempts if not item["valid"])
     if complete:
-        aggregation = choose_aggregate_score(valid_reviews)
+        aggregation = choose_aggregate_score(
+            valid_reviews, allow_highest_override=not mean_on_disagreement
+        )
         exact_mean = aggregation["mean"]
         score = aggregation["score"]
         verdict = "pass" if score < 50 else "medium" if score < 75 else "high"
@@ -195,8 +203,11 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--replicate-count", type=int, choices=(1, 3), default=DEFAULT_REPLICATE_COUNT,
                         help="Use 1 for an explicitly diagnostic Trial 0; final ratings require 3.")
+    parser.add_argument("--mean-on-disagreement", action="store_true",
+                        help="Always aggregate by the mean and require review when replicate scores span 30 or more points.")
     args = parser.parse_args()
-    result = aggregate(args.attempt_root, args.output, replicate_count=args.replicate_count)
+    result = aggregate(args.attempt_root, args.output, replicate_count=args.replicate_count,
+                       mean_on_disagreement=args.mean_on_disagreement)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0 if result["status"] == "passed" else 1
 
