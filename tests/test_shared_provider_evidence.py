@@ -9,6 +9,11 @@ from tools.prepare_shared_provider_evidence import prepare_upload_set
 
 
 class SharedProviderEvidenceTests(unittest.TestCase):
+    def test_provider_workflow_allowlists_accept_the_combined_scroll_sheet(self):
+        workflow = Path(__file__).parents[1] / ".github/workflows/chatgpt-visual-review-batch.yml"
+        text = workflow.read_text(encoding="utf-8")
+        self.assertEqual(text.count("mobile_review_sheet.jpg|combined_scroll_views.jpg)"), 2)
+
     def test_three_uploads_keep_both_top_views_standalone_and_cover_every_capture(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             review_dir = Path(temp_dir)
