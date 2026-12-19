@@ -126,7 +126,7 @@ Confidence: <low|medium|high>
 View observations:
 - Desktop top (desktop_top.jpg): <visible evidence>
 - Desktop mid (desktop_review_sheet.jpg, DESKTOP MID VIEW): <visible evidence>
-- Mobile top (mobile_review_sheet.jpg, MOBILE TOP VIEW): <visible evidence>
+- Mobile top (mobile_top.jpg): <visible evidence>
 - Mobile mid (mobile_review_sheet.jpg, MOBILE MID VIEW): <visible evidence>
 Limitations:
 - <unseen or unverified evidence, or None noted>

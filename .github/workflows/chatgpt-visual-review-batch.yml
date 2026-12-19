@@ -966,8 +966,8 @@ jobs:
             esac
           done < <(python -c 'import json,sys; context=json.load(open(sys.argv[1], encoding="utf-8")); images=context.get("upload_images") or context.get("screenshots", []); print("\n".join(item["filename"] for item in images))' \
             "$REVIEW_DIR/website-review/candidate-context.json")
-          if [[ "$image_count" -eq 0 || "$image_count" -gt 3 ]]; then
-            echo "The shared provider evidence must contain one to three uploaded images." >&2
+          if [[ "$image_count" -eq 0 || "$image_count" -gt 4 ]]; then
+            echo "The shared provider evidence must contain one to four uploaded images." >&2
             exit 1
           fi
 

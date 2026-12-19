@@ -73,9 +73,6 @@ def prepare_upload_set(review_dir: Path) -> list[dict]:
 
     uploads: list[dict] = []
     desktop_views = [item for item in source_screenshots if item.get("viewport") == "desktop"]
-    desktop_top = by_view.get(("desktop", "top"))
-    if not desktop_top:
-        raise ValueError("Desktop top screenshot is missing from candidate context")
     desktop_rest = [item for item in desktop_views if item.get("view") != "top"]
     if desktop_rest:
         uploads.append(make_view_sheet(review_dir, "desktop", desktop_rest, "desktop_review_sheet.jpg"))
@@ -88,10 +85,22 @@ def prepare_upload_set(review_dir: Path) -> list[dict]:
                        "dimensions": dimensions})
 
     mobile_views = [item for item in source_screenshots if item.get("viewport") == "mobile"]
-    if mobile_views:
+    mobile_top = by_view.get(("mobile", "top"))
+    if mobile_views and mobile_top:
+        mobile_top_path = review_dir / mobile_top["filename"]
+        if not mobile_top_path.is_file():
+            raise FileNotFoundError(f"Missing mobile top screenshot: {mobile_top_path}")
+        with Image.open(mobile_top_path) as image:
+            mobile_dimensions = {"width": image.width, "height": image.height}
+        uploads.append({"filename": mobile_top["filename"], "covers": [mobile_top["filename"]],
+                        "dimensions": mobile_dimensions})
+        mobile_rest = [item for item in mobile_views if item.get("view") != "top"]
+        if mobile_rest:
+            uploads.append(make_view_sheet(review_dir, "mobile", mobile_rest, "mobile_review_sheet.jpg"))
+    elif mobile_views:
         uploads.append(make_view_sheet(review_dir, "mobile", mobile_views, "mobile_review_sheet.jpg"))
-    if len(uploads) > 3:
-        raise ValueError(f"Shared provider upload set must contain at most three images, got {len(uploads)}")
+    if len(uploads) > 4:
+        raise ValueError(f"Shared provider upload set must contain at most four images, got {len(uploads)}")
 
     covered = [filename for image in uploads for filename in image["covers"]]
     source_names = [item["filename"] for item in source_screenshots]
@@ -108,6 +117,7 @@ def prepare_upload_set(review_dir: Path) -> list[dict]:
     adapter_guidance = (
         "\n\nPAIRED-PROVIDER IMAGE MAPPING: Both ChatGPT and Duck.ai receive the same uploaded image files. "
         f"The source-view mapping is: {mapping}. Contact sheets have visible viewport and view labels. "
+        "Use standalone desktop_top.jpg and mobile_top.jpg when present to judge image quality; use contact sheets for their labeled lower-page views. "
         "Cite the original source screenshot filename and identify the corresponding labeled panel when using a contact sheet. "
         "Do not treat a contact sheet as a new capture or as evidence beyond its labeled panels."
     )
