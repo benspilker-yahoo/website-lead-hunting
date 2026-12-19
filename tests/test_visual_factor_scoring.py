@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from visual_factor_scoring import (ASSESSMENT_VERSION, FACTOR_SOURCES, FACTORS, apply_mobile_content_overflow_evidence,
                                    enforce_script_audit_evidence,
                                    enforce_design_freshness_evidence, has_complete_response_scorecard,
-                                   mobile_content_overflow_audit, normalize_and_score, parse_factor_assessments)
+                                   mobile_content_overflow_audit, normalize_and_score,
+                                   parse_factor_assessments)
 from build_human_review_benchmark import assessment_fields, assign_stratified_split, summarize
 from validate_chatgpt_visual_review import main as validate_chatgpt_review
 
@@ -192,6 +193,48 @@ class VisualFactorScoringTests(unittest.TestCase):
         self.assertFalse(result["design_freshness_adjustment"]["applied"])
         self.assertEqual(result["factors"]["design_freshness"]["severity"], "moderate")
         self.assertEqual((result["score"], result["verdict"]), (100, "high"))
+
+    def test_duckai_readability_moderate_needs_two_distinct_areas(self):
+        factors = self.factors()
+        factors["readability"].update(
+            severity="moderate",
+            evidence="Small low-contrast text is difficult to read in the desktop content and the same mobile text block.",
+        )
+
+        result = normalize_and_score(factors, strict_readability_evidence=True)
+
+        self.assertEqual(result["factors"]["readability"]["severity"], "minor")
+        self.assertEqual(result["factor_points"]["readability"], 5)
+        self.assertEqual((result["score"], result["verdict"]), (5, "pass"))
+        self.assertTrue(result["readability_adjustment"]["applied"])
+
+    def test_duckai_readability_moderate_with_two_areas_and_impact_is_retained(self):
+        factors = self.factors()
+        factors["readability"].update(
+            severity="moderate",
+            evidence=("Affected areas: main content; footer/contact; "
+                      "Impact: low contrast makes key service details difficult to scan."),
+        )
+
+        result = normalize_and_score(factors, strict_readability_evidence=True)
+
+        self.assertEqual(result["factors"]["readability"]["severity"], "moderate")
+        self.assertEqual(result["factor_points"]["readability"], 25)
+        self.assertFalse(result["readability_adjustment"]["applied"])
+
+    def test_duckai_readability_severe_requires_named_unreadable_key_text(self):
+        factors = self.factors()
+        factors["readability"].update(
+            severity="severe",
+            evidence=("Affected text: emergency phone number; "
+                      "Impact: this key text is practically unreadable and blocks contact."),
+        )
+
+        result = normalize_and_score(factors, strict_readability_evidence=True)
+
+        self.assertEqual(result["factors"]["readability"]["severity"], "severe")
+        self.assertEqual(result["factor_points"]["readability"], 50)
+        self.assertFalse(result["readability_adjustment"]["applied"])
 
     def test_mobile_navigation_probe_error_does_not_create_interaction_severity(self):
         factors = self.factors()

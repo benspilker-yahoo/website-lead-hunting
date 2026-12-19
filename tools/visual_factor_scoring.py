@@ -5,7 +5,7 @@ import re
 
 
 ASSESSMENT_VERSION = "fixed-factors-v26"
-DUCKAI_ASSESSMENT_VERSION = "fixed-factors-v27-duckai"
+DUCKAI_ASSESSMENT_VERSION = "fixed-factors-v28-duckai"
 
 FACTORS = {
     "hero_imagery": "Hero imagery",
@@ -594,6 +594,45 @@ _DATED_PATTERN_FAMILIES = {
 _DATED_AREAS = {
     "header/navigation", "hero", "main content", "gallery/portfolio", "services", "footer/contact",
 }
+_READABILITY_AREAS = _DATED_AREAS
+
+
+def enforce_readability_evidence(factors: dict) -> dict:
+    """Keep readability severity tied to distinct page areas and concrete legibility impact."""
+    item = factors.get("readability")
+    if not isinstance(item, dict) or item.get("state") != "assessed":
+        return {"applied": False, "reason": "not_assessed"}
+    severity = str(item.get("severity") or "").casefold()
+    if severity not in {"moderate", "severe"}:
+        return {"applied": False, "reason": "below_moderate"}
+
+    evidence = str(item.get("evidence") or "")
+    areas_match = re.search(r"affected areas:\s*(.*?)(?=;\s*impact:|$)", evidence, re.I | re.S)
+    impact_match = re.search(r"impact:\s*(.*?)(?=;\s*(?:affected text:|source=)|$)", evidence, re.I | re.S)
+    areas = {part.strip().casefold() for part in (areas_match.group(1) if areas_match else "").split(";")
+             if part.strip() and part.strip().casefold() != "none"}
+    supported_areas = areas & _READABILITY_AREAS
+    has_impact = bool(impact_match and len(re.findall(r"\b\w+\b", impact_match.group(1))) >= 4)
+    moderate_supported = len(supported_areas) >= 2 and has_impact
+
+    text_match = re.search(r"affected text:\s*(.*?)(?=;\s*impact:|;\s*affected areas:|$)", evidence, re.I | re.S)
+    affected_text = text_match.group(1).strip() if text_match else ""
+    severe_signal = bool(re.search(r"\b(?:practically unreadable|illegible|obscured)\b", evidence, re.I))
+    severe_supported = bool(affected_text and len(re.findall(r"\b\w+\b", affected_text)) >= 2
+                            and has_impact and severe_signal)
+    if severity == "moderate" and moderate_supported or severity == "severe" and severe_supported:
+        return {"applied": False, "reason": "evidence_meets_threshold",
+                "major_areas": sorted(supported_areas)}
+
+    new_severity = "moderate" if severity == "severe" and moderate_supported else "minor"
+    item["severity"] = new_severity
+    reason = (
+        "severe requires named key text that is practically unreadable, illegible, or obscured with concrete impact; "
+        "moderate requires materially difficult text in two distinct substantial page areas with concrete impact"
+    )
+    item["evidence"] = evidence.rstrip() + f" Rubric safeguard: severity reduced to {new_severity}; {reason}."
+    return {"applied": True, "from": severity, "to": new_severity, "reason": reason,
+            "major_areas": sorted(supported_areas)}
 
 
 def enforce_design_freshness_evidence(factors: dict) -> dict:
@@ -634,6 +673,7 @@ def normalize_and_score(
     audit: dict | None = None,
     *,
     strict_design_freshness_evidence: bool = True,
+    strict_readability_evidence: bool = False,
     stale_copyright_points_over_two_years: int = STALE_COPYRIGHT_POINTS_OVER_TWO_YEARS,
 ) -> dict:
     """Validate factor evidence and apply deterministic floors for major redesign signals."""
@@ -642,6 +682,11 @@ def normalize_and_score(
         enforce_design_freshness_evidence(factors)
         if strict_design_freshness_evidence
         else {"applied": False, "reason": "semantic_evidence_review; no phrase-count downgrade"}
+    )
+    readability_adjustment = (
+        enforce_readability_evidence(factors)
+        if strict_readability_evidence
+        else {"applied": False, "reason": "semantic_evidence_review; no structured-area downgrade"}
     )
     hero_video_present = apply_first_view_video_overrides(factors, audit or {})
     responsive_navigation_confirmed = apply_responsive_navigation_audit(factors, audit or {})
@@ -824,6 +869,7 @@ def normalize_and_score(
             "hero_video_present": hero_video_present,
             "dated_design_floor_points": dated_design_floor_points,
             "design_freshness_adjustment": design_freshness_adjustment,
+            "readability_adjustment": readability_adjustment,
             "stale_copyright_points": stale_copyright_points,
             "dated_style_corroboration_points": dated_style_corroboration_points,
             "responsive_navigation_floor_points": responsive_navigation_floor_points,

@@ -243,6 +243,7 @@ def main() -> int:
             factors,
             audit,
             strict_design_freshness_evidence=args.provider != "Duck.ai",
+            strict_readability_evidence=args.provider == "Duck.ai",
         )
         review["factor_assessments"] = scorecard["factors"]
         errors.extend(scorecard["errors"])
@@ -270,7 +271,7 @@ def main() -> int:
         review["score_calibration"] = {
             "version": DUCKAI_ASSESSMENT_VERSION if args.provider == "Duck.ai" else ASSESSMENT_VERSION,
             "method": (
-                "Duck.ai v27 uses shared deterministic factor points; datedness severity follows visible evidence and impact without a phrase-count downgrade."
+                "Duck.ai v28 uses shared deterministic factor points and downgrades unsupported moderate/severe readability claims unless evidence meets the distinct-area or key-text threshold."
                 if args.provider == "Duck.ai" else
                 "Shared Python-only scoring contract for ChatGPT and NIM. A source-audited homepage explicitly identified as parked or expired is always Pass/0 and excluded as a prospect, regardless of visual redesign cues. Screenshot design-freshness points are none=0, minor=5, moderate=50, severe=60; other screenshot factors plus broken_images use none=0, minor=5, moderate=25, severe=50; interactions use none=0, minor=1, moderate=5, severe=10. Two or more confirmed visible broken customer images or one prominent failed image are severe; broken_images cannot be not_applicable. A confirmed responsive_navigation_audit overlap forces at least moderate layout_mobile and applies a 50-point Medium floor. A confirmed HTTP-only final page adds 55 points while HTTP links/subresources on an HTTPS page add zero. A displayed copyright year more than two years old adds 15 points; a one- or two-year-old date adds 5, with no additional dated-design bonus. Moderate/severe datedness requires distinct dated-pattern families across two areas and concrete impact; unsupported evidence is downgraded to minor. Other not_applicable factors contribute zero; uncertain factors produce a null score unless the parked/expired override applies. Prominent first-viewport video forces hero-imagery and image-quality points to zero; hero absence requires every inspected viewport to confirm absence and applies a 45-point floor. Probe errors/timeouts do not count as interaction failures. Pervasive dated visual identity applies the shared aggregate High floor when at least two of three replicates identify three distinct patterns across two page areas. Measured mobile content-image overflow is severe when at least two large images are materially clipped across at least two separate page areas; it applies the same 75-point High floor to ChatGPT and NIM. Capped at 100."
             ),
@@ -280,6 +281,7 @@ def main() -> int:
             "hero_media_absence_points": scorecard.get("hero_media_absence_points", 0),
             "hero_video_present": scorecard.get("hero_video_present", hero_video_present),
             "dated_design_floor_points": scorecard.get("dated_design_floor_points", 0),
+            "readability_adjustment": scorecard.get("readability_adjustment", {"applied": False}),
             "stale_copyright_points": scorecard.get("stale_copyright_points", 0),
             "dated_style_corroboration_points": scorecard.get("dated_style_corroboration_points", 0),
             "responsive_navigation_floor_points": scorecard.get("responsive_navigation_floor_points", 0),

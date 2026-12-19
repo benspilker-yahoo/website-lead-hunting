@@ -10,7 +10,7 @@ from duckai_file_playwright_anonymous_ci import (
 
 
 class DuckAICuePromptTests(unittest.TestCase):
-    def test_compact_v27_rubric_keeps_core_cues_without_score_anchors(self):
+    def test_compact_v28_rubric_keeps_core_cues_without_score_anchors(self):
         context = {
             "candidate_id": "cal-001-example_com",
             "business_name": "Example",
@@ -24,8 +24,10 @@ class DuckAICuePromptTests(unittest.TestCase):
         rubric = messages[0][1]
         self.assertEqual(len(messages), 3)
         self.assertIn("ACK 1/3", rubric)
-        self.assertIn("rubric v27", rubric)
+        self.assertIn("rubric v28", rubric)
         self.assertIn("freshness—dated typography", rubric)
+        self.assertIn("same text block appearing in desktop and mobile views is one area", rubric)
+        self.assertIn("Affected areas:", rubric)
         self.assertIn("horizontal overflow", rubric)
         self.assertIn("source-backed failed assets", rubric)
         self.assertIn("Python calculates points and bands", rubric)

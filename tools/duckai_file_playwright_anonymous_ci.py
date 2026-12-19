@@ -18,17 +18,17 @@ from playwright_runner.stage_runner import run_stage_once, write_stage_outputs
 from visual_factor_scoring import ASSESSMENT_VERSION, mobile_content_overflow_audit
 
 
-DUCKAI_V27_RUBRIC = """Website opportunity rubric v27. Assess only supplied screenshots and source-backed audit. Cite screenshot filename or audit field, page area, and concrete user effect. Unseen evidence is unknown, not a clean finding; keep visual and audit evidence distinct.
+DUCKAI_V28_RUBRIC = """Website opportunity rubric v28. Assess only supplied screenshots and source-backed audit. Cite screenshot filename or audit field, page area, and concrete user effect. Unseen evidence is unknown, not a clean finding; keep visual and audit evidence distinct.
 
 Assess seven factors: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. For each choose assessed (none/minor/moderate/severe), not_applicable where allowed, or uncertain. Python calculates points and bands; do not estimate or report a score.
 
 Severity: none = no meaningful problem in shown evidence; minor = isolated/cosmetic or low impact; moderate = clear weakness in a prominent area or repeated weakness with meaningful user impact; severe = pervasive problem substantially harming trust, readability, navigation, mobile use, or a key task. Judge each issue once; count separate causes only when they have distinct effects.
 
-Cues: freshness—dated typography, controls/graphics, rigid layout, promotional treatment, dense composition, or dated gallery framing; one isolated detail or palette preference is not enough. Readability—text size, contrast, density, and text over images. Mobile/layout—clipped or overlapped content, horizontal overflow, obstructed navigation/CTA, or blocked tasks; sticky headers and minor alignment alone are not failures. Hero/images—whether a meaningful image leads the page and whether imagery is relevant, clear, and well cropped; empty space alone is not a media failure. Broken images—only visible customer-facing failures or source-backed failed assets, not transient/unattributed requests or raw counts alone. Interactions—tested customer-facing controls only; probe errors are inconclusive.
+Cues: freshness—dated typography, controls/graphics, rigid layout, promotional treatment, dense composition, or dated gallery framing; one isolated detail or palette preference is not enough. Readability—judge actual legibility. Minor: text remains readable but needs modest extra effort in a limited area. Moderate: important text is materially difficult to read across at least two distinct substantial page areas; name them as `Affected areas: <area>; <area>; Impact: <concrete effect>`. The same text block appearing in desktop and mobile views is one area. Small/gray text or long paragraphs that remain readable are minor. Severe: named key text or control labels are practically unreadable or obscured; cite them as `Affected text: <text>; Impact: <concrete effect>`. Mobile/layout—clipped or overlapped content, horizontal overflow, obstructed navigation/CTA, or blocked tasks; sticky headers and minor alignment alone are not failures. Hero/images—whether a meaningful image leads the page and whether imagery is relevant, clear, and well cropped; empty space alone is not a media failure. Broken images—only visible customer-facing failures or source-backed failed assets, not transient/unattributed requests or raw counts alone. Interactions—tested customer-facing controls only; probe errors are inconclusive.
 
 Do not infer problems from filenames, dates alone, or taste. A prominent video counts as hero media. A flat-color text banner is not image-led. A visible hero can be assessed even if an automated detector is uncertain. If screenshot_fallback_allowed is true, judge broken images only from visible evidence and state the coverage limit. Use not_applicable for interactions when no safe control is available; use uncertain only when required evidence is genuinely insufficient."""
 
-DUCKAI_FINAL_INSTRUCTIONS = """Use rubric v27 and every context fragment with the attached screenshots. Combine fragments without dropping evidence; concatenate repeated JSON arrays in order. Return concise factor evidence and observations only; no score, band, or overall verdict.
+DUCKAI_FINAL_INSTRUCTIONS = """Use rubric v28 and every context fragment with the attached screenshots. Combine fragments without dropping evidence; concatenate repeated JSON arrays in order. Return concise factor evidence and observations only; no score, band, or overall verdict.
 
 First line: `Confidence: low|medium|high`. Then one line for each factor in this order: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. Format: `Factor: assessed (none|minor|moderate|severe) — evidence and impact. Source=screenshots|script_audit|screenshots_and_script_audit` or `Factor: uncertain — reason. Source=...` or allowed `not_applicable`.
 
@@ -123,7 +123,7 @@ def build_duckai_assessment_messages(context: dict) -> list[tuple[str, str]]:
     rubric_message = (
         f"Assessment message 1/{total}. Read and retain this rubric for the following context and scoring messages. "
         f"Do not assess a site yet. Reply exactly: ACK 1/{total}\n\n"
-        + DUCKAI_V27_RUBRIC
+        + DUCKAI_V28_RUBRIC
     )
     messages = [("rubric", rubric_message)]
     for index, (label, fragment) in enumerate(context_parts, start=2):
@@ -273,7 +273,7 @@ def run() -> int:
         compact_context = compact_candidate_context(context_data)
     assessment_messages = build_duckai_assessment_messages(compact_context)
     evidence_message = assessment_messages[-1][1]
-    prompt_text = "\n\n".join((DUCKAI_V27_RUBRIC, evidence_message)).strip()
+    prompt_text = "\n\n".join((DUCKAI_V28_RUBRIC, evidence_message)).strip()
     instructions_text = DUCKAI_FINAL_INSTRUCTIONS
     if args.chunk_mode == "rubric_then_evidence":
         for label, message in assessment_messages:
