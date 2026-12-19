@@ -971,8 +971,20 @@ jobs:
             exit 1
           fi
 
-          MAX_REPLICATE_RETRIES=2
+          PREFLIGHT_LOG="$REVIEW_DIR/duckai-connectivity-preflight.log"
+          EGRESS_IP="$(curl -4 -fsS --connect-timeout 5 --max-time 10 https://ifconfig.me/ip 2>/dev/null || true)"
+          echo "GitHub Actions egress IPv4: ${EGRESS_IP:-unavailable}" | tee "$PREFLIGHT_LOG"
           STOP_AFTER_PROVIDER_UNAVAILABLE=false
+          if PREFLIGHT_RESULT="$(curl -4 -sS --connect-timeout 10 --max-time 20 \
+            -o /dev/null -w 'http_code=%{http_code} remote_ip=%{remote_ip} total_seconds=%{time_total}' \
+            https://duck.ai/ 2>&1)"; then
+            echo "Duck.ai connectivity preflight: $PREFLIGHT_RESULT" | tee -a "$PREFLIGHT_LOG"
+          else
+            echo "Duck.ai connectivity preflight failed: $PREFLIGHT_RESULT" | tee -a "$PREFLIGHT_LOG"
+            STOP_AFTER_PROVIDER_UNAVAILABLE=true
+          fi
+
+          MAX_REPLICATE_RETRIES=2
           for replicate in $(seq 1 "$REPLICATE_COUNT"); do
             if [[ "$STOP_AFTER_PROVIDER_UNAVAILABLE" == "true" ]]; then
               echo "Duck.ai reported a service outage; skipping remaining replicates to avoid repeated failed requests."
@@ -1184,6 +1196,8 @@ jobs:
               duckai_status = "retry-needed"
               if isinstance(duckai_result, dict):
                   duckai_status = duckai_result.get("status", duckai_status)
+                  if duckai_status == "failed" and duckai_result.get("retryable") is True:
+                      duckai_status = "retry-needed"
                   if duckai_status not in {"passed", "retry-needed", "failed"}:
                       duckai_status = "retry-needed"
               envelope = {

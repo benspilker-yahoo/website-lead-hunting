@@ -162,10 +162,22 @@ class VisualReviewRecoveryTests(unittest.TestCase):
             process_exit_code=124,
             result=None,
         )
+        duckai_navigation_timeout = classify_attempt(
+            source_artifact_available=True,
+            preparation_ok=True,
+            process_exit_code=1,
+            result=None,
+            provider="Duck.ai",
+            runner_log_text=(
+                'Page.goto: Timeout 120000ms exceeded while navigating to "https://duck.ai/"'
+            ),
+        )
         self.assertEqual(transient["status"], "retry-needed")
         self.assertEqual(setup_error["status"], "failed")
         self.assertEqual(challenge["status"], "failed")
         self.assertEqual(timeout["status"], "retry-needed")
+        self.assertEqual(duckai_navigation_timeout["failure_class"], "provider_temporary_unavailability")
+        self.assertIn("could not be reached", duckai_navigation_timeout["error"])
 
     def test_interrupted_candidate_run_is_recorded_as_retry_needed(self):
         with tempfile.TemporaryDirectory() as directory:

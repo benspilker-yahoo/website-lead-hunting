@@ -134,10 +134,17 @@ def classify_attempt(
                 "error": f"Runner reported a nonrecoverable error ({permanent_marker})."}
     transient_marker = next((marker for marker in TRANSIENT_RUNNER_MARKERS if marker in log_lower), None)
     if process_exit_code in {124, 130, 137, 143} or transient_marker:
-        if transient_marker == "duck.ai service returned temporarily unavailable":
+        duckai_navigation_timeout = (
+            provider.strip().lower() == "duck.ai"
+            and "duck.ai" in log_lower
+            and "timeout" in log_lower
+            and ("page.goto" in log_lower or "err_connection_timed_out" in log_lower)
+        )
+        if transient_marker == "duck.ai service returned temporarily unavailable" or duckai_navigation_timeout:
             return {"status": RETRY, "retryable": True,
                     "failure_class": "provider_temporary_unavailability",
-                    "error": "Duck.ai returned a temporary service-unavailable response."}
+                    "error": ("Duck.ai could not be reached from the runner." if duckai_navigation_timeout
+                              else "Duck.ai returned a temporary service-unavailable response.")}
         failure_class = (
             "duckai_interrupted_or_unavailable"
             if provider.strip().lower() == "duck.ai"
