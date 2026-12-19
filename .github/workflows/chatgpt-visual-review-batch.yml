@@ -608,6 +608,80 @@ jobs:
           fi
           cat "$REVIEW_DIR/scroll-validation.log"
 
+      - name: Recapture and validate once when saved screenshots fail scroll coverage
+        id: scroll_recovery
+        if: steps.validate_scroll.outcome == 'failure' && steps.prepare.outcome == 'success' && steps.shared_evidence.outcome == 'success' && inputs.local_capture_dir == ''
+        continue-on-error: true
+        shell: bash
+        env:
+          CAPTURE_RUN_KEY: ${{ needs.plan.outputs.capture_run_key }}
+          REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
+        run: |
+          set -euo pipefail
+          ARTIFACT_RUN_DIR="artifacts/lead-hunt-source/runs/$CAPTURE_RUN_KEY"
+          REVIEW_DIR="artifacts/chatgpt-visual-review/$REVIEW_CANDIDATE_ID"
+          RECAPTURE_DIR="$REVIEW_DIR/recaptured-after-scroll-validation"
+          if [[ ! -f "$ARTIFACT_RUN_DIR/CANDIDATE_LEDGER.jsonl" ]]; then
+            ARTIFACT_RUN_DIR="private-scoring/runs/$CAPTURE_RUN_KEY"
+          fi
+          if [[ ! -f "$ARTIFACT_RUN_DIR/CANDIDATE_LEDGER.jsonl" ]]; then
+            echo "No candidate ledger is available for the bounded scroll-recovery capture." >&2
+            exit 1
+          fi
+          mkdir -p "$RECAPTURE_DIR"
+          if ! xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+            python tools/recapture_visual_review_screenshots.py \
+              --run-dir "$ARTIFACT_RUN_DIR" \
+              --candidate-id "$REVIEW_CANDIDATE_ID" \
+              --output-dir "$RECAPTURE_DIR" \
+              > "$RECAPTURE_DIR/recapture.log" 2>&1; then
+            cat "$RECAPTURE_DIR/recapture.log" >&2
+            exit 1
+          fi
+          python - "$RECAPTURE_DIR/recapture-manifest.json" <<'PY'
+          import json
+          import sys
+
+          manifest = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          screenshots = {item.get("viewport"): item for item in manifest.get("screenshots", [])
+                         if isinstance(item, dict)}
+          valid = manifest.get("status") == "captured"
+          for viewport in ("desktop", "mobile"):
+              capture = screenshots.get(viewport) or {}
+              check = capture.get("scroll_validation") or {}
+              short_page = (check.get("short_page_no_mid_view") is True
+                            and int(check.get("scrollable_range_px", -1)) == 0
+                            and int(check.get("max_observed_scroll_px", -1)) == 0
+                            and int(check.get("capture_scroll_px", -1)) == 0)
+              valid = valid and capture.get("status") == "captured" and (
+                  check.get("verified") is True or short_page)
+          if not valid:
+              raise SystemExit("Fresh recapture did not verify scrolling or confirm a zero-range short page.")
+          for viewport in ("desktop", "mobile"):
+              check = (screenshots[viewport].get("scroll_validation") or {})
+              label = "verified short page (0px range)" if check.get("short_page_no_mid_view") else (
+                  f"verified scroll at {check.get('capture_scroll_px')}px of "
+                  f"{check.get('scrollable_range_px')}px available")
+              print(f"{viewport}: {label}")
+          PY
+          python tools/prepare_chatgpt_visual_review.py \
+            --run-dir "$ARTIFACT_RUN_DIR" \
+            --candidate-id "$REVIEW_CANDIDATE_ID" \
+            --output-dir "$REVIEW_DIR/website-review" \
+            --probe-mobile-navigation \
+            --screenshot-override-dir "$RECAPTURE_DIR"
+          python tools/prepare_shared_provider_evidence.py \
+            --review-dir "$REVIEW_DIR/website-review"
+          if ! python tools/validate_visual_review_captures.py \
+            --manifest "$REVIEW_DIR/website-review/input-manifest.json" \
+            --recapture-manifest "$RECAPTURE_DIR/recapture-manifest.json" \
+            > "$REVIEW_DIR/scroll-validation-recovery.log" 2>&1; then
+            cat "$REVIEW_DIR/scroll-validation-recovery.log" >&2
+            exit 1
+          fi
+          cat "$REVIEW_DIR/scroll-validation-recovery.log"
+          echo "Recovery succeeded with verified scroll positions or an explicit short-page exception."
+
       - name: Assess the same validated captures in three fresh ChatGPT sessions
         id: review
         if: always() && inputs.duckai_only != true
@@ -619,9 +693,9 @@ jobs:
           REVIEW_SOURCE_RUN_ID: ${{ needs.plan.outputs.source_run_id }}
           REVIEW_WORKFLOW_RUN_ID: ${{ github.run_id }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
-          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
-          SHARED_EVIDENCE_OUTCOME: ${{ steps.shared_evidence.outcome }}
-          SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
+          PREPARE_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.prepare.outcome }}
+          SHARED_EVIDENCE_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.shared_evidence.outcome }}
+          SCROLL_VALIDATION_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.validate_scroll.outcome }}
           PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           CHATGPT_CHUNK_EXPERIMENT: ${{ inputs.chatgpt_chunk_experiment }}
         run: |
@@ -832,9 +906,9 @@ jobs:
           DUCKAI_ONLY: ${{ inputs.duckai_only }}
           DUCKAI_REPLICATE_COUNT: ${{ inputs.duckai_replicate_count }}
           RECAPTURE_REQUIRED: ${{ matrix.recapture_screenshots }}
-          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
-          SHARED_EVIDENCE_OUTCOME: ${{ steps.shared_evidence.outcome }}
-          SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
+          PREPARE_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.prepare.outcome }}
+          SHARED_EVIDENCE_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.shared_evidence.outcome }}
+          SCROLL_VALIDATION_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.validate_scroll.outcome }}
           PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
         run: |
           if [[ "$PREPARE_OUTCOME" != "success" || "$SHARED_EVIDENCE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
@@ -1022,8 +1096,8 @@ jobs:
         shell: bash
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
-          SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
+          PREPARE_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.prepare.outcome }}
+          SCROLL_VALIDATION_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.validate_scroll.outcome }}
           REVIEW_RUN_KEY: ${{ needs.plan.outputs.run_key }}
           CAPTURE_RUN_KEY: ${{ needs.plan.outputs.capture_run_key }}
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
@@ -1089,8 +1163,8 @@ jobs:
         env:
           REVIEW_CANDIDATE_ID: ${{ matrix.candidate_id }}
           DUCKAI_ONLY: ${{ inputs.duckai_only }}
-          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
-          SCROLL_VALIDATION_OUTCOME: ${{ steps.validate_scroll.outcome }}
+          PREPARE_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.prepare.outcome }}
+          SCROLL_VALIDATION_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.validate_scroll.outcome }}
           CHATGPT_STEP_OUTCOME: ${{ steps.review.outputs.status || steps.review.outcome }}
           SOURCE_ARTIFACT_OUTCOME: ${{ steps.source_artifact.outcome }}
         run: |
