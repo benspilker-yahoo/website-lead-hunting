@@ -77,6 +77,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--image-file", action="append", help="Optional local image to attach to this one ChatGPT message; may be repeated")
     parser.add_argument("--chunks", type=int, default=1)
     parser.add_argument("--chunk-mode", choices=["none", "map_reduce", "finalize_on_last_chunk", "legacy"], default="none")
+    parser.add_argument(
+        "--duckai-style-prompt",
+        action="store_true",
+        help="Use Duck.ai's rubric/context/final-scorecard message sequence, capped at 4,480 characters per message",
+    )
     parser.add_argument("--dedupe-review-prompt", action="store_true",
                         help="Remove repeated complete sentences and known redundant summaries while retaining unique rubric details and context")
     parser.add_argument("--compact-review-instructions", action="store_true",
@@ -109,6 +114,7 @@ def run() -> int:
     dedupe_review_prompt = bool(args.dedupe_review_prompt and context_file is not None and context_file.exists())
     deduplication_metadata = {}
     instruction_compaction_metadata = {}
+    duckai_style_messages = None
     source_context_chars = 0
     compact_context_chars = 0
     if dedupe_review_prompt:
@@ -147,11 +153,39 @@ def run() -> int:
         prompt_parts.append(input_text)
         prompt_text = "\n\n".join([p for p in prompt_parts if p]).strip()
 
-    submitted_prompt_text = (
-        f"{instructions_text}\n\n{prompt_text}" if instructions_text else prompt_text
-    )
+    if args.duckai_style_prompt:
+        if context_file is None or not context_file.exists():
+            raise ValueError("Duck.ai-style ChatGPT prompting requires a candidate context file.")
+        from duckai_file_playwright_anonymous_ci import (
+            DUCKAI_MAX_MESSAGE_CHARS,
+            build_duckai_assessment_messages,
+            compact_candidate_context as compact_duckai_candidate_context,
+        )
 
-    if args.chunk_mode != "none" and args.chunks > 1:
+        source_context = json.loads(context_file.read_text(encoding="utf-8"))
+        source_context_text = json.dumps(source_context, ensure_ascii=False, separators=(",", ":"))
+        source_context_chars = len(source_context_text)
+        compact_context = compact_duckai_candidate_context(source_context)
+        context_text = json.dumps(compact_context, ensure_ascii=False, separators=(",", ":"))
+        compact_context_chars = len(context_text)
+        duckai_style_messages = build_duckai_assessment_messages(compact_context)
+        message_texts = [message for _, message in duckai_style_messages]
+        too_long = [len(message) for message in message_texts if len(message) > DUCKAI_MAX_MESSAGE_CHARS]
+        if too_long:
+            raise ValueError(
+                f"Duck.ai-style ChatGPT message exceeded the {DUCKAI_MAX_MESSAGE_CHARS}-character cap: {too_long}"
+            )
+        prompt_text = "\n\n".join(message_texts)
+        instructions_text = ""
+        submitted_prompt_text = ""
+    else:
+        submitted_prompt_text = (
+            f"{instructions_text}\n\n{prompt_text}" if instructions_text else prompt_text
+        )
+
+    if duckai_style_messages is not None:
+        pass
+    elif args.chunk_mode != "none" and args.chunks > 1:
         input_chunks = split_text_into_chunks(
             prompt_text, args.chunks, preserve_words=dedupe_review_prompt
         )
@@ -184,6 +218,7 @@ def run() -> int:
         "context_chars_removed": max(0, source_context_chars - compact_context_chars),
         "image_count": len(image_manifest),
         "images": image_manifest,
+        "prompt_strategy": "duckai_rubric_then_evidence" if duckai_style_messages is not None else "standard",
     }
     manifest_path = output_file.parent / "request-manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -235,7 +270,55 @@ def run() -> int:
             if args.start_new_chat:
                 started_new_chat = start_new_chat_if_available(page, args.timeout_ms)
 
-            if args.chunk_mode != "none" and args.chunks > 1:
+            if duckai_style_messages is not None:
+                acknowledgements = []
+                chunk_metadata = []
+                for index, (label, message) in enumerate(duckai_style_messages, start=1):
+                    is_final = index == len(duckai_style_messages)
+                    chunk_response, stage_metadata = run_stage_once(
+                        page=page,
+                        timeout_ms=args.timeout_ms,
+                        prompt_text=message,
+                        wait_seconds=args.wait_seconds,
+                        post_response_wait_seconds=args.post_response_wait_seconds,
+                        response_settle_seconds=args.response_settle_seconds,
+                        max_settle_wait_seconds=args.max_settle_wait_seconds,
+                        allow_retry=False,
+                        stage_name=f"{args.stage_name}_{label.replace(' ', '_')}",
+                        error_screenshot=error_screenshot,
+                        image_files=image_files if is_final else [],
+                        expect_review_score=bool(args.expect_review_score and is_final),
+                        provider="ChatGPT",
+                        allow_new_chat_fallback=False,
+                        allow_response_followup=False,
+                    )
+                    chunk_metadata.append(stage_metadata)
+                    if is_final:
+                        response_text = chunk_response
+                    else:
+                        expected_ack = f"ACK {index}/{len(duckai_style_messages)}"
+                        if expected_ack not in chunk_response.upper():
+                            raise RuntimeError(
+                                f"ChatGPT did not acknowledge {label}; remaining context and screenshots were not sent."
+                            )
+                        acknowledgements.append(expected_ack)
+                run_metadata = {
+                    "attempt": 1,
+                    "retry_count": 0,
+                    "used_retry": False,
+                    "page_refreshed": bool(args.refresh_before_send),
+                    "thread_reused": not started_new_chat,
+                    "new_chat_started": started_new_chat,
+                    "chunk_mode": "duckai_rubric_then_evidence",
+                    "chunks": len(duckai_style_messages),
+                    "chunk_payload_chars": [len(message) for message in message_texts],
+                    "total_chunked_payload_chars": sum(map(len, message_texts)),
+                    "context_acknowledgements": acknowledgements,
+                    "images_attached_on_final_chunk": bool(image_files),
+                    "chunk_stage_metadata": chunk_metadata,
+                    **request_manifest,
+                }
+            elif args.chunk_mode != "none" and args.chunks > 1:
                 chunk_metadata = {}
                 response_text = run_chunk_plan(
                     page=page,

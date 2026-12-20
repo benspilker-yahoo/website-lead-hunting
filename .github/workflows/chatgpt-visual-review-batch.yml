@@ -109,6 +109,11 @@ on:
         required: true
         default: false
         type: boolean
+      chatgpt_duckai_style_experiment:
+        description: "Experimental: use Duck.ai's rubric/context/final-scorecard prompt sequence with each message capped at 4,480 characters"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   actions: write
@@ -224,6 +229,7 @@ jobs:
           DUCKAI_VERIFIED_9SITE: ${{ inputs.duckai_verified_9site }}
           CHATGPT_CHUNK_EXPERIMENT: ${{ inputs.chatgpt_chunk_experiment }}
           CHATGPT_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_single_prompt_experiment }}
+          CHATGPT_DUCKAI_STYLE_EXPERIMENT: ${{ inputs.chatgpt_duckai_style_experiment }}
           DUCKAI_REPLICATE_COUNT: ${{ inputs.duckai_replicate_count }}
           RETRY_ROUND: ${{ inputs.automatic_retry_round }}
           RETRY_REQUEST_ID: ${{ inputs.retry_request_id }}
@@ -306,6 +312,16 @@ jobs:
           if (os.environ.get("CHATGPT_CHUNK_EXPERIMENT") == "true" and
                   os.environ.get("CHATGPT_SINGLE_PROMPT_EXPERIMENT") == "true"):
               raise SystemExit("Select either the chunked or single-prompt ChatGPT experiment, not both.")
+          enabled_chatgpt_experiments = sum(
+              os.environ.get(name) == "true"
+              for name in (
+                  "CHATGPT_CHUNK_EXPERIMENT",
+                  "CHATGPT_SINGLE_PROMPT_EXPERIMENT",
+                  "CHATGPT_DUCKAI_STYLE_EXPERIMENT",
+              )
+          )
+          if enabled_chatgpt_experiments > 1:
+              raise SystemExit("Select only one experimental ChatGPT prompt mode.")
           if os.environ.get("DUCKAI_ONLY") == "true":
               run_key = os.environ["REVIEW_RUN_KEY"]
               if not run_key.startswith("duckai-trial-0-"):
@@ -335,6 +351,15 @@ jobs:
                   raise SystemExit("The paired ChatGPT single-prompt experiment must select between one and nine verified cohort candidates.")
               if not verified_9site and len(ids) != 1:
                   raise SystemExit("The ChatGPT single-prompt experiment requires one diagnostic candidate unless the verified nine-site cohort is selected.")
+          if os.environ.get("CHATGPT_DUCKAI_STYLE_EXPERIMENT") == "true":
+              run_key = os.environ["REVIEW_RUN_KEY"]
+              if not run_key.startswith("chatgpt-duckai-style-trial-"):
+                  raise SystemExit("The ChatGPT Duck.ai-style experiment requires a run key beginning chatgpt-duckai-style-trial-.")
+              verified_9site = os.environ.get("DUCKAI_VERIFIED_9SITE") == "true"
+              if verified_9site and not 1 <= len(ids) <= 9:
+                  raise SystemExit("The paired ChatGPT Duck.ai-style experiment must select between one and nine verified cohort candidates.")
+              if not verified_9site and len(ids) != 1:
+                  raise SystemExit("The ChatGPT Duck.ai-style experiment requires one diagnostic candidate unless the verified nine-site cohort is selected.")
           mode = values.get("selection_mode", "manual")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("## Visual review batch plan\n\n")
@@ -726,6 +751,7 @@ jobs:
           PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           CHATGPT_CHUNK_EXPERIMENT: ${{ inputs.chatgpt_chunk_experiment }}
           CHATGPT_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_single_prompt_experiment }}
+          CHATGPT_DUCKAI_STYLE_EXPERIMENT: ${{ inputs.chatgpt_duckai_style_experiment }}
           CHATGPT_DEBUG_MODE: ${{ inputs.chatgpt_debug_mode }}
         run: |
           if [[ "$PREPARE_OUTCOME" != "success" || "$SHARED_EVIDENCE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
@@ -736,7 +762,7 @@ jobs:
           ATTEMPT_ROOT="$REVIEW_DIR/attempts"
           mkdir -p "$ATTEMPT_ROOT"
           restore_args=()
-          if [[ "$RECAPTURE_REQUIRED" == "true" || "$CHATGPT_CHUNK_EXPERIMENT" == "true" || "$CHATGPT_SINGLE_PROMPT_EXPERIMENT" == "true" ]]; then
+          if [[ "$RECAPTURE_REQUIRED" == "true" || "$CHATGPT_CHUNK_EXPERIMENT" == "true" || "$CHATGPT_SINGLE_PROMPT_EXPERIMENT" == "true" || "$CHATGPT_DUCKAI_STYLE_EXPERIMENT" == "true" ]]; then
             restore_args+=(--force-fresh)
           fi
           python tools/restore_visual_review_replicates.py \
@@ -776,6 +802,9 @@ jobs:
           elif [[ "$CHATGPT_SINGLE_PROMPT_EXPERIMENT" == "true" ]]; then
             chatgpt_args+=(--dedupe-review-prompt --compact-review-instructions --chunks 1 --chunk-mode none)
             echo "Experimental ChatGPT mode: one compact message per replicate; complete factor-specific rubric retained; screenshots attach to the scoring message."
+          elif [[ "$CHATGPT_DUCKAI_STYLE_EXPERIMENT" == "true" ]]; then
+            chatgpt_args+=(--duckai-style-prompt)
+            echo "Experimental ChatGPT mode: Duck.ai rubric/context/final-scorecard messages, each capped at 4,480 characters; screenshots attach to the final scoring message."
           fi
           while IFS= read -r filename; do
             case "$filename" in
@@ -1721,6 +1750,7 @@ jobs:
       inputs.duckai_only != true &&
       inputs.chatgpt_chunk_experiment != true &&
       inputs.chatgpt_single_prompt_experiment != true &&
+      inputs.chatgpt_duckai_style_experiment != true &&
       !startsWith(inputs.review_run_key, 'nim-calibration-v9-') &&
       (needs.plan.result == 'failure' || needs.plan.result == 'cancelled' ||
        needs.merge_reviews.outputs.artifact_download_result == 'failure' ||
