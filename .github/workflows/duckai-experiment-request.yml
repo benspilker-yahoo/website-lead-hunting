@@ -1,0 +1,87 @@
+name: DuckAI experiment request bridge
+
+on:
+  push:
+    branches:
+      - duckai-chatgpt
+    paths:
+      - .github/duckai-experiment-request.json
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: duckai-experiment-request-bridge
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out experiment request
+        uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+
+      - name: Validate request and prepare dispatch payload
+        id: prepare
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          path = Path(".github/duckai-experiment-request.json")
+          request = json.loads(path.read_text(encoding="utf-8"))
+          if request.get("enabled") is not True:
+              print("Experiment request is disabled; no workflow will be dispatched.")
+              Path("dispatch.json").write_text("", encoding="utf-8")
+              raise SystemExit(0)
+
+          inputs = request.get("inputs")
+          if not isinstance(inputs, dict):
+              raise SystemExit("Request must contain an inputs object.")
+          allowed = {
+              "review_run_key", "review_source_run_id", "review_capture_run_key",
+              "review_candidate_ids", "ScanInitPass", "SkipNimOnHigh",
+              "refresh_screenshots", "local_capture_dir", "review_observation",
+              "automatic_retry_round", "retry_request_id",
+              "retry_source_review_run_id", "city_campaign_key",
+              "assessment_queue_key", "assessment_queue_index", "duckai_only",
+              "duckai_verified_9site", "duckai_replicate_count",
+              "chatgpt_chunk_experiment", "chatgpt_single_prompt_experiment",
+              "chatgpt_debug_mode", "chatgpt_duckai_style_experiment",
+              "chatgpt_duckai_single_prompt_experiment", "chatgpt_smoke_test",
+              "chatgpt_single_capped_prompt_smoke"
+          }
+          unknown = sorted(set(inputs) - allowed)
+          if unknown:
+              raise SystemExit(f"Unsupported workflow inputs: {unknown}")
+          for required in ("review_run_key", "review_source_run_id"):
+              if not isinstance(inputs.get(required), str) or not inputs[required].strip():
+                  raise SystemExit(f"Missing required input: {required}")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", inputs["review_run_key"]):
+              raise SystemExit("review_run_key has invalid characters or length.")
+          if not re.fullmatch(r"[0-9]+", inputs["review_source_run_id"]):
+              raise SystemExit("review_source_run_id must be numeric.")
+          body = {"ref": "duckai-chatgpt", "inputs": inputs}
+          Path("dispatch.json").write_text(json.dumps(body), encoding="utf-8")
+          print("Validated experiment request; dispatch payload prepared.")
+          PY
+
+      - name: Dispatch paired visual review workflow
+        if: hashFiles('dispatch.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s dispatch.json ]; then
+            echo "No enabled experiment request; skipping dispatch."
+            exit 0
+          fi
+          gh api --method POST \
+            repos/${GITHUB_REPOSITORY}/actions/workflows/chatgpt-visual-review-batch.yml/dispatches \
+            --input dispatch.json
+          echo "Dispatched chatgpt-visual-review-batch.yml on duckai-chatgpt."
