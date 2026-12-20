@@ -1,0 +1,182 @@
+name: NVIDIA NIM vision model comparison
+
+on:
+  push:
+    branches:
+      - duckai-chatgpt
+    paths:
+      - .github/nim-vision-compare-trigger
+
+permissions:
+  contents: read
+
+jobs:
+  compare_vision_models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install image helper
+        run: python -m pip install --disable-pip-version-check pillow
+
+      - name: Compare NVIDIA vision models on identical website screenshots
+        env:
+          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          python - <<'PY'
+          import base64, io, json, os, time
+          from datetime import datetime, timezone
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+          from PIL import Image
+
+          ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
+          MODELS = [
+              "nvidia/nemotron-3.5-super-vl-120b-a12b",
+              "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          ]
+          KEY = os.environ.get("NVIDIA_NIM_API_KEY", "").strip()
+          if not KEY:
+              raise SystemExit("NVIDIA_API_KEY repository secret is unavailable.")
+
+          screenshot_dir = "work/davespools-local-capture/local-capture"
+          screenshot_names = ["desktop_top", "desktop_mid", "mobile_top", "mobile_mid"]
+          screenshot_parts = []
+          image_records = []
+          for name in screenshot_names:
+              path = os.path.join(screenshot_dir, name + ".png")
+              if not os.path.isfile(path):
+                  raise SystemExit("Required comparison screenshot missing: " + path)
+              with Image.open(path) as original:
+                  image = original.convert("RGB")
+                  image.thumbnail((1600, 1600))
+                  buffer = io.BytesIO()
+                  image.save(buffer, format="JPEG", quality=86, optimize=True)
+                  raw = buffer.getvalue()
+              screenshot_parts.append({
+                  "type": "text",
+                  "text": "Screenshot label: " + name + " (" + str(image.width) + "x" + str(image.height) + ")"
+              })
+              screenshot_parts.append({
+                  "type": "image_url",
+                  "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")}
+              })
+              image_records.append({"name": name, "source": path, "width": image.width,
+                                    "height": image.height, "jpeg_bytes": len(raw)})
+
+          prompt = """Assess this real small-business website using the four supplied screenshots.
+          They are desktop_top, desktop_mid, mobile_top, and mobile_mid from the same site.
+          Evaluate first impression, visual polish, hierarchy, readability, layout consistency,
+          image presentation, and mobile usability. Use only details visible in the screenshots.
+          Do not infer behavior or functionality that screenshots cannot prove. Be specific and
+          cite the screenshot label for each observation. Avoid generic praise or generic redesign
+          advice. Return one JSON object only with these keys:
+          {
+            "site_summary": "one or two sentences",
+            "strengths": ["specific visible strength with screenshot label"],
+            "issues": [
+              {"severity":"low|medium|high","area":"...","evidence":"specific visible evidence and screenshot label","impact":"..."}
+            ],
+            "overall_visual_quality_score": 0,
+            "redesign_priority": "low|medium|high"
+          }
+          Score overall visual quality from 0 (very poor) to 100 (excellent). Distinguish actual
+          defects from subjective style preferences. If a screenshot does not show an area, do
+          not claim that area is defective."""
+          content = [{"type": "text", "text": prompt}] + screenshot_parts
+          reports = []
+          for model in MODELS:
+              body = {
+                  "model": model,
+                  "messages": [{"role": "user", "content": content}],
+                  "temperature": 0.6,
+                  "top_p": 0.95,
+                  "max_tokens": 2400,
+                  "stream": False,
+              }
+              if model == MODELS[0]:
+                  body["chat_template_kwargs"] = {"enable_thinking": False}
+              encoded = json.dumps(body).encode("utf-8")
+              report = {
+                  "model_requested": model,
+                  "request_bytes": len(encoded),
+                  "started_at": datetime.now(timezone.utc).isoformat(),
+                  "screenshots": image_records,
+                  "prompt": prompt,
+              }
+              request = Request(ENDPOINT, data=encoded, headers={
+                  "Authorization": "Bearer " + KEY,
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+              }, method="POST")
+              try:
+                  with urlopen(request, timeout=240) as response:
+                      payload = json.loads(response.read().decode("utf-8", errors="replace"))
+                      choices = payload.get("choices") or []
+                      message = choices[0].get("message") or {} if choices else {}
+                      answer = message.get("content") or ""
+                      if isinstance(answer, list):
+                          answer = "".join(p.get("text", "") for p in answer if isinstance(p, dict))
+                      report.update({
+                          "http_status": response.status,
+                          "success": bool(str(answer).strip()),
+                          "response_model": payload.get("model"),
+                          "assistant_assessment": str(answer)[:20000],
+                          "usage": payload.get("usage"),
+                          "finish_reason": choices[0].get("finish_reason") if choices else None,
+                      })
+              except HTTPError as exc:
+                  report.update({
+                      "http_status": exc.code,
+                      "success": False,
+                      "retry_after": exc.headers.get("Retry-After") if exc.headers else None,
+                      "response_body": exc.read().decode("utf-8", errors="replace")[:5000],
+                  })
+              except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+                  report.update({"success": False, "error": type(exc).__name__ + ": " + str(exc)[:2000]})
+              reports.append(report)
+              print(json.dumps(report, indent=2))
+              time.sleep(3)
+
+          os.makedirs("nim-vision-comparison", exist_ok=True)
+          result = {
+              "created_at": datetime.now(timezone.utc).isoformat(),
+              "comparison": "same four screenshots, same prompt, same endpoint, same sampling parameters",
+              "models": reports,
+          }
+          with open("nim-vision-comparison/report.json", "w", encoding="utf-8") as f:
+              json.dump(result, f, indent=2)
+              f.write("\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("# NVIDIA NIM vision-model comparison\n\n")
+              f.write("Same four website screenshots and assessment prompt were sent to both models.\n\n")
+              for r in reports:
+                  f.write("## " + r["model_requested"] + "\n\n")
+                  f.write("- HTTP status: **" + str(r.get("http_status", "not received")) + "**\n")
+                  f.write("- Success: **" + str(r["success"]) + "**\n")
+                  f.write("- Response model: `" + str(r.get("response_model", "not returned")) + "`\n")
+                  f.write("- Request size: **" + str(r["request_bytes"]) + " bytes**\n")
+                  if r.get("response_body"):
+                      f.write("- Error: `" + r["response_body"][:1000].replace("\n", " ") + "`\n")
+                  if r.get("assistant_assessment"):
+                      f.write("\n" + r["assistant_assessment"][:8000] + "\n")
+                  f.write("\n")
+          if not any(r["success"] for r in reports):
+              raise SystemExit("Both NVIDIA vision-model requests failed; see report artifact.")
+          PY
+
+      - name: Upload comparison report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nvidia-nim-vision-comparison-${{ github.run_id }}
+          path: nim-vision-comparison/
+          if-no-files-found: warn
+          retention-days: 7
