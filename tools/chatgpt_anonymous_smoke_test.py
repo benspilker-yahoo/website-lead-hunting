@@ -76,6 +76,7 @@ def main() -> int:
         "message_submitted": completed.returncode == 0 or bool(response),
         "assistant_reply_received": bool(response),
         "assistant_reply": response,
+        "new_chat_fallback_clicked": bool(metadata.get("new_chat_button_clicked")),
         "status": "passed" if passed else "runner_error" if completed.returncode else "unexpected_reply",
         "runner_exit_code": completed.returncode,
         "metadata": metadata,

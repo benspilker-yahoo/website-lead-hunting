@@ -1,1 +1,1 @@
-Retry anonymous smoke through the git-chatgpt production runner under Xvfb.
+Retry production-runner smoke under Xvfb; keep summary reporting best-effort.
