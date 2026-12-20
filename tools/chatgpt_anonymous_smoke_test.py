@@ -17,6 +17,9 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", type=Path, default=Path("chatgpt-smoke-artifacts"))
     parser.add_argument("--runner-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--prompt", default=PROMPT)
+    parser.add_argument("--expected-replies", default="OK", help="Comma-separated exact replies accepted as success")
+    parser.add_argument("--image-file", action="append", type=Path, default=[])
     parser.add_argument("--url", default="https://chatgpt.com/")
     parser.add_argument("--timeout-ms", type=int, default=120_000)
     parser.add_argument("--wait-seconds", type=int, default=70)
@@ -35,7 +38,12 @@ def main() -> int:
     error_screenshot_path = out / "chatgpt-error.png"
     network_path = out / "chatgpt-network.log"
     runner_log_path = out / "runner.log"
-    prompt_path.write_text(PROMPT + "\n", encoding="utf-8")
+    prompt_path.write_text(args.prompt + "\n", encoding="utf-8")
+    expected_replies = [item.strip() for item in args.expected_replies.split(",") if item.strip()]
+    image_files = [path.resolve() for path in args.image_file]
+    missing_images = [str(path) for path in image_files if not path.is_file()]
+    if missing_images:
+        parser.error("Image file(s) not found: " + ", ".join(missing_images))
 
     command = [
         sys.executable,
@@ -58,6 +66,8 @@ def main() -> int:
         "--allow-retry",
         "--refresh-before-retry",
     ]
+    for image_path in image_files:
+        command.extend(["--image-file", str(image_path)])
     completed = subprocess.run(command, cwd=runner_root, text=True, capture_output=True, check=False)
     runner_log_path.write_text(
         "$ " + " ".join(command) + "\n\n" + completed.stdout + completed.stderr,
@@ -66,13 +76,16 @@ def main() -> int:
 
     response = response_path.read_text(encoding="utf-8").strip() if response_path.is_file() else ""
     metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.is_file() else {}
-    passed = completed.returncode == 0 and response == "OK"
+    passed = completed.returncode == 0 and response in expected_replies
     report = {
         "provider": "ChatGPT",
         "session": "fresh anonymous profile through production Playwright runner",
         "browser_mode": "production Playwright runner under Xvfb",
         "runner": "tools/chatgpt_file_playwright_anonymous_ci.py",
-        "prompt": PROMPT,
+        "prompt": args.prompt,
+        "expected_replies": expected_replies,
+        "image_files": [path.name for path in image_files],
+        "image_count": len(image_files),
         "message_submitted": completed.returncode == 0 or bool(response),
         "assistant_reply_received": bool(response),
         "assistant_reply": response,

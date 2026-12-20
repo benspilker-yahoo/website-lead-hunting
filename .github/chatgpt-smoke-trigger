@@ -1,1 +1,1 @@
-Retry production-runner smoke under Xvfb; keep summary reporting best-effort.
+Run text and three-screenshot quality-band smokes through the experimental runner under Xvfb.

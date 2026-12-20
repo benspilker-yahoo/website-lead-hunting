@@ -151,13 +151,35 @@ jobs:
       - name: Ensure Playwright Chromium is installed
         run: python -m playwright install chromium
 
-      - name: Send one short anonymous prompt and verify delivery and reply
+      - name: Download the saved Lawson screenshot set from run 721
+        uses: actions/download-artifact@v7
+        with:
+          name: visual-review-50580101008-cal-001-lawsonflooringin_com
+          github-token: ${{ github.token }}
+          run-id: 50580101008
+          path: chatgpt-smoke-artifacts/saved-review
+
+      - name: Send text-only baseline prompt through the experimental runner
         id: smoke
         continue-on-error: true
         run: >-
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24"
           python tools/chatgpt_anonymous_smoke_test.py
-          --output-dir chatgpt-smoke-artifacts --wait-seconds 70 --timeout-ms 120000
+          --output-dir chatgpt-smoke-artifacts/text-only --wait-seconds 70 --timeout-ms 120000
+
+      - name: Send the three saved website screenshots with a simple band prompt
+        id: image_smoke
+        continue-on-error: true
+        run: >-
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24"
+          python tools/chatgpt_anonymous_smoke_test.py
+          --output-dir chatgpt-smoke-artifacts/website-band
+          --wait-seconds 70 --timeout-ms 120000
+          --prompt 'Evaluate the website based on 3 bands of quality; Pass means good, Medium means there may be a minor issue, High means the site looks dated and needs a redesign and may have flaws such as overlap, lack of responsive design, broken images, etc. Based only on the attached screenshots, reply with exactly one of: Pass, Medium, High.'
+          --expected-replies 'Pass,Medium,High'
+          --image-file chatgpt-smoke-artifacts/saved-review/website-review/desktop_top.jpg
+          --image-file chatgpt-smoke-artifacts/saved-review/website-review/mobile_top.jpg
+          --image-file chatgpt-smoke-artifacts/saved-review/website-review/combined_scroll_views.jpg
 
       - name: Upload session diagnostics
         if: always()
@@ -173,35 +195,43 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
-          report = json.loads(Path("chatgpt-smoke-artifacts/smoke-test.json").read_text())
-          print(f"Smoke test status: {report['status']}")
-          print(f"User message confirmed in conversation: {report['message_submitted']}")
-          print(f"Assistant reply received: {report['assistant_reply_received']}")
-          print(f"New chat fallback clicked: {report['new_chat_fallback_clicked']}")
-          print(f"Browser mode: {report['browser_mode']}")
-          summary_path = __import__("os").environ.get("GITHUB_STEP_SUMMARY")
+          reports = {}
+          for name in ("text-only", "website-band"):
+              path = Path("chatgpt-smoke-artifacts") / name / "smoke-test.json"
+              if path.is_file():
+                  reports[name] = json.loads(path.read_text(encoding="utf-8"))
+                  report = reports[name]
+                  print(f"{name}: status={report['status']}; submitted={report['message_submitted']}; reply={report.get('assistant_reply')!r}; images={report.get('image_count', 0)}")
+              else:
+                  print(f"{name}: report missing")
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
               try:
                   with Path(summary_path).open("a", encoding="utf-8") as summary:
-                      summary.write("## Anonymous ChatGPT smoke test\n\n")
-                      summary.write(f"- Status: **{report['status']}**\n")
-                      summary.write(f"- Browser: **{report['browser_mode']}**\n")
-                      summary.write(f"- User message confirmed: **{report['message_submitted']}**\n")
-                      summary.write(f"- Assistant reply received: **{report['assistant_reply_received']}**\n")
-                      summary.write(f"- New chat fallback clicked: **{report['new_chat_fallback_clicked']}**\n")
-                      if report.get("assistant_reply"):
-                          summary.write(f"- Reply: `{report['assistant_reply'][:200]}`\n")
-                      if report.get("error"):
-                          summary.write(f"- Error: `{report['error'][:300]}`\n")
+                      summary.write("## ChatGPT smoke tests\n\n")
+                      for name, report in reports.items():
+                          summary.write(f"### {name}\n\n")
+                          summary.write(f"- Status: **{report['status']}**\n")
+                          summary.write(f"- Browser: **{report['browser_mode']}**\n")
+                          summary.write(f"- User message confirmed: **{report['message_submitted']}**\n")
+                          summary.write(f"- Assistant reply received: **{report['assistant_reply_received']}**\n")
+                          summary.write(f"- New chat fallback clicked: **{report['new_chat_fallback_clicked']}**\n")
+                          summary.write(f"- Images attached: **{report.get('image_count', 0)}**\n")
+                          if report.get("assistant_reply"):
+                              summary.write(f"- Reply: `{report['assistant_reply'][:200]}`\n")
+                          if report.get("error"):
+                              summary.write(f"- Error: `{report['error'][:300]}`\n")
+                          summary.write("\n")
               except OSError as exc:
                   print(f"Could not write GitHub step summary: {exc}")
           else:
               print("GITHUB_STEP_SUMMARY was unavailable; smoke details are in the step log and uploaded report.")
           PY
 
-      - name: Fail when the smoke test did not receive exactly OK
-        if: steps.smoke.outcome == 'failure'
+      - name: Fail if either smoke test did not return its expected reply
+        if: steps.smoke.outcome == 'failure' || steps.image_smoke.outcome == 'failure'
         run: exit 1
 
   plan:
