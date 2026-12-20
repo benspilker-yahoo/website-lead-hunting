@@ -70,6 +70,7 @@ def main() -> int:
     parser.add_argument("--url", default="https://chatgpt.com/")
     parser.add_argument("--timeout-ms", type=int, default=45_000)
     parser.add_argument("--wait-seconds", type=int, default=70)
+    parser.add_argument("--headed", action="store_true", help="Run visible Chromium under an Xvfb display")
     args = parser.parse_args()
 
     out = args.output_dir.resolve()
@@ -80,6 +81,7 @@ def main() -> int:
     report = {
         "provider": "ChatGPT",
         "session": "fresh anonymous Playwright profile",
+        "browser_mode": "headed Playwright under Xvfb" if args.headed else "headless Playwright",
         "prompt": PROMPT,
         "message_submitted": False,
         "assistant_reply_received": False,
@@ -92,7 +94,7 @@ def main() -> int:
     with sync_playwright() as playwright:
         context = playwright.chromium.launch_persistent_context(
             user_data_dir=str(out / "profile"),
-            headless=True,
+            headless=not args.headed,
             args=["--disable-blink-features=AutomationControlled"],
         )
         page = context.pages[0] if context.pages else context.new_page()

@@ -154,7 +154,10 @@ jobs:
       - name: Send one short anonymous prompt and verify delivery and reply
         id: smoke
         continue-on-error: true
-        run: python tools/chatgpt_anonymous_smoke_test.py --output-dir chatgpt-smoke-artifacts --wait-seconds 70
+        run: >-
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24"
+          python tools/chatgpt_anonymous_smoke_test.py --headed
+          --output-dir chatgpt-smoke-artifacts --wait-seconds 70
 
       - name: Upload session diagnostics
         if: always()
@@ -176,6 +179,18 @@ jobs:
           print(f"User message confirmed in conversation: {report['message_submitted']}")
           print(f"Assistant reply received: {report['assistant_reply_received']}")
           print(f"New chat fallback clicked: {report['new_chat_fallback_clicked']}")
+          print(f"Browser mode: {report['browser_mode']}")
+          with Path(__import__("os").environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+              summary.write("## Anonymous ChatGPT smoke test\n\n")
+              summary.write(f"- Status: **{report['status']}**\n")
+              summary.write(f"- Browser: **{report['browser_mode']}**\n")
+              summary.write(f"- User message confirmed: **{report['message_submitted']}**\n")
+              summary.write(f"- Assistant reply received: **{report['assistant_reply_received']}**\n")
+              summary.write(f"- New chat fallback clicked: **{report['new_chat_fallback_clicked']}**\n")
+              if report.get("assistant_reply"):
+                  summary.write(f"- Reply: `{report['assistant_reply'][:200]}`\n")
+              if report.get("error"):
+                  summary.write(f"- Error: `{report['error'][:300]}`\n")
           PY
 
       - name: Fail when the smoke test did not receive exactly OK

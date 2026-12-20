@@ -1,1 +1,1 @@
-One-shot anonymous ChatGPT smoke-test dispatch marker.
+Retry anonymous ChatGPT smoke test in headed Playwright under Xvfb.
