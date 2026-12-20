@@ -124,6 +124,11 @@ on:
         required: true
         default: false
         type: boolean
+      chatgpt_single_capped_prompt_smoke:
+        description: "With the ChatGPT smoke test enabled, send only the condensed Duck.ai v28 one-message Lawson prompt and screenshots"
+        required: true
+        default: false
+        type: boolean
   push:
     branches:
       - duckai-chatgpt
@@ -165,7 +170,7 @@ jobs:
           path: chatgpt-smoke-artifacts/saved-review
 
       - name: Combine Duck.ai rubric, context, and final instructions into one message
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke != true
         run: |
           python - <<'PY'
           import json
@@ -204,7 +209,7 @@ jobs:
           PY
 
       - name: Send text-only baseline prompt through the experimental runner
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke != true
         id: smoke
         continue-on-error: true
         run: >-
@@ -213,7 +218,7 @@ jobs:
           --output-dir chatgpt-smoke-artifacts/text-only --wait-seconds 70 --timeout-ms 120000
 
       - name: Send the three saved website screenshots with a simple band prompt
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke != true
         id: image_smoke
         continue-on-error: true
         run: >-
@@ -228,7 +233,7 @@ jobs:
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/combined_scroll_views.jpg
 
       - name: Send Duck.ai's combined prompt as one ChatGPT message with the screenshots
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke != true
         id: duckai_style_smoke
         continue-on-error: true
         run: >-
@@ -241,6 +246,31 @@ jobs:
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/desktop_top.jpg
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/mobile_top.jpg
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/combined_scroll_views.jpg
+
+      - name: Send the capped Duck.ai v28 prompt in one ChatGPT message
+        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke == true
+        id: single_capped_prompt_smoke
+        continue-on-error: true
+        run: |
+          mkdir -p chatgpt-smoke-artifacts/duckai-capped-single
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+            python tools/chatgpt_file_playwright_anonymous_ci.py \
+              --stage-name chatgpt_duckai_capped_single_smoke \
+              --input-file chatgpt-smoke-artifacts/saved-review/website-review/prompt.txt \
+              --context-file chatgpt-smoke-artifacts/saved-review/website-review/candidate-context.json \
+              --output-file chatgpt-smoke-artifacts/duckai-capped-single/response.md \
+              --metadata-output-file chatgpt-smoke-artifacts/duckai-capped-single/metadata.json \
+              --user-data-dir chatgpt-smoke-artifacts/duckai-capped-single/profile \
+              --wait-seconds 70 --timeout-ms 120000 --post-response-wait-seconds 2 \
+              --response-settle-seconds 2 --max-settle-wait-seconds 30 \
+              --allow-retry --refresh-before-retry --network-log \
+              --network-log-file chatgpt-smoke-artifacts/duckai-capped-single/network.log \
+              --success-screenshot chatgpt-smoke-artifacts/duckai-capped-single/response.png \
+              --error-screenshot chatgpt-smoke-artifacts/duckai-capped-single/error.png \
+              --duckai-single-prompt \
+              --image-file chatgpt-smoke-artifacts/saved-review/website-review/desktop_top.jpg \
+              --image-file chatgpt-smoke-artifacts/saved-review/website-review/mobile_top.jpg \
+              --image-file chatgpt-smoke-artifacts/saved-review/website-review/combined_scroll_views.jpg
 
       - name: Send Duck.ai's prompt sequence to ChatGPT in capped chunks
         if: github.event_name == 'push'
@@ -283,6 +313,22 @@ jobs:
                   print(f"{name}: status={report['status']}; submitted={report['message_submitted']}; reply={report.get('assistant_reply')!r}; prompt_chars={report.get('prompt_chars')}; message_chars={report.get('sent_message_chars')}; images={report.get('image_count', 0)}")
               else:
                   print(f"{name}: report missing")
+          single_dir = Path("chatgpt-smoke-artifacts/duckai-capped-single")
+          single_metadata = single_dir / "metadata.json"
+          single_response = single_dir / "response.md"
+          if single_metadata.is_file():
+              metadata = json.loads(single_metadata.read_text(encoding="utf-8"))
+              response = single_response.read_text(encoding="utf-8") if single_response.is_file() else ""
+              print(
+                  "duckai-capped-single: "
+                  f"message_count={metadata.get('message_count')}; "
+                  f"message_chars={metadata.get('message_chars')}; "
+                  f"submitted={metadata.get('message_submitted')}; "
+                  f"reply_received={metadata.get('assistant_reply_received')}; "
+                  f"reply={response[:300]!r}"
+              )
+          else:
+              print("duckai-capped-single: metadata missing (inspect runner.log and error screenshot artifacts)")
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
               try:
@@ -304,6 +350,15 @@ jobs:
                           if report.get("error"):
                               summary.write(f"- Error: `{report['error'][:300]}`\n")
                           summary.write("\n")
+                      if single_metadata.is_file():
+                          summary.write("### duckai-capped-single\n\n")
+                          summary.write(f"- Sent message count: **{metadata.get('message_count')}**\n")
+                          summary.write(f"- Message characters: **{metadata.get('message_chars')}**\n")
+                          summary.write(f"- Message submitted: **{metadata.get('message_submitted')}**\n")
+                          summary.write(f"- Assistant reply received: **{metadata.get('assistant_reply_received')}**\n")
+                          if response:
+                              summary.write(f"- Reply: `{response[:300]}`\n")
+                          summary.write("\n")
               except OSError as exc:
                   print(f"Could not write GitHub step summary: {exc}")
           else:
@@ -311,7 +366,7 @@ jobs:
           PY
 
       - name: Fail if any smoke test did not return its expected reply
-        if: steps.smoke.outcome == 'failure' || steps.image_smoke.outcome == 'failure' || steps.duckai_style_smoke.outcome == 'failure' || steps.duckai_chunk_smoke.outcome == 'failure'
+        if: steps.smoke.outcome == 'failure' || steps.image_smoke.outcome == 'failure' || steps.duckai_style_smoke.outcome == 'failure' || steps.duckai_chunk_smoke.outcome == 'failure' || steps.single_capped_prompt_smoke.outcome == 'failure'
         run: exit 1
 
   plan:
