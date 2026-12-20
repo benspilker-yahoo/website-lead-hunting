@@ -55,7 +55,7 @@ jobs:
               "chatgpt_chunk_experiment", "chatgpt_single_prompt_experiment",
               "chatgpt_debug_mode", "chatgpt_duckai_style_experiment",
               "chatgpt_duckai_single_prompt_experiment", "chatgpt_smoke_test",
-              "chatgpt_single_capped_prompt_smoke"
+              "chatgpt_single_capped_prompt_smoke", "chatgpt_text_only_smoke"
           }
           unknown = sorted(set(inputs) - allowed)
           if unknown:
