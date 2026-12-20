@@ -27,6 +27,7 @@ from playwright_runner.visual_review_prompt import (
     compact_chatgpt_candidate_context,
     compact_json_text,
 )
+from compact_chatgpt_visual_review import compact_instructions
 from visual_factor_scoring import mobile_content_overflow_audit
 
 
@@ -78,6 +79,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chunk-mode", choices=["none", "map_reduce", "finalize_on_last_chunk", "legacy"], default="none")
     parser.add_argument("--dedupe-review-prompt", action="store_true",
                         help="Remove repeated complete sentences and known redundant summaries while retaining unique rubric details and context")
+    parser.add_argument("--compact-review-instructions", action="store_true",
+                        help="Remove duplicated checklist, Python-owned score math, and repeated output prose while preserving factor-specific rubric criteria")
     parser.add_argument("--no-response-followup", action="store_true",
                         help="Do not send an extra message if the first assistant response is empty or incomplete")
     return parser.parse_args()
@@ -105,9 +108,19 @@ def run() -> int:
 
     dedupe_review_prompt = bool(args.dedupe_review_prompt and context_file is not None and context_file.exists())
     deduplication_metadata = {}
+    instruction_compaction_metadata = {}
     source_context_chars = 0
     compact_context_chars = 0
     if dedupe_review_prompt:
+        if args.compact_review_instructions:
+            before_chars = len(instructions_text.strip())
+            instructions_text = compact_instructions(instructions_text)
+            instruction_compaction_metadata = {
+                "instruction_compaction_enabled": True,
+                "instruction_chars_before_compaction": before_chars,
+                "instruction_chars_after_compaction": len(instructions_text),
+                "instruction_chars_removed_by_compaction": max(0, before_chars - len(instructions_text)),
+            }
         source_context = json.loads(context_file.read_text(encoding="utf-8"))
         source_context_text = json.dumps(source_context, ensure_ascii=False, separators=(",", ":"))
         source_context_chars = len(source_context_text)
@@ -175,7 +188,7 @@ def run() -> int:
     manifest_path = output_file.parent / "request-manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(
-        json.dumps(request_manifest | deduplication_metadata, indent=2, ensure_ascii=False) + "\n",
+        json.dumps(request_manifest | deduplication_metadata | instruction_compaction_metadata, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     print(
@@ -196,6 +209,7 @@ def run() -> int:
                     "image_files": [path.name for path in image_files],
                     "prompt_messages": 1,
                     **deduplication_metadata,
+                    **instruction_compaction_metadata,
                 },
                 indent=2,
                 ensure_ascii=False,
@@ -284,6 +298,7 @@ def run() -> int:
                 run_metadata["chunks"] = 1
                 run_metadata["dedupe_review_prompt"] = dedupe_review_prompt
                 run_metadata.update(deduplication_metadata)
+                run_metadata.update(instruction_compaction_metadata)
                 run_metadata.update(request_manifest)
             run_metadata["final_url"] = page.url
 

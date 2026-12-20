@@ -110,7 +110,7 @@ def _compact_context(source: dict) -> dict:
     }
 
 
-def _compact_instructions(source: str) -> str:
+def compact_instructions(source: str) -> str:
     """Remove score math and duplicated summary/output prose, retaining the full rubric."""
     paragraphs = [part.strip() for part in source.split("\n\n") if part.strip()]
     kept = []
@@ -145,6 +145,9 @@ Each view needs one concise, screenshot-tied bullet. Each factor needs its allow
     return "\n\n".join(kept).strip()
 
 
+_compact_instructions = compact_instructions
+
+
 def compact_review(source_dir: Path, output_dir: Path) -> dict:
     context_path = source_dir / "candidate-context.json"
     instructions_path = source_dir / "instructions.txt"
@@ -154,7 +157,7 @@ def compact_review(source_dir: Path, output_dir: Path) -> dict:
         raise FileNotFoundError(f"Missing review instructions: {instructions_path}")
     source_context = json.loads(context_path.read_text(encoding="utf-8"))
     compact_context = _compact_context(source_context)
-    compact_instructions = _compact_instructions(instructions_path.read_text(encoding="utf-8"))
+    compact_instruction_text = compact_instructions(instructions_path.read_text(encoding="utf-8"))
 
     output_dir.mkdir(parents=True, exist_ok=True)
     compact_context_text = json.dumps(compact_context, ensure_ascii=False, separators=(",", ":"))
@@ -162,7 +165,7 @@ def compact_review(source_dir: Path, output_dir: Path) -> dict:
         compact_context_text + "\n",
         encoding="utf-8",
     )
-    (output_dir / "instructions.txt").write_text(compact_instructions + "\n", encoding="utf-8")
+    (output_dir / "instructions.txt").write_text(compact_instruction_text + "\n", encoding="utf-8")
     task = (
         "Assess this candidate website for redesign opportunity. Review every supplied screenshot panel, "
         "use the compact candidate context and seven-factor rubric, and return the required assessment format."
@@ -171,11 +174,11 @@ def compact_review(source_dir: Path, output_dir: Path) -> dict:
     stats = {
         "context_chars": len(compact_context_text),
         "source_instructions_chars": len(instructions_path.read_text(encoding="utf-8").strip()),
-        "instructions_chars": len(compact_instructions),
+        "instructions_chars": len(compact_instruction_text),
         "task_chars": len(task),
         "source_context_chars": len(json.dumps(source_context, ensure_ascii=False, separators=(",", ":"))),
-        "total_core_chars": len(compact_context_text) + len(compact_instructions) + len(task),
-        "expected_sent_user_message_chars": len(compact_context_text) + len(compact_instructions) + len(task) + len("Structured context:\n") + 4,
+        "total_core_chars": len(compact_context_text) + len(compact_instruction_text) + len(task),
+        "expected_sent_user_message_chars": len(compact_context_text) + len(compact_instruction_text) + len(task) + len("Structured context:\n") + 4,
     }
     (output_dir / "compact-prompt-manifest.json").write_text(
         json.dumps({"diagnostic_only": True, **stats}, indent=2, ensure_ascii=False) + "\n",
