@@ -1,0 +1,8 @@
+{
+  "enabled": false,
+  "description": "Set enabled=true and populate inputs to dispatch an isolated experiment on duckai-chatgpt. Updating this file creates the trigger commit.",
+  "inputs": {
+    "review_run_key": "replace-with-unique-run-key",
+    "review_source_run_id": "replace-with-source-actions-run-id"
+  }
+}
