@@ -381,6 +381,10 @@ jobs:
           fi
           recovery_args=(--allow-retry --refresh-before-retry)
           followup_args=()
+          instructions_args=(--instructions-file artifacts/chatgpt-xvfb-probe/instructions.txt)
+          if [[ "$SIMPLE_WEBSITE_IMAGE_SENTENCE" == "true" ]]; then
+            instructions_args=()
+          fi
           if [[ "$LARGE_SINGLE_PROMPT_WITH_IMAGES" == "true" || "$LARGE_COMPACT_SINGLE_PROMPT_WITH_IMAGES" == "true" ]]; then
             recovery_args=()
             followup_args+=(--no-response-followup)
@@ -390,7 +394,7 @@ jobs:
             python tools/chatgpt_file_playwright_anonymous_ci.py \
               --stage-name "$stage_name" \
               --input-file artifacts/chatgpt-xvfb-probe/prompt.txt \
-              --instructions-file artifacts/chatgpt-xvfb-probe/instructions.txt \
+              "${instructions_args[@]}" \
               "${context_args[@]}" \
               --output-file artifacts/chatgpt-xvfb-probe/response.md \
               --metadata-output-file artifacts/chatgpt-xvfb-probe/metadata.json \
@@ -490,3 +494,4 @@ jobs:
         run: |
           echo "ChatGPT runner, image-recognition, or visual-review check failed. Review the uploaded response and diagnostics."
           exit 1
+
