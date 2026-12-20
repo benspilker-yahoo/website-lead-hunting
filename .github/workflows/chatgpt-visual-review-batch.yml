@@ -95,7 +95,7 @@ on:
           - "1"
           - "3"
       chatgpt_chunk_experiment:
-        description: "Experimental: preserve details, deduplicate exact repeats, send ChatGPT in four messages, and pair with Duck.ai; one diagnostic or verified nine-site cohort"
+        description: "Experimental: preserve details, deduplicate exact repeats, send ChatGPT in three messages, and pair with Duck.ai; one diagnostic or verified nine-site cohort"
         required: true
         default: false
         type: boolean
@@ -752,8 +752,8 @@ jobs:
           image_args=()
           chatgpt_args=()
           if [[ "$CHATGPT_CHUNK_EXPERIMENT" == "true" ]]; then
-            chatgpt_args+=(--dedupe-review-prompt --chunks 4 --chunk-mode finalize_on_last_chunk)
-            echo "Experimental ChatGPT mode: four detail-preserving messages per replicate; screenshots attach to the final scoring message."
+            chatgpt_args+=(--dedupe-review-prompt --chunks 3 --chunk-mode finalize_on_last_chunk)
+            echo "Experimental ChatGPT mode: three detail-preserving messages per replicate; screenshots attach to the final scoring message."
           fi
           while IFS= read -r filename; do
             case "$filename" in
