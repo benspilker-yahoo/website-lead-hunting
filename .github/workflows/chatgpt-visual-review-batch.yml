@@ -77,17 +77,17 @@ on:
         default: ""
         type: string
       duckai_only:
-        description: "Run Duck.ai only for an isolated diagnostic or verified nine-site calibration"
+        description: "Run Duck.ai only; supports an isolated diagnostic or verified nine-site calibration"
         required: true
         default: false
         type: boolean
       duckai_verified_9site:
-        description: "Use all or a selected subset of the private verified cohort for isolated Duck.ai calibration"
+        description: "Use all or a selected subset of the private verified nine-site High/Medium/Pass cohort"
         required: true
         default: false
         type: boolean
       duckai_replicate_count:
-        description: "Replicates for an isolated Duck.ai trial (1 for a delivery diagnostic, 3 for an aggregate)"
+        description: "Duck.ai replicates (1 for a delivery diagnostic; 3 for a calibration aggregate)"
         required: true
         default: "3"
         type: choice
@@ -95,7 +95,7 @@ on:
           - "1"
           - "3"
       chatgpt_chunk_experiment:
-        description: "Experimental: deduplicate exact repeated wording only, preserve all details, and send in four messages; one candidate, ChatGPT only"
+        description: "Experimental: preserve details, deduplicate exact repeats, send ChatGPT in four messages, and pair with Duck.ai; one diagnostic or verified nine-site cohort"
         required: true
         default: false
         type: boolean
@@ -231,8 +231,8 @@ jobs:
             matrix_args+=(--no-scan-init-pass)
           fi
           if [[ "$DUCKAI_VERIFIED_9SITE" == "true" ]]; then
-            if [[ "$DUCKAI_ONLY" != "true" || "$DUCKAI_REPLICATE_COUNT" != "3" ]]; then
-              echo "The verified nine-site calibration requires Duck.ai-only mode and three replicates." >&2
+            if [[ "$DUCKAI_REPLICATE_COUNT" != "3" ]]; then
+              echo "The verified nine-site calibration requires three replicates for each enabled provider." >&2
               exit 1
             fi
             REVIEW_CANDIDATE_IDS="$(python - <<'PY'
@@ -307,8 +307,11 @@ jobs:
               run_key = os.environ["REVIEW_RUN_KEY"]
               if not run_key.startswith("chatgpt-chunk-trial-"):
                   raise SystemExit("The ChatGPT chunk experiment requires a run key beginning chatgpt-chunk-trial-.")
-              if len(ids) != 1:
-                  raise SystemExit("The ChatGPT chunk experiment is limited to exactly one candidate.")
+              verified_9site = os.environ.get("DUCKAI_VERIFIED_9SITE") == "true"
+              if verified_9site and not 1 <= len(ids) <= 9:
+                  raise SystemExit("The paired ChatGPT chunk experiment must select between one and nine verified cohort candidates.")
+              if not verified_9site and len(ids) != 1:
+                  raise SystemExit("The ChatGPT chunk experiment requires one diagnostic candidate unless the verified nine-site cohort is selected.")
           mode = values.get("selection_mode", "manual")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("## Visual review batch plan\n\n")
@@ -895,7 +898,7 @@ jobs:
 
       - name: Assess the identical captures in Duck.ai replicate sessions
         id: duckai_review
-        if: always() && inputs.chatgpt_chunk_experiment != true
+        if: always()
         continue-on-error: true
         shell: bash
         env:
