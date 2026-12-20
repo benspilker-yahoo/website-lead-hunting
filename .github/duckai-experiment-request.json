@@ -1,8 +1,11 @@
 {
-  "enabled": false,
-  "description": "Set enabled=true and populate inputs to dispatch an isolated experiment on duckai-chatgpt. Updating this file creates the trigger commit.",
+  "enabled": true,
+  "description": "Controlled single capped-prompt ChatGPT smoke test using the saved Lawson screenshot set.",
   "inputs": {
-    "review_run_key": "replace-with-unique-run-key",
-    "review_source_run_id": "replace-with-source-actions-run-id"
+    "review_run_key": "duckai-smoke-20261220-01",
+    "review_source_run_id": "50580101008",
+    "chatgpt_smoke_test": true,
+    "chatgpt_single_capped_prompt_smoke": true,
+    "chatgpt_debug_mode": true
   }
 }
