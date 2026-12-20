@@ -10,7 +10,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from playwright_runner.chunk_orchestrator import run_chunk_plan
+from playwright_runner.chunk_orchestrator import (
+    build_context_chunk_prompt,
+    build_final_chunk_prompt,
+    run_chunk_plan,
+    split_text_into_chunks,
+)
 from playwright_runner.diagnostics import enable_network_logging, save_failure_diagnostics
 from playwright_runner.prompt_contracts import build_prompt_text, extract_json_payload
 from playwright_runner.recovery import refresh_chat, start_new_chat_if_available
@@ -19,7 +24,10 @@ from playwright_runner.visual_review_prompt import (
     FINAL_CHUNK_DIRECTIVE,
     SINGLE_MESSAGE_REVIEW_DIRECTIVE,
     build_chunked_review_payload,
+    compact_chatgpt_candidate_context,
+    compact_json_text,
 )
+from visual_factor_scoring import mobile_content_overflow_audit
 
 
 def ensure_package(module_name: str, pip_name: str | None = None):
@@ -97,8 +105,18 @@ def run() -> int:
 
     dedupe_review_prompt = bool(args.dedupe_review_prompt and context_file is not None and context_file.exists())
     deduplication_metadata = {}
+    source_context_chars = 0
+    compact_context_chars = 0
     if dedupe_review_prompt:
-        context_text = context_file.read_text(encoding="utf-8").strip()
+        source_context = json.loads(context_file.read_text(encoding="utf-8"))
+        source_context_text = json.dumps(source_context, ensure_ascii=False, separators=(",", ":"))
+        source_context_chars = len(source_context_text)
+        compact_context = compact_chatgpt_candidate_context(
+            source_context,
+            mobile_overflow=mobile_content_overflow_audit(source_context.get("script_audit") or {}),
+        )
+        context_text = compact_json_text(compact_context)
+        compact_context_chars = len(context_text)
         prompt_text, deduplication_metadata = build_chunked_review_payload(
             instructions_text, context_text, input_text
         )
@@ -119,6 +137,53 @@ def run() -> int:
     submitted_prompt_text = (
         f"{instructions_text}\n\n{prompt_text}" if instructions_text else prompt_text
     )
+
+    if args.chunk_mode != "none" and args.chunks > 1:
+        input_chunks = split_text_into_chunks(
+            prompt_text, args.chunks, preserve_words=dedupe_review_prompt
+        )
+        total_chunks = len(input_chunks)
+        message_texts = [
+            build_context_chunk_prompt(chunk, index, total_chunks)
+            if index < total_chunks
+            else build_final_chunk_prompt(chunk, index, total_chunks, instructions_text)
+            for index, chunk in enumerate(input_chunks, start=1)
+        ]
+    else:
+        message_texts = [submitted_prompt_text]
+
+    image_manifest = [
+        {"filename": path.name, "bytes": path.stat().st_size}
+        for path in image_files
+        if path.is_file()
+    ]
+    sent_message_chars = [len(message) for message in message_texts]
+    request_manifest = {
+        "provider": "ChatGPT",
+        "chunk_mode": args.chunk_mode,
+        "message_count": len(message_texts),
+        "message_chars": sent_message_chars,
+        "total_sent_user_chars": sum(sent_message_chars),
+        "max_sent_user_message_chars": max(sent_message_chars, default=0),
+        "request_payload_chars": len(prompt_text),
+        "source_context_chars": source_context_chars,
+        "compact_context_chars": compact_context_chars,
+        "context_chars_removed": max(0, source_context_chars - compact_context_chars),
+        "image_count": len(image_manifest),
+        "images": image_manifest,
+    }
+    manifest_path = output_file.parent / "request-manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(
+        json.dumps(request_manifest | deduplication_metadata, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    print(
+        "ChatGPT request size: "
+        f"messages={len(message_texts)}, message_chars={sent_message_chars}, "
+        f"total_text_chars={sum(sent_message_chars)}, images={len(image_manifest)}"
+    )
+
     if dedupe_review_prompt and args.chunk_mode == "none" and args.chunks == 1:
         prompt_record = output_file.parent / "deduplicated-single-message.txt"
         prompt_record.parent.mkdir(parents=True, exist_ok=True)
@@ -190,6 +255,7 @@ def run() -> int:
                     "request_payload_chars": len(prompt_text),
                     "total_sent_user_chars": sum(chunk_metadata.get("sent_message_chars", [])),
                     "max_sent_user_message_chars": max(chunk_metadata.get("sent_message_chars", [0])),
+                    **request_manifest,
                     **final_stage_metadata,
                     **chunk_metadata,
                 }
@@ -218,6 +284,7 @@ def run() -> int:
                 run_metadata["chunks"] = 1
                 run_metadata["dedupe_review_prompt"] = dedupe_review_prompt
                 run_metadata.update(deduplication_metadata)
+                run_metadata.update(request_manifest)
             run_metadata["final_url"] = page.url
 
             if args.expect_json and args.fail_if_invalid_json and extract_json_payload(response_text) is None:

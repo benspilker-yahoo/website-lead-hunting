@@ -267,6 +267,7 @@ def run() -> int:
     omit_sections = [s.strip() for s in args.omit_sections.split(",") if s.strip()]
     input_text, instructions_text = build_prompt_text(input_file, instructions_file=instructions_file, omit_sections=omit_sections)
 
+    context_data = {}
     compact_context = {}
     if context_file is not None and context_file.exists():
         context_data = json.loads(context_file.read_text(encoding="utf-8"))
@@ -275,6 +276,37 @@ def run() -> int:
     evidence_message = assessment_messages[-1][1]
     prompt_text = "\n\n".join((DUCKAI_V28_RUBRIC, evidence_message)).strip()
     instructions_text = DUCKAI_FINAL_INSTRUCTIONS
+    image_manifest = [
+        {"filename": path.name, "bytes": path.stat().st_size}
+        for path in image_files
+        if path.is_file()
+    ]
+    message_chars = [len(message) for _, message in assessment_messages]
+    request_manifest = {
+        "provider": "Duck.ai",
+        "chunk_mode": args.chunk_mode,
+        "message_count": len(assessment_messages),
+        "message_chars": message_chars,
+        "total_sent_user_chars": sum(message_chars),
+        "max_sent_user_message_chars": max(message_chars, default=0),
+        "source_context_chars": len(json.dumps(context_data, ensure_ascii=False, separators=(",", ":"))),
+        "compact_context_chars": len(json.dumps(compact_context, ensure_ascii=False, separators=(",", ":"))),
+        "context_chars_removed": max(
+            0,
+            len(json.dumps(context_data, ensure_ascii=False, separators=(",", ":")))
+            - len(json.dumps(compact_context, ensure_ascii=False, separators=(",", ":"))),
+        ),
+        "image_count": len(image_manifest),
+        "images": image_manifest,
+    }
+    manifest_path = output_file.parent / "request-manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(request_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(
+        "Duck.ai request size: "
+        f"messages={len(assessment_messages)}, message_chars={message_chars}, "
+        f"total_text_chars={sum(message_chars)}, images={len(image_manifest)}"
+    )
     if args.chunk_mode == "rubric_then_evidence":
         for label, message in assessment_messages:
             if len(message) > DUCKAI_MAX_MESSAGE_CHARS:
@@ -353,6 +385,7 @@ def run() -> int:
                     "page_refreshed": bool(args.refresh_before_send),
                     "thread_reused": True,
                     "new_chat_started": False,
+                    **request_manifest,
                 })
             elif args.chunk_mode != "none" and args.chunks > 1:
                 response_text = run_chunk_plan(
