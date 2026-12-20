@@ -13,7 +13,7 @@ permissions:
 jobs:
   compare_vision_models:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -39,8 +39,10 @@ jobs:
 
           ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
           MODELS = [
-              "nvidia/nemotron-3.5-super-vl-120b-a12b",
-              "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+              "minimaxai/minimax-m3.1-flash",
+              "thinkingmachines/inkling-2-mini",
+              "stepfun-ai/step-5-preview",
+              "z-ai/glm-5-3-flash",
           ]
           KEY = os.environ.get("NVIDIA_NIM_API_KEY", "").strip()
           if not KEY:
@@ -101,8 +103,6 @@ jobs:
                   "max_tokens": 2400,
                   "stream": False,
               }
-              if model == MODELS[0]:
-                  body["chat_template_kwargs"] = {"enable_thinking": False}
               encoded = json.dumps(body).encode("utf-8")
               report = {
                   "model_requested": model,
@@ -156,7 +156,7 @@ jobs:
               f.write("\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
               f.write("# NVIDIA NIM vision-model comparison\n\n")
-              f.write("Same four website screenshots and assessment prompt were sent to both models.\n\n")
+              f.write("Same four website screenshots and assessment prompt were sent to all four requested models.\n\n")
               for r in reports:
                   f.write("## " + r["model_requested"] + "\n\n")
                   f.write("- HTTP status: **" + str(r.get("http_status", "not received")) + "**\n")
@@ -169,7 +169,7 @@ jobs:
                       f.write("\n" + r["assistant_assessment"][:8000] + "\n")
                   f.write("\n")
           if not any(r["success"] for r in reports):
-              raise SystemExit("Both NVIDIA vision-model requests failed; see report artifact.")
+              raise SystemExit("All four NVIDIA vision-model requests failed; see report artifact.")
           PY
 
       - name: Upload comparison report
