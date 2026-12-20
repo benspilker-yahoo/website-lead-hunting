@@ -166,9 +166,31 @@ def run_stage_once(
             metadata["response_followup_used"] = True
             metadata["response_followup_reason"] = followup_reason
             if _chatgpt_requires_sign_in(page):
-                raise ResponseFollowupError(
-                    "ChatGPT sign-in gate: sign in to continue; guest review cannot proceed."
-                )
+                if not allow_new_chat_fallback:
+                    raise ResponseFollowupError(
+                        "ChatGPT sign-in gate during a chunked request; stopping to preserve thread context."
+                    )
+                metadata["new_chat_fallback_attempted"] = True
+                metadata["new_chat_fallback_reason"] = "sign_in_gate_after_prompt"
+                metadata["new_chat_button_clicked"] = click_new_chat_button_if_visible(page)
+                if not metadata["new_chat_button_clicked"]:
+                    raise ResponseFollowupError(
+                        "ChatGPT sign-in gate: the New chat fallback was not available after the prompt."
+                    )
+                metadata["new_chat_started"] = True
+                metadata["thread_reused"] = False
+                followup_composer = find_chat_composer(page, timeout_ms=timeout_ms, provider=provider)
+                if followup_composer is None:
+                    raise ResponseFollowupError(
+                        "ChatGPT displayed 'Sign in to continue'; clicking New chat did not restore a guest composer."
+                    )
+                if image_files:
+                    metadata["image_attachments"] = attach_image_files(
+                        page, image_files, timeout_ms=timeout_ms, provider=provider
+                    )
+                    if len(metadata["image_attachments"]) == 1:
+                        metadata["image_attachment"] = metadata["image_attachments"][0]
+                    metadata["new_chat_images_reattached"] = True
             followup_composer = find_chat_composer(page, timeout_ms=timeout_ms, provider=provider)
             if followup_composer is None:
                 if not allow_new_chat_fallback:
