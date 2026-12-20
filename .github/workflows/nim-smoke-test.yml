@@ -29,7 +29,7 @@ jobs:
       - name: Probe NVIDIA NIM text and image requests
         id: probe
         env:
-          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_NIM_API_KEY }}
+          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: |
           python - <<'PY'
           import base64, io, json, os, sys, time
@@ -42,7 +42,7 @@ jobs:
           model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
           key = os.environ.get("NVIDIA_NIM_API_KEY", "").strip()
           if not key:
-              raise SystemExit("NVIDIA_NIM_API_KEY repository secret is unavailable.")
+              raise SystemExit("NVIDIA_API_KEY repository secret is unavailable.")
 
           image = Image.new("RGB", (96, 64), "white")
           draw = ImageDraw.Draw(image)
