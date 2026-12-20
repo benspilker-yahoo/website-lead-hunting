@@ -1,0 +1,60 @@
+name: ChatGPT anonymous prompt smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Share the candidate-review lock so this diagnostic does not compete with the
+# serialized assessment queue for an anonymous ChatGPT session.
+concurrency:
+  group: website-lead-hunt-private-operations-${{ github.repository }}-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install Python dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Ensure Playwright Chromium is installed
+        run: python -m playwright install chromium
+
+      - name: Send one short anonymous prompt and verify delivery and reply
+        id: smoke
+        continue-on-error: true
+        run: python tools/chatgpt_anonymous_smoke_test.py --output-dir chatgpt-smoke-artifacts --wait-seconds 70
+
+      - name: Upload session diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: chatgpt-anonymous-smoke-${{ github.run_id }}
+          path: chatgpt-smoke-artifacts/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Report smoke-test status
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("chatgpt-smoke-artifacts/smoke-test.json").read_text())
+          print(f"Smoke test status: {report['status']}")
+          print(f"User message confirmed in conversation: {report['message_submitted']}")
+          print(f"Assistant reply received: {report['assistant_reply_received']}")
+          print(f"New chat fallback clicked: {report['new_chat_fallback_clicked']}")
+          PY
+
+      - name: Fail when the smoke test did not receive exactly OK
+        if: steps.smoke.outcome == 'failure'
+        run: exit 1
