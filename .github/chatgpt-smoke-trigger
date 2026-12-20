@@ -1,1 +1,1 @@
-Run text and three-screenshot quality-band smokes through the experimental runner under Xvfb.
+Run Duck.ai's assessment payload as one ChatGPT message with three screenshots under Xvfb.

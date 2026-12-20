@@ -18,7 +18,9 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=Path("chatgpt-smoke-artifacts"))
     parser.add_argument("--runner-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--prompt", default=PROMPT)
+    parser.add_argument("--prompt-file", type=Path)
     parser.add_argument("--expected-replies", default="OK", help="Comma-separated exact replies accepted as success")
+    parser.add_argument("--accept-any-response", action="store_true", help="Pass when the runner receives any nonempty response")
     parser.add_argument("--image-file", action="append", type=Path, default=[])
     parser.add_argument("--url", default="https://chatgpt.com/")
     parser.add_argument("--timeout-ms", type=int, default=120_000)
@@ -31,6 +33,7 @@ def main() -> int:
     if not runner_path.is_file():
         parser.error(f"Production ChatGPT runner not found: {runner_path}")
     out.mkdir(parents=True, exist_ok=True)
+    prompt = args.prompt_file.read_text(encoding="utf-8").strip() if args.prompt_file else args.prompt
     prompt_path = out / "prompt.txt"
     response_path = out / "response.md"
     metadata_path = out / "metadata.json"
@@ -38,7 +41,7 @@ def main() -> int:
     error_screenshot_path = out / "chatgpt-error.png"
     network_path = out / "chatgpt-network.log"
     runner_log_path = out / "runner.log"
-    prompt_path.write_text(args.prompt + "\n", encoding="utf-8")
+    prompt_path.write_text(prompt + "\n", encoding="utf-8")
     expected_replies = [item.strip() for item in args.expected_replies.split(",") if item.strip()]
     image_files = [path.resolve() for path in args.image_file]
     missing_images = [str(path) for path in image_files if not path.is_file()]
@@ -76,14 +79,19 @@ def main() -> int:
 
     response = response_path.read_text(encoding="utf-8").strip() if response_path.is_file() else ""
     metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.is_file() else {}
-    passed = completed.returncode == 0 and response in expected_replies
+    expected_reply_received = response in expected_replies
+    passed = completed.returncode == 0 and (
+        expected_reply_received or (args.accept_any_response and bool(response))
+    )
     report = {
         "provider": "ChatGPT",
         "session": "fresh anonymous profile through production Playwright runner",
         "browser_mode": "production Playwright runner under Xvfb",
         "runner": "tools/chatgpt_file_playwright_anonymous_ci.py",
-        "prompt": args.prompt,
+        "prompt": prompt,
+        "prompt_chars": len(prompt),
         "expected_replies": expected_replies,
+        "accept_any_response": args.accept_any_response,
         "image_files": [path.name for path in image_files],
         "image_count": len(image_files),
         "message_submitted": completed.returncode == 0 or bool(response),
