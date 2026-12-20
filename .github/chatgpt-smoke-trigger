@@ -1,1 +1,1 @@
-Retry anonymous ChatGPT smoke test in headed Playwright under Xvfb.
+Retry anonymous smoke through the git-chatgpt production runner under Xvfb.
