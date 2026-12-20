@@ -82,6 +82,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Use Duck.ai's rubric/context/final-scorecard message sequence, capped at 4,480 characters per message",
     )
+    parser.add_argument(
+        "--duckai-single-prompt",
+        action="store_true",
+        help="Use a condensed Duck.ai v28 rubric and candidate context in one message capped at 4,480 characters",
+    )
     parser.add_argument("--dedupe-review-prompt", action="store_true",
                         help="Remove repeated complete sentences and known redundant summaries while retaining unique rubric details and context")
     parser.add_argument("--compact-review-instructions", action="store_true",
@@ -153,7 +158,26 @@ def run() -> int:
         prompt_parts.append(input_text)
         prompt_text = "\n\n".join([p for p in prompt_parts if p]).strip()
 
-    if args.duckai_style_prompt:
+    if args.duckai_style_prompt and args.duckai_single_prompt:
+        raise ValueError("Choose either Duck.ai-style chunked prompting or the capped single-message prompt.")
+
+    if args.duckai_single_prompt:
+        if context_file is None or not context_file.exists():
+            raise ValueError("The capped single-message prompt requires a candidate context file.")
+        from duckai_file_playwright_anonymous_ci import (
+            DUCKAI_MAX_MESSAGE_CHARS,
+            build_duckai_single_message_prompt,
+            compact_single_message_context,
+        )
+
+        source_context = json.loads(context_file.read_text(encoding="utf-8"))
+        source_context_text = json.dumps(source_context, ensure_ascii=False, separators=(",", ":"))
+        source_context_chars = len(source_context_text)
+        compact_context_chars = len(compact_single_message_context(source_context))
+        prompt_text = build_duckai_single_message_prompt(source_context, DUCKAI_MAX_MESSAGE_CHARS)
+        submitted_prompt_text = prompt_text
+        instructions_text = ""
+    elif args.duckai_style_prompt:
         if context_file is None or not context_file.exists():
             raise ValueError("Duck.ai-style ChatGPT prompting requires a candidate context file.")
         from duckai_file_playwright_anonymous_ci import (
@@ -218,7 +242,13 @@ def run() -> int:
         "context_chars_removed": max(0, source_context_chars - compact_context_chars),
         "image_count": len(image_manifest),
         "images": image_manifest,
-        "prompt_strategy": "duckai_rubric_then_evidence" if duckai_style_messages is not None else "standard",
+        "prompt_strategy": (
+            "duckai_rubric_then_evidence"
+            if duckai_style_messages is not None
+            else "duckai_v28_single_message"
+            if args.duckai_single_prompt
+            else "standard"
+        ),
     }
     manifest_path = output_file.parent / "request-manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)

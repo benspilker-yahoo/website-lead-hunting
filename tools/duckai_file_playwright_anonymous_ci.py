@@ -37,6 +37,123 @@ Finish with one concise observation each for Desktop top observations, Desktop m
 # Duck.ai accepts up to 4,500 characters per message; retain a small margin.
 DUCKAI_MAX_MESSAGE_CHARS = 4480
 
+DUCKAI_SINGLE_MESSAGE_RUBRIC = """Review the attached screenshots and candidate audit for redesign opportunity. Use visible or source-backed evidence only. Cite screenshot filename or audit field, page area, and user effect; separate visual and audit evidence. Unseen is unknown. Do not infer issues from filenames, dates alone, or taste.
+
+Assess these factors in order: Hero imagery, Image quality, Design freshness, Readability, Layout and mobile use, Broken images, Interactions. Choose assessed (none|minor|moderate|severe), uncertain only when evidence is genuinely insufficient, or not_applicable where allowed. Count each issue once; separate causes only for distinct effects. Severity: none=no meaningful issue; minor=isolated/cosmetic/low impact; moderate=clear prominent or repeated weakness with meaningful impact; severe=pervasive harm to trust, readability, navigation, mobile use, or a key task.
+
+Cues: Hero imagery—meaningful lead image/video, relevance, clarity, crop; whitespace alone is not failure and a flat-color banner is not image-led. Image quality—relevance, clarity, crop. Freshness—dated typography, controls/graphics, rigid layout, promotional treatment, dense composition, dated gallery framing; one detail or palette preference alone is insufficient. Readability—judge legibility: minor text stays readable with modest effort in a limited area; moderate important text is materially hard across two distinct substantial areas (name both and impact); the same block across desktop/mobile is one area; small/gray text and long readable paragraphs are minor; severe names key text/control labels practically unreadable or obscured. Layout/mobile—clipping, overlap, horizontal overflow, obstructed navigation/CTA, or blocked tasks; sticky headers/minor alignment alone are not failures. Broken images—visible customer-facing or source-backed failures, not transient/unattributed requests or raw counts alone. With screenshot fallback, use visible evidence and state coverage limits. Interactions—tested customer controls only; probe errors are inconclusive; not_applicable if no safe control exists.
+
+Use sources by factor: Hero imagery=screenshots or screenshots_and_script_audit; Image quality, Design freshness, Readability, Layout and mobile use=screenshots (user_observation also allowed when supplied); Broken images and Interactions=script_audit or screenshots_and_script_audit when screenshot fallback supports an image finding.
+
+Return concise evidence only; no numeric score, band, or verdict. First line `Confidence: low|medium|high`. Then Desktop top observations, Desktop mid observations, Mobile top observations, Mobile mid observations, Major issues, Positive signals, Limitations. End with one line per factor in the listed order: `Factor: assessed (none|minor|moderate|severe) — evidence and impact. Source=screenshots|script_audit|screenshots_and_script_audit`, or `Factor: uncertain — reason. Source=...`, or allowed `not_applicable`. Tie claims to evidence."""
+
+
+def compact_single_message_context(context: dict) -> str:
+    """Serialize concise site and audit evidence without duplicate screenshot maps."""
+    compact = compact_candidate_context(context)
+    images = []
+    for item in compact.get("images") or []:
+        filename = item.get("filename")
+        covers = item.get("covers") or []
+        if filename:
+            if covers and covers != [filename]:
+                images.append(f"{filename} covers {', '.join(covers)}")
+            else:
+                images.append(filename)
+    audit = compact.get("audit") or {}
+    single_audit = []
+    availability = audit.get("availability") or {}
+    if availability:
+        single_audit.append(
+            "availability=" + "; ".join(str(availability[key]) for key in ("status", "evidence") if availability.get(key))
+        )
+    hero = audit.get("hero") or {}
+    if hero:
+        hero_views = []
+        for viewport in ("desktop", "mobile"):
+            view = hero.get(viewport) or {}
+            if view:
+                details = [view.get("status"), view.get("headline"), view.get("prominent_media_count")]
+                hero_views.append(f"{viewport}=" + "/".join(str(item) for item in details if item is not None))
+        single_audit.append("hero=" + ";".join([str(hero.get("status"))] + hero_views))
+    broken = audit.get("broken_images") or {}
+    if broken:
+        values = [f"status={broken.get('status')}"]
+        for key, label in (("failed_image_count", "failed"), ("reported_failed_image_count", "reported_failed"), ("unresolved_image_count", "unresolved")):
+            if broken.get(key) is not None:
+                values.append(f"{label}={broken[key]}")
+        single_audit.append("broken_images " + ",".join(values))
+    copyright = audit.get("copyright") or {}
+    if copyright:
+        values = [f"status={copyright.get('status')}"] if copyright.get("status") else []
+        if copyright.get("displayed_years") is not None:
+            values.append(f"years={copyright['displayed_years']}")
+        if copyright.get("current_year") is not None:
+            values.append(f"current={copyright['current_year']}")
+        single_audit.append("copyright " + ",".join(values))
+    responsive = audit.get("responsive_nav") or {}
+    if responsive:
+        values = [f"status={responsive.get('status')}"] if responsive.get("status") else []
+        if responsive.get("viewports_tested") is not None:
+            values.append(f"widths={responsive['viewports_tested']}")
+        if responsive.get("confirmed_overlap_count") is not None:
+            values.append(f"overlaps={responsive['confirmed_overlap_count']}")
+        if responsive.get("findings"):
+            values.append(f"findings={responsive['findings']}")
+        single_audit.append("responsive_nav " + ",".join(values))
+    mobile_nav = audit.get("mobile_nav") or {}
+    if mobile_nav:
+        viewport = mobile_nav.get("viewport") or {}
+        viewport_text = f"{viewport['width']}x{viewport['height']}" if viewport.get("width") and viewport.get("height") else viewport
+        single_audit.append(
+            f"mobile_nav status={mobile_nav.get('status')}; viewport={viewport_text}; evidence={mobile_nav.get('evidence')}"
+        )
+    overflow = audit.get("mobile_overflow") or {}
+    if overflow:
+        values = [f"status={overflow.get('status')}"] if overflow.get("status") else []
+        if overflow.get("high_floor_qualified") is not None:
+            values.append(f"high_floor={str(overflow['high_floor_qualified']).lower()}")
+        if overflow.get("viewport_width") is not None:
+            values.append(f"width={overflow['viewport_width']}")
+        if overflow.get("evidence"):
+            values.append(f"evidence={overflow['evidence']}")
+        single_audit.append("mobile_overflow " + "; ".join(values))
+    interactions = audit.get("interactions") or {}
+    if interactions:
+        probe = interactions.get("probe") or {}
+        anchors = interactions.get("broken_same_page_anchors") or []
+        values = [f"status={interactions.get('status')}"] if interactions.get("status") else []
+        if anchors:
+            values.append(f"broken_anchors={anchors}")
+        if probe:
+            values.append(
+                "probe=" + "/".join(str(probe[key]) for key in ("status", "available_count", "tested_count") if probe.get(key) is not None)
+            )
+        single_audit.append("interactions " + "; ".join(values))
+    fields = {
+        "site": compact.get("business"),
+        "url": compact.get("url"),
+        "title": compact.get("title") if compact.get("title") != compact.get("business") else None,
+        "screenshots": images,
+        "capture_limits": compact.get("limitations"),
+        "user_observation": compact.get("user_note"),
+        "audit": single_audit,
+    }
+    fields = {key: value for key, value in fields.items() if value not in (None, "", [], {})}
+    return json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+
+
+def build_duckai_single_message_prompt(context: dict, max_chars: int = DUCKAI_MAX_MESSAGE_CHARS) -> str:
+    """Build the Duck.ai v28 evidence/rubric in one message and enforce its cap."""
+    context_text = compact_single_message_context(context)
+    prompt = f"{DUCKAI_SINGLE_MESSAGE_RUBRIC}\n\nCandidate evidence (automated fields are not visually verified):\n{context_text}"
+    if len(prompt) > max_chars:
+        raise ValueError(
+            f"Condensed single-message prompt is {len(prompt)} characters; limit is {max_chars}. "
+            "Reduce optional candidate audit context before sending."
+        )
+    return prompt
+
 
 def _wrapped_fragment(path: tuple[str, ...], value) -> dict:
     fragment = value
