@@ -1,8 +1,8 @@
 {
   "enabled": true,
-  "description": "Isolated text-only ChatGPT smoke test: send a tiny prompt and require an assistant reply; no website artifacts or screenshots.",
+  "description": "Isolated text-only ChatGPT smoke test: submit a tiny text prompt and require an assistant reply; no site artifacts or screenshots.",
   "inputs": {
-    "review_run_key": "duckai-text-reply-smoke-20261220-01",
+    "review_run_key": "duckai-text-reply-smoke-20261220-02",
     "review_source_run_id": "50580101008",
     "chatgpt_smoke_test": true,
     "chatgpt_text_only_smoke": true,
