@@ -99,6 +99,11 @@ on:
         required: true
         default: false
         type: boolean
+      chatgpt_debug_mode:
+        description: "Print per-session ChatGPT size metrics and classified failure details in job logs"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   actions: write
@@ -702,6 +707,7 @@ jobs:
           SCROLL_VALIDATION_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.validate_scroll.outcome }}
           PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           CHATGPT_CHUNK_EXPERIMENT: ${{ inputs.chatgpt_chunk_experiment }}
+          CHATGPT_DEBUG_MODE: ${{ inputs.chatgpt_debug_mode }}
         run: |
           if [[ "$PREPARE_OUTCOME" != "success" || "$SHARED_EVIDENCE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
             echo "Screenshot preparation or validation did not succeed; ChatGPT review will not start." >&2
@@ -834,6 +840,63 @@ jobs:
           print(decision["status"])
           PY
               terminal_status=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("status", "retry-needed"))' "$SESSION_DIR/attempt-status.json")
+              if [[ "$CHATGPT_DEBUG_MODE" == "true" ]]; then
+                echo "::group::ChatGPT debug: replicate $replicate, session $session_attempt"
+                python - "$SESSION_DIR" "$replicate" "$session_attempt" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          session_dir = Path(sys.argv[1])
+          replicate, session = sys.argv[2:]
+          print(f"replicate={replicate} session_attempt={session}")
+          manifest_path = session_dir / "request-manifest.json"
+          if manifest_path.is_file():
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              for key in (
+                  "chunk_mode", "message_count", "message_chars", "total_sent_user_chars",
+                  "max_sent_user_message_chars", "request_payload_chars", "source_context_chars",
+                  "compact_context_chars", "context_chars_removed", "image_count",
+              ):
+                  if key in manifest:
+                      print(f"{key}={manifest[key]}")
+          else:
+              print("request_manifest=missing")
+          status_path = session_dir / "attempt-status.json"
+          if status_path.is_file():
+              status = json.loads(status_path.read_text(encoding="utf-8"))
+              for key in ("status", "failure_class", "retryable", "error"):
+                  if key in status:
+                      print(f"{key}={status[key]}")
+          log_path = session_dir / "runner.log"
+          patterns = re.compile(
+              r"ChatGPT request size:|error:|timed out|timeout|sign.?in|authentication|"
+              r"captcha|rate limit|\b429\b|response remained empty|could not find composer|"
+              r"screenshots were not confirmed uploaded|target page.*closed|net::err_",
+              re.IGNORECASE,
+          )
+          matched = []
+          if log_path.is_file():
+              for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                  if patterns.search(line):
+                      matched.append(line[:500])
+          if matched:
+              print("filtered_runner_log:")
+              for line in matched[:20]:
+                  print(f"  {line}")
+          else:
+              print("filtered_runner_log=no matching error or request-size lines")
+          validation_path = session_dir / "validation.log"
+          if validation_path.is_file():
+              lines = validation_path.read_text(encoding="utf-8", errors="replace").splitlines()
+              if lines:
+                  print("validation_summary:")
+                  for line in lines[-8:]:
+                      print(f"  {line[:500]}")
+          PY
+                echo "::endgroup::"
+              fi
               for file in response.md metadata.json chatgpt-response.png chatgpt-error.png chatgpt-network.log runner.log validation.log review-result.json; do
                 [[ -f "$SESSION_DIR/$file" ]] && cp "$SESSION_DIR/$file" "$ATTEMPT_DIR/$file"
               done
