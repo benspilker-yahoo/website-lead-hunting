@@ -119,6 +119,11 @@ on:
         required: true
         default: false
         type: boolean
+      chatgpt_simple_band_experiment:
+        description: "Calibration only: three ChatGPT replicates using the short Pass/Medium/High image prompt; combine with Duck.ai and NIM"
+        required: true
+        default: false
+        type: boolean
       chatgpt_smoke_test:
         description: "Run the smoke-test job; skips candidate reviews"
         required: true
@@ -428,12 +433,14 @@ jobs:
         env:
           REVIEW_CANDIDATE_IDS: ${{ inputs.review_candidate_ids }}
           REVIEW_RUN_KEY: ${{ inputs.review_run_key }}
+          CAPTURE_RUN_KEY: ${{ steps.validate.outputs.capture_run_key }}
           DUCKAI_ONLY: ${{ inputs.duckai_only }}
           DUCKAI_VERIFIED_9SITE: ${{ inputs.duckai_verified_9site }}
           CHATGPT_CHUNK_EXPERIMENT: ${{ inputs.chatgpt_chunk_experiment }}
           CHATGPT_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_single_prompt_experiment }}
           CHATGPT_DUCKAI_STYLE_EXPERIMENT: ${{ inputs.chatgpt_duckai_style_experiment }}
           CHATGPT_DUCKAI_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_duckai_single_prompt_experiment }}
+          CHATGPT_SIMPLE_BAND_EXPERIMENT: ${{ inputs.chatgpt_simple_band_experiment }}
           DUCKAI_REPLICATE_COUNT: ${{ inputs.duckai_replicate_count }}
           RETRY_ROUND: ${{ inputs.automatic_retry_round }}
           RETRY_REQUEST_ID: ${{ inputs.retry_request_id }}
@@ -498,7 +505,7 @@ jobs:
           fi
           python tools/build_visual_review_matrix.py \
             --candidate-ids "${REVIEW_CANDIDATE_IDS:-}" \
-            --run-dir "runs/$REVIEW_RUN_KEY" \
+            --run-dir "runs/$CAPTURE_RUN_KEY" \
             --retry-round "$RETRY_ROUND" \
             --retry-request-id "$RETRY_REQUEST_ID" \
             --source-run-id "$SOURCE_RUN_ID" \
@@ -523,6 +530,7 @@ jobs:
                   "CHATGPT_SINGLE_PROMPT_EXPERIMENT",
                   "CHATGPT_DUCKAI_STYLE_EXPERIMENT",
                   "CHATGPT_DUCKAI_SINGLE_PROMPT_EXPERIMENT",
+                  "CHATGPT_SIMPLE_BAND_EXPERIMENT",
               )
           )
           if enabled_chatgpt_experiments > 1:
@@ -574,6 +582,15 @@ jobs:
                   raise SystemExit("The paired ChatGPT single-message experiment must select between one and nine verified cohort candidates.")
               if not verified_9site and len(ids) != 1:
                   raise SystemExit("The ChatGPT single-message experiment requires one diagnostic candidate unless the verified nine-site cohort is selected.")
+          if os.environ.get("CHATGPT_SIMPLE_BAND_EXPERIMENT") == "true":
+              run_key = os.environ["REVIEW_RUN_KEY"]
+              if not run_key.startswith("chatgpt-simple-band-trial-"):
+                  raise SystemExit("The simple-band ChatGPT experiment requires a run key beginning chatgpt-simple-band-trial-.")
+              verified_9site = os.environ.get("DUCKAI_VERIFIED_9SITE") == "true"
+              if verified_9site and len(ids) != 9:
+                  raise SystemExit("The simple-band calibration must include all nine verified cohort candidates.")
+              if not verified_9site and len(ids) != 1:
+                  raise SystemExit("The simple-band experiment requires one diagnostic candidate unless the verified nine-site cohort is selected.")
           mode = values.get("selection_mode", "manual")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("## Visual review batch plan\n\n")
@@ -967,6 +984,7 @@ jobs:
           CHATGPT_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_single_prompt_experiment }}
           CHATGPT_DUCKAI_STYLE_EXPERIMENT: ${{ inputs.chatgpt_duckai_style_experiment }}
           CHATGPT_DUCKAI_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_duckai_single_prompt_experiment }}
+          CHATGPT_SIMPLE_BAND_EXPERIMENT: ${{ inputs.chatgpt_simple_band_experiment }}
           CHATGPT_DEBUG_MODE: ${{ inputs.chatgpt_debug_mode }}
         run: |
           if [[ "$PREPARE_OUTCOME" != "success" || "$SHARED_EVIDENCE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
@@ -977,7 +995,7 @@ jobs:
           ATTEMPT_ROOT="$REVIEW_DIR/attempts"
           mkdir -p "$ATTEMPT_ROOT"
           restore_args=()
-          if [[ "$RECAPTURE_REQUIRED" == "true" || "$CHATGPT_CHUNK_EXPERIMENT" == "true" || "$CHATGPT_SINGLE_PROMPT_EXPERIMENT" == "true" || "$CHATGPT_DUCKAI_STYLE_EXPERIMENT" == "true" || "$CHATGPT_DUCKAI_SINGLE_PROMPT_EXPERIMENT" == "true" ]]; then
+          if [[ "$RECAPTURE_REQUIRED" == "true" || "$CHATGPT_CHUNK_EXPERIMENT" == "true" || "$CHATGPT_SINGLE_PROMPT_EXPERIMENT" == "true" || "$CHATGPT_DUCKAI_STYLE_EXPERIMENT" == "true" || "$CHATGPT_DUCKAI_SINGLE_PROMPT_EXPERIMENT" == "true" || "$CHATGPT_SIMPLE_BAND_EXPERIMENT" == "true" ]]; then
             restore_args+=(--force-fresh)
           fi
           python tools/restore_visual_review_replicates.py \
@@ -1024,6 +1042,17 @@ jobs:
             chatgpt_args+=(--duckai-single-prompt)
             echo "Experimental ChatGPT mode: condensed Duck.ai v28 rubric and evidence in one message capped at 4,480 characters; screenshots attach to that message."
           fi
+          if [[ "$CHATGPT_SIMPLE_BAND_EXPERIMENT" == "true" ]]; then
+            printf '%s\n' 'Evaluate the website based on 3 bands of quality; Pass means good, Medium means there may be a minor issue, High means the site looks dated and needs a redesign and may have flaws such as overlap, lack of responsive design, broken images, etc. Based only on the attached screenshots, reply with exactly one of: Pass, Medium, High.' > "$REVIEW_DIR/simple-band-prompt.txt"
+            chatgpt_prompt_args=(--input-file "$REVIEW_DIR/simple-band-prompt.txt")
+            echo "Experimental ChatGPT mode: one simple band prompt with the three shared screenshots; three independent replicates."
+          else
+            chatgpt_prompt_args=(--input-file "$REVIEW_DIR/website-review/prompt.txt" --instructions-file "$REVIEW_DIR/website-review/instructions.txt" --context-file "$REVIEW_DIR/website-review/candidate-context.json")
+          fi
+          score_args=()
+          if [[ "$CHATGPT_SIMPLE_BAND_EXPERIMENT" != "true" ]]; then
+            score_args+=(--expect-review-score)
+          fi
           while IFS= read -r filename; do
             case "$filename" in
               desktop_top.jpg|desktop_mid.jpg|desktop_lower.jpg|desktop_bottom.jpg|mobile_top.jpg|mobile_mid.jpg|mobile_lower.jpg|mobile_bottom.jpg|desktop_review_sheet.jpg|mobile_review_sheet.jpg|combined_scroll_views.jpg)
@@ -1055,9 +1084,7 @@ jobs:
               xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
               python tools/chatgpt_file_playwright_anonymous_ci.py \
                 --stage-name chatgpt_visual_review_replicate_${replicate}_attempt_${session_attempt} \
-                --input-file "$REVIEW_DIR/website-review/prompt.txt" \
-                --instructions-file "$REVIEW_DIR/website-review/instructions.txt" \
-                --context-file "$REVIEW_DIR/website-review/candidate-context.json" \
+                "${chatgpt_prompt_args[@]}" \
                 --output-file "$SESSION_DIR/response.md" \
                 --metadata-output-file "$SESSION_DIR/metadata.json" \
                 --success-screenshot "$SESSION_DIR/chatgpt-response.png" \
@@ -1072,18 +1099,26 @@ jobs:
                 --post-response-wait-seconds 2 \
                 --response-settle-seconds 2 \
                 --max-settle-wait-seconds 30 \
-                --expect-review-score \
+                "${score_args[@]}" \
                 "${chatgpt_args[@]}" \
                 "${image_args[@]}" \
                 > "$SESSION_DIR/runner.log" 2>&1 || review_rc=$?
 
               if [[ "$review_rc" -eq 0 ]]; then
-                python tools/validate_chatgpt_visual_review.py \
-                  --response "$SESSION_DIR/response.md" \
-                  --metadata "$SESSION_DIR/metadata.json" \
-                  --context "$REVIEW_DIR/website-review/candidate-context.json" \
-                  --output "$SESSION_DIR/review-result.json" \
-                  > "$SESSION_DIR/validation.log" 2>&1 || review_rc=$?
+                if [[ "$CHATGPT_SIMPLE_BAND_EXPERIMENT" == "true" ]]; then
+                  python tools/validate_simple_band_response.py \
+                    --response "$SESSION_DIR/response.md" \
+                    --context "$REVIEW_DIR/website-review/candidate-context.json" \
+                    --output "$SESSION_DIR/review-result.json" \
+                    > "$SESSION_DIR/validation.log" 2>&1 || review_rc=$?
+                else
+                  python tools/validate_chatgpt_visual_review.py \
+                    --response "$SESSION_DIR/response.md" \
+                    --metadata "$SESSION_DIR/metadata.json" \
+                    --context "$REVIEW_DIR/website-review/candidate-context.json" \
+                    --output "$SESSION_DIR/review-result.json" \
+                    > "$SESSION_DIR/validation.log" 2>&1 || review_rc=$?
+                fi
               fi
 
               python - "$SESSION_DIR" "$review_rc" "$session_attempt" <<'PY'
@@ -1972,6 +2007,7 @@ jobs:
       inputs.chatgpt_single_prompt_experiment != true &&
       inputs.chatgpt_duckai_style_experiment != true &&
       inputs.chatgpt_duckai_single_prompt_experiment != true &&
+      inputs.chatgpt_simple_band_experiment != true &&
       !startsWith(inputs.review_run_key, 'nim-calibration-v9-') &&
       (needs.plan.result == 'failure' || needs.plan.result == 'cancelled' ||
        needs.merge_reviews.outputs.artifact_download_result == 'failure' ||
