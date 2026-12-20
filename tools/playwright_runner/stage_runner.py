@@ -87,6 +87,23 @@ def run_stage_once(
                     "attempt": attempt_no,
                     "failure_reason": reason,
                     "captured_at_epoch": time.time(),
+                    "runner_state": {
+                        key: metadata.get(key)
+                        for key in (
+                            "used_retry",
+                            "retry_count",
+                            "page_refreshed",
+                            "thread_reused",
+                            "new_chat_fallback_attempted",
+                            "new_chat_fallback_reason",
+                            "new_chat_button_clicked",
+                            "new_chat_started",
+                            "new_chat_images_reattached",
+                            "new_chat_prompt_reissued",
+                            "response_followup_used",
+                            "response_followup_reason",
+                        )
+                    },
                 },
                 html_path=html_path,
             )
