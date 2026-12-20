@@ -160,6 +160,7 @@ jobs:
           path: chatgpt-smoke-artifacts/saved-review
 
       - name: Combine Duck.ai rubric, context, and final instructions into one message
+        if: github.event_name == 'workflow_dispatch'
         run: |
           python - <<'PY'
           import json
@@ -198,6 +199,7 @@ jobs:
           PY
 
       - name: Send text-only baseline prompt through the experimental runner
+        if: github.event_name == 'workflow_dispatch'
         id: smoke
         continue-on-error: true
         run: >-
@@ -206,6 +208,7 @@ jobs:
           --output-dir chatgpt-smoke-artifacts/text-only --wait-seconds 70 --timeout-ms 120000
 
       - name: Send the three saved website screenshots with a simple band prompt
+        if: github.event_name == 'workflow_dispatch'
         id: image_smoke
         continue-on-error: true
         run: >-
@@ -220,6 +223,7 @@ jobs:
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/combined_scroll_views.jpg
 
       - name: Send Duck.ai's combined prompt as one ChatGPT message with the screenshots
+        if: github.event_name == 'workflow_dispatch'
         id: duckai_style_smoke
         continue-on-error: true
         run: >-
@@ -229,6 +233,22 @@ jobs:
           --wait-seconds 70 --timeout-ms 120000
           --prompt-file chatgpt-smoke-artifacts/duckai-one-message/prompt.txt
           --accept-any-response
+          --image-file chatgpt-smoke-artifacts/saved-review/website-review/desktop_top.jpg
+          --image-file chatgpt-smoke-artifacts/saved-review/website-review/mobile_top.jpg
+          --image-file chatgpt-smoke-artifacts/saved-review/website-review/combined_scroll_views.jpg
+
+      - name: Send Duck.ai's prompt sequence to ChatGPT in capped chunks
+        if: github.event_name == 'push'
+        id: duckai_chunk_smoke
+        continue-on-error: true
+        run: >-
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24"
+          python tools/chatgpt_anonymous_smoke_test.py
+          --output-dir chatgpt-smoke-artifacts/duckai-chunks
+          --wait-seconds 70 --timeout-ms 120000
+          --prompt-file chatgpt-smoke-artifacts/saved-review/website-review/prompt.txt
+          --context-file chatgpt-smoke-artifacts/saved-review/website-review/candidate-context.json
+          --duckai-style-prompt --accept-any-response
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/desktop_top.jpg
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/mobile_top.jpg
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/combined_scroll_views.jpg
@@ -250,12 +270,12 @@ jobs:
           import os
           from pathlib import Path
           reports = {}
-          for name in ("text-only", "website-band", "duckai-one-message"):
+          for name in ("text-only", "website-band", "duckai-one-message", "duckai-chunks"):
               path = Path("chatgpt-smoke-artifacts") / name / "smoke-test.json"
               if path.is_file():
                   reports[name] = json.loads(path.read_text(encoding="utf-8"))
                   report = reports[name]
-                  print(f"{name}: status={report['status']}; submitted={report['message_submitted']}; reply={report.get('assistant_reply')!r}; prompt_chars={report.get('prompt_chars')}; images={report.get('image_count', 0)}")
+                  print(f"{name}: status={report['status']}; submitted={report['message_submitted']}; reply={report.get('assistant_reply')!r}; prompt_chars={report.get('prompt_chars')}; message_chars={report.get('sent_message_chars')}; images={report.get('image_count', 0)}")
               else:
                   print(f"{name}: report missing")
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -272,6 +292,8 @@ jobs:
                           summary.write(f"- New chat fallback clicked: **{report['new_chat_fallback_clicked']}**\n")
                           summary.write(f"- Images attached: **{report.get('image_count', 0)}**\n")
                           summary.write(f"- Prompt characters: **{report.get('prompt_chars')}**\n")
+                          if report.get("sent_message_chars") is not None:
+                              summary.write(f"- Sent message character counts: **{report['sent_message_chars']}**\n")
                           if report.get("assistant_reply"):
                               summary.write(f"- Reply: `{report['assistant_reply'][:200]}`\n")
                           if report.get("error"):
@@ -283,8 +305,8 @@ jobs:
               print("GITHUB_STEP_SUMMARY was unavailable; smoke details are in the step log and uploaded report.")
           PY
 
-      - name: Fail if either smoke test did not return its expected reply
-        if: steps.smoke.outcome == 'failure' || steps.image_smoke.outcome == 'failure' || steps.duckai_style_smoke.outcome == 'failure'
+      - name: Fail if any smoke test did not return its expected reply
+        if: steps.smoke.outcome == 'failure' || steps.image_smoke.outcome == 'failure' || steps.duckai_style_smoke.outcome == 'failure' || steps.duckai_chunk_smoke.outcome == 'failure'
         run: exit 1
 
   plan:

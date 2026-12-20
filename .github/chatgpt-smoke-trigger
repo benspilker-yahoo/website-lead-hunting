@@ -1,1 +1,1 @@
-Run Duck.ai's assessment payload as one ChatGPT message with three screenshots under Xvfb.
+Run Duck.ai's rubric and context as ChatGPT chunks, capped at 4,480 characters, under Xvfb.

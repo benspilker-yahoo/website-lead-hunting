@@ -19,8 +19,10 @@ def main() -> int:
     parser.add_argument("--runner-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--prompt", default=PROMPT)
     parser.add_argument("--prompt-file", type=Path)
+    parser.add_argument("--context-file", type=Path)
     parser.add_argument("--expected-replies", default="OK", help="Comma-separated exact replies accepted as success")
     parser.add_argument("--accept-any-response", action="store_true", help="Pass when the runner receives any nonempty response")
+    parser.add_argument("--duckai-style-prompt", action="store_true", help="Use the runner's Duck.ai rubric/context/final-scorecard message sequence")
     parser.add_argument("--image-file", action="append", type=Path, default=[])
     parser.add_argument("--url", default="https://chatgpt.com/")
     parser.add_argument("--timeout-ms", type=int, default=120_000)
@@ -71,6 +73,10 @@ def main() -> int:
     ]
     for image_path in image_files:
         command.extend(["--image-file", str(image_path)])
+    if args.context_file:
+        command.extend(["--context-file", str(args.context_file.resolve())])
+    if args.duckai_style_prompt:
+        command.append("--duckai-style-prompt")
     completed = subprocess.run(command, cwd=runner_root, text=True, capture_output=True, check=False)
     runner_log_path.write_text(
         "$ " + " ".join(command) + "\n\n" + completed.stdout + completed.stderr,
@@ -92,6 +98,9 @@ def main() -> int:
         "prompt_chars": len(prompt),
         "expected_replies": expected_replies,
         "accept_any_response": args.accept_any_response,
+        "duckai_style_prompt": args.duckai_style_prompt,
+        "sent_message_count": metadata.get("message_count"),
+        "sent_message_chars": metadata.get("message_chars"),
         "image_files": [path.name for path in image_files],
         "image_count": len(image_files),
         "message_submitted": completed.returncode == 0 or bool(response),
