@@ -120,7 +120,12 @@ on:
         default: false
         type: boolean
       chatgpt_smoke_test:
-        description: "Send a tiny prompt through the anonymous Playwright runner; skips candidate reviews"
+        description: "Run the smoke-test job; skips candidate reviews"
+        required: true
+        default: false
+        type: boolean
+      chatgpt_text_only_smoke:
+        description: "Send one tiny text-only prompt and require an assistant reply; no site artifacts or screenshots"
         required: true
         default: false
         type: boolean
@@ -162,6 +167,7 @@ jobs:
         run: python -m playwright install chromium
 
       - name: Download the saved Lawson screenshot set from run 721
+        if: inputs.chatgpt_text_only_smoke != true
         uses: actions/download-artifact@v7
         with:
           name: visual-review-50580101008-cal-001-lawsonflooringin_com
@@ -170,7 +176,7 @@ jobs:
           path: chatgpt-smoke-artifacts/saved-review
 
       - name: Combine Duck.ai rubric, context, and final instructions into one message
-        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke != true
+        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_text_only_smoke != true && inputs.chatgpt_single_capped_prompt_smoke != true
         run: |
           python - <<'PY'
           import json
@@ -209,7 +215,7 @@ jobs:
           PY
 
       - name: Send text-only baseline prompt through the experimental runner
-        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke != true
+        if: github.event_name == 'workflow_dispatch' && (inputs.chatgpt_text_only_smoke == true || inputs.chatgpt_single_capped_prompt_smoke != true)
         id: smoke
         continue-on-error: true
         run: >-
@@ -218,7 +224,7 @@ jobs:
           --output-dir chatgpt-smoke-artifacts/text-only --wait-seconds 70 --timeout-ms 120000
 
       - name: Send the three saved website screenshots with a simple band prompt
-        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke != true
+        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_text_only_smoke != true && inputs.chatgpt_single_capped_prompt_smoke != true
         id: image_smoke
         continue-on-error: true
         run: >-
@@ -233,7 +239,7 @@ jobs:
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/combined_scroll_views.jpg
 
       - name: Send Duck.ai's combined prompt as one ChatGPT message with the screenshots
-        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke != true
+        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_text_only_smoke != true && inputs.chatgpt_single_capped_prompt_smoke != true
         id: duckai_style_smoke
         continue-on-error: true
         run: >-
@@ -248,7 +254,7 @@ jobs:
           --image-file chatgpt-smoke-artifacts/saved-review/website-review/combined_scroll_views.jpg
 
       - name: Send the capped Duck.ai v28 prompt in one ChatGPT message
-        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_single_capped_prompt_smoke == true
+        if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_text_only_smoke != true && inputs.chatgpt_single_capped_prompt_smoke == true
         id: single_capped_prompt_smoke
         continue-on-error: true
         run: |
@@ -366,7 +372,7 @@ jobs:
           PY
 
       - name: Fail if any smoke test did not return its expected reply
-        if: steps.smoke.outcome == 'failure' || steps.image_smoke.outcome == 'failure' || steps.duckai_style_smoke.outcome == 'failure' || steps.duckai_chunk_smoke.outcome == 'failure' || steps.single_capped_prompt_smoke.outcome == 'failure'
+        if: steps.smoke.outcome == 'failure' || (inputs.chatgpt_text_only_smoke != true && (steps.image_smoke.outcome == 'failure' || steps.duckai_style_smoke.outcome == 'failure' || steps.duckai_chunk_smoke.outcome == 'failure' || steps.single_capped_prompt_smoke.outcome == 'failure'))
         run: exit 1
 
   plan:
