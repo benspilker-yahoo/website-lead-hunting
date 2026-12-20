@@ -99,11 +99,15 @@ on:
         required: true
         default: false
         type: boolean
-      chatgpt_single_prompt_experiment:
-        description: "Experimental: send one compact, deduplicated ChatGPT message with the full factor rubric and screenshots; one diagnostic or verified nine-site cohort"
+      chatgpt_prompt_mode:
+        description: "Experimental ChatGPT prompt mode for a diagnostic or verified nine-site cohort"
         required: true
-        default: false
-        type: boolean
+        default: "none"
+        type: choice
+        options:
+          - "none"
+          - "full_rubric"
+          - "simple_band"
       chatgpt_debug_mode:
         description: "Print per-session ChatGPT size metrics and classified failure details in job logs"
         required: true
@@ -116,11 +120,6 @@ on:
         type: boolean
       chatgpt_duckai_single_prompt_experiment:
         description: "Experimental: condense Duck.ai v28 rubric and evidence into one ChatGPT message capped at 4,480 characters"
-        required: true
-        default: false
-        type: boolean
-      chatgpt_simple_band_experiment:
-        description: "Calibration only: three ChatGPT replicates using the short Pass/Medium/High image prompt; combine with Duck.ai and NIM"
         required: true
         default: false
         type: boolean
@@ -437,10 +436,10 @@ jobs:
           DUCKAI_ONLY: ${{ inputs.duckai_only }}
           DUCKAI_VERIFIED_9SITE: ${{ inputs.duckai_verified_9site }}
           CHATGPT_CHUNK_EXPERIMENT: ${{ inputs.chatgpt_chunk_experiment }}
-          CHATGPT_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_single_prompt_experiment }}
+          CHATGPT_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_prompt_mode == 'full_rubric' }}
           CHATGPT_DUCKAI_STYLE_EXPERIMENT: ${{ inputs.chatgpt_duckai_style_experiment }}
           CHATGPT_DUCKAI_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_duckai_single_prompt_experiment }}
-          CHATGPT_SIMPLE_BAND_EXPERIMENT: ${{ inputs.chatgpt_simple_band_experiment }}
+          CHATGPT_SIMPLE_BAND_EXPERIMENT: ${{ inputs.chatgpt_prompt_mode == 'simple_band' }}
           DUCKAI_REPLICATE_COUNT: ${{ inputs.duckai_replicate_count }}
           RETRY_ROUND: ${{ inputs.automatic_retry_round }}
           RETRY_REQUEST_ID: ${{ inputs.retry_request_id }}
@@ -981,10 +980,10 @@ jobs:
           SCROLL_VALIDATION_OUTCOME: ${{ steps.scroll_recovery.outcome == 'success' && 'success' || steps.validate_scroll.outcome }}
           PRIVATE_RESULTS_TOKEN: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           CHATGPT_CHUNK_EXPERIMENT: ${{ inputs.chatgpt_chunk_experiment }}
-          CHATGPT_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_single_prompt_experiment }}
+          CHATGPT_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_prompt_mode == 'full_rubric' }}
           CHATGPT_DUCKAI_STYLE_EXPERIMENT: ${{ inputs.chatgpt_duckai_style_experiment }}
           CHATGPT_DUCKAI_SINGLE_PROMPT_EXPERIMENT: ${{ inputs.chatgpt_duckai_single_prompt_experiment }}
-          CHATGPT_SIMPLE_BAND_EXPERIMENT: ${{ inputs.chatgpt_simple_band_experiment }}
+          CHATGPT_SIMPLE_BAND_EXPERIMENT: ${{ inputs.chatgpt_prompt_mode == 'simple_band' }}
           CHATGPT_DEBUG_MODE: ${{ inputs.chatgpt_debug_mode }}
         run: |
           if [[ "$PREPARE_OUTCOME" != "success" || "$SHARED_EVIDENCE_OUTCOME" != "success" || "$SCROLL_VALIDATION_OUTCOME" != "success" ]]; then
@@ -2004,10 +2003,10 @@ jobs:
       inputs.chatgpt_smoke_test != true &&
       inputs.duckai_only != true &&
       inputs.chatgpt_chunk_experiment != true &&
-      inputs.chatgpt_single_prompt_experiment != true &&
+      inputs.chatgpt_prompt_mode != 'full_rubric' &&
       inputs.chatgpt_duckai_style_experiment != true &&
       inputs.chatgpt_duckai_single_prompt_experiment != true &&
-      inputs.chatgpt_simple_band_experiment != true &&
+      inputs.chatgpt_prompt_mode != 'simple_band' &&
       !startsWith(inputs.review_run_key, 'nim-calibration-v9-') &&
       (needs.plan.result == 'failure' || needs.plan.result == 'cancelled' ||
        needs.merge_reviews.outputs.artifact_download_result == 'failure' ||
