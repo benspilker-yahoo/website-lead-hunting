@@ -104,9 +104,9 @@ permissions:
   actions: write
   contents: read
 
-# Share the repository-wide lock with every writer of the private operations repository.
+# Serialize writers on this workflow branch's matching private results branch.
 concurrency:
-  group: ${{ inputs.duckai_only && format('human-high-calibration-{0}', github.repository) || startsWith(inputs.review_run_key, 'human-high-calibration-') && format('human-high-calibration-{0}', github.repository) || format('website-lead-hunt-private-operations-{0}', github.repository) }}
+  group: ${{ inputs.duckai_only && format('human-high-calibration-{0}-{1}', github.repository, github.ref) || startsWith(inputs.review_run_key, 'human-high-calibration-') && format('human-high-calibration-{0}-{1}', github.repository, github.ref) || format('website-lead-hunt-private-operations-{0}-{1}', github.repository, github.ref) }}
   queue: max
   cancel-in-progress: false
 
