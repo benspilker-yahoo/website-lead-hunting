@@ -209,6 +209,8 @@ def run() -> int:
 
     if duckai_style_messages is not None:
         pass
+    elif args.duckai_single_prompt:
+        message_texts = [submitted_prompt_text]
     elif args.chunk_mode != "none" and args.chunks > 1:
         input_chunks = split_text_into_chunks(
             prompt_text, args.chunks, preserve_words=dedupe_review_prompt
