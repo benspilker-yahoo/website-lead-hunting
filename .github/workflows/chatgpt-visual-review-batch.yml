@@ -109,16 +109,21 @@ on:
         required: true
         default: false
         type: boolean
-      chatgpt_smoke_test:
-        description: "Send one short anonymous ChatGPT prompt and verify that it was submitted and answered; skips candidate reviews"
-        required: true
-        default: false
-        type: boolean
       chatgpt_duckai_style_experiment:
         description: "Experimental: use Duck.ai's rubric/context/final-scorecard prompt sequence with each message capped at 4,480 characters"
         required: true
         default: false
         type: boolean
+      chatgpt_smoke_test:
+        description: "Send one short anonymous ChatGPT prompt and verify that it was submitted and answered; skips candidate reviews"
+        required: true
+        default: false
+        type: boolean
+  push:
+    branches:
+      - duckai-chatgpt
+    paths:
+      - .github/chatgpt-smoke-trigger
 
 permissions:
   actions: write
@@ -132,7 +137,7 @@ concurrency:
 
 jobs:
   chatgpt_smoke_test:
-    if: inputs.chatgpt_smoke_test == true
+    if: github.event_name == 'push' || inputs.chatgpt_smoke_test == true
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright/python:v1.58.0-noble
@@ -178,7 +183,7 @@ jobs:
         run: exit 1
 
   plan:
-    if: ${{ inputs.chatgpt_smoke_test != true && !startsWith(inputs.review_run_key, 'nim-calibration-v9-') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.chatgpt_smoke_test != true && !startsWith(inputs.review_run_key, 'nim-calibration-v9-') }}
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -426,7 +431,7 @@ jobs:
           PY
 
   nim_v9_calibration:
-    if: inputs.chatgpt_smoke_test != true && startsWith(inputs.review_run_key, 'nim-calibration-v9-')
+    if: github.event_name == 'workflow_dispatch' && inputs.chatgpt_smoke_test != true && startsWith(inputs.review_run_key, 'nim-calibration-v9-')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -1798,6 +1803,7 @@ jobs:
     needs: [plan, review_site, merge_reviews]
     if: >-
       always() && github.ref_name == 'duckai-chatgpt' &&
+      github.event_name == 'workflow_dispatch' &&
       inputs.chatgpt_smoke_test != true &&
       inputs.duckai_only != true &&
       inputs.chatgpt_chunk_experiment != true &&
