@@ -173,6 +173,13 @@ def main() -> None:
         text_packet, text_audit = build_text_evidence(
             Path(capture_dir), NIM_VIEWS, nim_candidate["website"]
         )
+        nim_candidate["hero_media_status"] = str(
+            (text_audit.get("hero_media") or {}).get("status") or nim_candidate["hero_media_status"]
+        )
+        (nim_input_dir / "candidate.json").write_text(
+            json.dumps(nim_candidate, ensure_ascii=False, indent=2) + "\\n",
+            encoding="utf-8",
+        )
         text_packet["candidate_id"] = candidate_id
         text_packet["business_name"] = nim_candidate["business_name"]
         text_packet["capture_metadata"] = {
