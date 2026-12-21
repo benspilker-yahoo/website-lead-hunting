@@ -271,9 +271,23 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192) -> tuple[dict,
     req = Request(API_URL, data=json.dumps(body).encode("utf-8"), headers={
         "Authorization": "Bearer " + api_key, "Content-Type": "application/json", "Accept": "application/json",
     }, method="POST")
+    request_started = time.monotonic()
+    print(json.dumps({
+        "event": "nim_text_request_started",
+        "model": TEXT_MODEL,
+        "timeout_seconds": 90,
+        "prompt_chars": len(prompt),
+    }), flush=True)
     try:
-        with urlopen(req, timeout=240) as response:
+        with urlopen(req, timeout=90) as response:
             payload = json.loads(response.read().decode("utf-8", errors="replace"))
+        print(json.dumps({
+            "event": "nim_text_request_completed",
+            "elapsed_seconds": round(time.monotonic() - request_started, 1),
+            "model": payload.get("model") or TEXT_MODEL,
+            "prompt_tokens": (payload.get("usage") or {}).get("prompt_tokens"),
+            "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
+        }), flush=True)
     except HTTPError as exc:
         retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
         hint = f"; retry-after={retry_after}" if retry_after.isdigit() else ""
