@@ -36,7 +36,7 @@ def compact_dom(row):
             "first_contact_form":p.get("first_contact_form"),
             "hero_media":{"status":hero.get("status"),"prominent_media_count":hero.get("prominent_media_count"),
                 "media_candidates":[{k:x.get(k) for k in ("type","document_y","x","width","height","viewport_area_percent","loaded","video_present") if k in x}
-                                    for x in (hero.get("media_candidates") or [])[:3]},
+                                    for x in (hero.get("media_candidates") or [])[:3]]},
             "buttons":[{k:x.get(k) for k in ("text","document_y","x","width","height") if k in x}
                        for x in (p.get("buttons") or [])[:10]]
         }
