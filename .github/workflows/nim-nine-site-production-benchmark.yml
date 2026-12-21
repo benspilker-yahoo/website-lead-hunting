@@ -1,4 +1,4 @@
-name: Nine-site production NIM-only benchmark
+name: Nine-site production NIM rubric — text-only OCR
 on:
   workflow_dispatch:
   push:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   production_nim_only:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - name: Check out isolated benchmark branch
         uses: actions/checkout@v5
@@ -36,9 +36,13 @@ jobs:
           python-version: '3.12'
       - name: Install production NIM capture dependencies
         run: |
-          python -m pip install --disable-pip-version-check pillow playwright
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr
+          python -m pip install --disable-pip-version-check pillow playwright pytesseract opencv-python-headless numpy
           python -m playwright install --with-deps chromium
-      - name: Run production NIM-only v9.24 evaluator for all nine sites
+      - name: Compile OCR adapter and benchmark harness
+        run: python -m py_compile tools/nim_text_evidence_adapter.py tools/nim_nine_site_cohort.py
+      - name: Run production NIM-only v9.24 evaluator with text-only OCR evidence for all nine sites
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           WEBSITE_CAPTURE_HEADLESS: 'true'
