@@ -1,1 +1,1 @@
-Run Nemotron with local Base64 image decoding and OCR tool; isolated diagnostic only.
+Retry OCR with host-side image handle to avoid Base64 tool-argument truncation.
