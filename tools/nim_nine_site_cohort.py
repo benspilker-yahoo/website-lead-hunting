@@ -177,7 +177,7 @@ def main() -> None:
             (text_audit.get("hero_media") or {}).get("status") or nim_candidate["hero_media_status"]
         )
         (nim_input_dir / "candidate.json").write_text(
-            json.dumps(nim_candidate, ensure_ascii=False, indent=2) + "\\n",
+            json.dumps(nim_candidate, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         text_packet["candidate_id"] = candidate_id
