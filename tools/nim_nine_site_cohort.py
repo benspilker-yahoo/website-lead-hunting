@@ -21,13 +21,14 @@ sys.path.insert(0, str(PRODUCTION_TOOLS))
 # orchestrator and can consume ChatGPT-side audit evidence.
 import run_nim_calibration_experiment as production_nim
 import run_nim_visual_review as production_capture
+from nim_text_evidence_adapter import build_text_evidence, install_text_only_nim
 
 SOURCE_RUN = 50563107733
 SOURCE_ARTIFACT = 17342678954
 SOURCE_NAME = "lead-hunt-chatgpt-chunk-trial-20261219-nine-site-r1-50563107733"
 NIM_VIEWS = tuple(production_nim.SEVEN_VIEWS)
 PROTOCOL = production_nim.RESULT_PROTOCOL
-MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b (text-only requests; OCR/CV/DOM evidence)"
 
 
 
@@ -156,8 +157,22 @@ def main() -> None:
             encoding="utf-8",
         )
 
-        # Production implementation owns v9 cue prompts, factor scoring,
-        # supplemental NIM calibration calls, replicate aggregation and floors.
+        # Decode each production view locally. Only OCR words, geometry, CV
+        # metrics and browser DOM facts are passed to Nemotron; no image_url
+        # content or Base64 screenshot bytes are sent to NVIDIA.
+        text_packet, text_audit = build_text_evidence(
+            Path(capture_dir), NIM_VIEWS, nim_candidate["website"]
+        )
+        text_packet["candidate_id"] = candidate_id
+        text_packet["business_name"] = nim_candidate["business_name"]
+        (review_dir / "ocr-evidence.json").write_text(
+            json.dumps(text_packet, ensure_ascii=False, indent=2) + "\\n",
+            encoding="utf-8",
+        )
+        install_text_only_nim(text_packet, text_audit, api_key)
+
+        # Production implementation still owns v9 cue inventory, factor
+        # scoring, supplemental calibration, replicate aggregation and floors.
         nim_result = evaluate_candidate_with_service_retries(nim_input_dir, api_key)
         if nim_result.get("method_version") != PROTOCOL:
             raise SystemExit(f"{site_id}: unexpected NIM protocol {nim_result.get('method_version')!r}.")
@@ -212,6 +227,9 @@ def main() -> None:
                 for view in NIM_VIEWS
             },
             "source_images_untouched": True,
+            "evidence_mode": "text_only_ocr_cv_dom",
+            "ocr_views_processed": list(NIM_VIEWS),
+            "image_payloads_sent_to_nim": False,
         }
 
         # Human labels are read only after the NIM-only assessment is complete.
@@ -254,10 +272,15 @@ def main() -> None:
         "views_per_replicate": len(NIM_VIEWS),
         "views": list(NIM_VIEWS),
         "replicates_per_site": 3,
-        "core_image_inputs_per_site": len(NIM_VIEWS) * 3,
-        "core_image_inputs_total": len(NIM_VIEWS) * 3 * len(site_results),
-        "supplemental_nim_calibration_calls": "Enabled by the unchanged production NIM evaluator.",
+        "ocr_views_per_site": len(NIM_VIEWS),
+        "replicate_assessments_per_site": 3,
+        "text_evidence_packets_total": len(site_results),
+        "image_payloads_sent_to_nim": False,
+        "supplemental_nim_calibration_calls": "Enabled by the unchanged production NIM evaluator, adapted to text-only evidence.",
+        "evidence_mode": "text_only_ocr_cv_dom",
+        "text_model_request_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
         "chatgpt_scorecards_or_audit_evidence_sent_to_nim": False,
+        "image_payloads_sent_to_nim": False,
         "human_labels_sent_to_nim": False,
         "source_images_preserved": 18,
         "site_count": len(site_results),
@@ -273,7 +296,8 @@ def main() -> None:
         "",
         f"- Source cohort: run {SOURCE_RUN}, artifact {SOURCE_ARTIFACT}; original 18 source images preserved",
         f"- Production NIM protocol: {PROTOCOL}; Lead Finder cohort mode: seven views",
-        "- Evaluator: tools/run_nim_calibration_experiment.py from git-chatgpt",
+        "- Evaluator/scorer: tools/run_nim_calibration_experiment.py from git-chatgpt",
+        "- Input adapter: local Tesseract OCR + OpenCV metrics + Chromium DOM ground truth; text-only Nemotron requests",
         f"- Views per replicate: {', '.join(NIM_VIEWS)}",
         f"- Three replicates/site: {len(NIM_VIEWS) * 3} core image inputs/site; {len(NIM_VIEWS) * 3 * len(site_results)} total",
         "- ChatGPT scorecards/audit evidence sent to NIM: No",
@@ -301,7 +325,9 @@ def main() -> None:
             "sites": len(site_results),
             "protocol": PROTOCOL,
             "views_per_replicate": len(NIM_VIEWS),
-            "core_image_inputs_total": len(NIM_VIEWS) * 3 * len(site_results),
+            "ocr_views_per_site": len(NIM_VIEWS),
+            "replicate_assessments_per_site": 3,
+            "image_payloads_sent_to_nim": False,
             "chatgpt_inputs_sent_to_nim": False,
             "human_labels_sent_to_nim": False,
         }),
