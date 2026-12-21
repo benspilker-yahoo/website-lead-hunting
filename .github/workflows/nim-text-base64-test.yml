@@ -178,7 +178,7 @@ jobs:
               "model": model,
               "input_mode": "User asks what is in the image; model can request local Python image-decoding tool by opaque image handle",
               "image_dimensions_expected": "Chromium-rendered full-page website screenshot",
-              "image_bytes": len(buffer.getvalue()),
+              "image_bytes": len(image_bytes),
               "base64_characters": len(image_b64),
               "started_at": datetime.now(timezone.utc).isoformat(),
               "tool_implementation": "Playwright Chromium screenshot + Pillow decode + Tesseract OCR + basic pixel statistics",
