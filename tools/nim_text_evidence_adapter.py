@@ -392,11 +392,21 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     def evaluate_with_text_audit(record, screenshot_dir, request_key, replicate_count=3,
                                  audit_factor_assessments=None, page_flow_context="not available",
                                  diagnostics_dir=None):
-        return ORIGINAL_EVALUATE(
+        result = ORIGINAL_EVALUATE(
             record, screenshot_dir, request_key, replicate_count=replicate_count,
             audit_factor_assessments=CURRENT_AUDIT, page_flow_context=page_flow_context,
             diagnostics_dir=diagnostics_dir,
         )
+        result["evidence_mode"] = "text_only_ocr_cv_dom"
+        result["image_payloads_sent_to_nim"] = False
+        for replicate in result.get("replicates", []):
+            for factor in (replicate.get("factors") or {}).values():
+                if factor.get("source") == "screenshots":
+                    factor["source"] = "ocr_text_cv_dom"
+            for factor in ((replicate.get("scoring") or {}).get("factors") or {}).values():
+                if factor.get("source") == "screenshots":
+                    factor["source"] = "ocr_text_cv_dom"
+        return result
 
     review.evaluate = evaluate_with_text_audit
     review.request_nim = request_nim
