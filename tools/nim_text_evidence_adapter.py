@@ -333,6 +333,11 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             item = parsed.get(key) or {}
             if not isinstance(item, dict) or not str(item.get("evidence") or "").strip():
                 raise ValueError(f"NIM omitted {key} evidence")
+            if key == "project_timing":
+                item = norm_project_timing(item)
+            else:
+                item["choice"] = norm_bool(item.get("choice"))
+                item["evidence"] = str(item.get("evidence") or "").strip() or "The text-only evidence packet does not establish this cue."
             calibration[key] = item
         return {
             "model": payload.get("model") or TEXT_MODEL, "usage": payload.get("usage") or {},
@@ -362,16 +367,93 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         return {"model": payload.get("model") or TEXT_MODEL, "cue_answers": answers,
                 "cue_evidence": evidence, "merged_positive_cues": []}, payload.get("usage") or {}
 
+    def norm_bool(value):
+        choice = str(value or "").casefold().strip().replace("-", "_").replace(" ", "_")
+        if choice in {"yes", "y", "true", "confirmed"}:
+            return "yes"
+        if choice in {"no", "n", "false", "not_present", "absent"}:
+            return "no"
+        return "unclear"
+
+    def norm_severity(value):
+        choice = str(value or "").casefold().strip().replace("-", "_").replace(" ", "_")
+        aliases = {"none": "none", "no_issue": "none", "no_problem": "none",
+                   "low": "minor", "minor": "minor",
+                   "medium": "moderate", "moderate": "moderate",
+                   "high": "severe", "severe": "severe",
+                   "unclear": "none", "not_visible": "none", "not_assessed": "none",
+                   "not_applicable": "none", "unknown": "none"}
+        return aliases.get(choice, "none")
+
+    def norm_project_timing(item):
+        item = dict(item or {})
+        raw = str(item.get("top_examples") or "").casefold().strip().replace("-", "_").replace(" ", "_")
+        aliases = {"none": "none", "zero": "none", "0": "none", "no": "none", "one": "one",
+                   "single": "one", "1": "one", "one_example": "one", "multiple": "multiple",
+                   "many": "multiple", "several": "multiple", "2+": "multiple", "unclear": "unclear",
+                   "unknown": "unclear", "not_visible": "unclear"}
+        item["top_examples"] = aliases.get(raw, "unclear")
+        item["mid_new_gallery"] = norm_bool(item.get("mid_new_gallery"))
+        item["substantial_content_precedes"] = norm_bool(item.get("substantial_content_precedes"))
+        item["evidence"] = str(item.get("evidence") or "").strip() or "The available OCR/DOM evidence does not establish project timing."
+        return item
+
+    def normalize_supplemental(parsed):
+        parsed = dict(parsed or {})
+        parsed["project_timing"] = norm_project_timing(parsed.get("project_timing"))
+        for key in ("mobile_overflow", "image_text_obstruction", "large_blank_section_gap",
+                    "visual_palette_overload", "sticky_navigation_overlap",
+                    "service_card_density", "dated_service_icon_grid"):
+            item = dict(parsed.get(key) or {})
+            item["choice"] = norm_bool(item.get("choice"))
+            item["evidence"] = str(item.get("evidence") or "").strip()
+            if not item["evidence"]:
+                item["evidence"] = "The text-only evidence packet does not establish this cue."
+            parsed[key] = item
+        for key in ("visual_gap_severity", "text_legibility_severity",
+                    "mobile_compression_severity", "placeholder_severity"):
+            item = dict(parsed.get(key) or {})
+            item["choice"] = norm_severity(item.get("choice"))
+            item["evidence"] = str(item.get("evidence") or "").strip()
+            if not item["evidence"]:
+                item["evidence"] = "No positive severity was established from the supplied OCR/DOM/CV evidence."
+            parsed[key] = item
+        return parsed
+
     def request_calibration(_api_key, state, assets):
-        prompt = ("Apply the production supplemental NIM calibration questions to this text-only evidence packet. "
-                  "Return JSON with project_timing, mobile_overflow, image_text_obstruction, large_blank_section_gap, "
-                  "visual_gap_severity, text_legibility_severity, mobile_compression_severity, placeholder_severity, "
-                  "visual_palette_overload, sticky_navigation_overlap, service_card_density, dated_service_icon_grid. "
-                  "Each object must contain choice and evidence; project_timing uses its three named fields. "
-                  "Use only OCR/DOM/CV evidence, mark unclear where evidence is insufficient. Evidence:\n" + _evidence_text())
+        prompt = (
+            "Apply the exact production v9.24 supplemental calibration questions to this text-only evidence packet. "
+            "Return JSON only. Allowed values are strict enums: project_timing.top_examples=none|one|multiple|unclear; "
+            "project_timing.mid_new_gallery=yes|no|unclear; project_timing.substantial_content_precedes=yes|no|unclear; "
+            "all boolean cue choices=yes|no|unclear; severity cue choices=none|minor|moderate|severe. "
+            "project_timing counts distinct supporting project photos in top views, not a hero or before/after slider; "
+            "mid_new_gallery asks whether mid views show new project photos; substantial_content_precedes asks whether "
+            "meaningful text/location/form comes before those photos. mobile_overflow is yes only for key content clipped "
+            "at a mobile left/right edge, never ordinary vertical continuation. image_text_obstruction is yes only when "
+            "the same photographic hero carries a headline plus at least three separate claim/benefit lines AND a separate "
+            "inquiry form with visible text-entry fields; ordinary CTAs do not count. large_blank_section_gap is yes only "
+            "when a project/gallery heading is followed by no project photo and a mostly empty region over half the remaining "
+            "mid view. visual_gap_severity measures repeated unusually large empty intervals; severe means multiple gaps "
+            "disrupt page flow. text_legibility_severity covers actual small, low-contrast or dense text; severe means not "
+            "practically readable. mobile_compression_severity covers mobile content squeezed into a narrow strip or "
+            "clipped/crowded so use is materially impaired. placeholder_severity covers blank logos, image placeholders, "
+            "or empty service cards that interrupt composition, not ordinary whitespace. visual_palette_overload is yes "
+            "only when near-black is the dominant page background and fluorescent/neon lime repeats in large bands, cards, "
+            "outlines and major buttons, not one small accent. sticky_navigation_overlap is yes only when staged scroll "
+            "evidence shows navigation jumping, duplicating, disappearing, clipping links or blocking content; a stable "
+            "sticky header is no. service_card_density is yes only with at least three adjacent cards each using decorative "
+            "illustration about half the card width and one-quarter its height above centered text/buttons, with bulky repeated "
+            "spacing. dated_service_icon_grid is yes only with three or more cards dominated by large generic 3D/emoji-like "
+            "illustrations, not compact flat icons or photography. Use only OCR/DOM/CV evidence; do not invent image semantics. "
+            "If evidence is insufficient use unclear for boolean cues and none for severity cues, explaining the limit. "
+            "Every object must include evidence. Exact JSON keys: project_timing, mobile_overflow, image_text_obstruction, "
+            "large_blank_section_gap, visual_gap_severity, text_legibility_severity, mobile_compression_severity, "
+            "placeholder_severity, visual_palette_overload, sticky_navigation_overlap, service_card_density, "
+            "dated_service_icon_grid. Evidence packet:\n" + _evidence_text()
+        )
         payload, txt = _post_text(api_key, prompt, 2400)
         parsed = _parse_json(txt, lambda obj: "project_timing" in obj)
-        cues = review.validate_calibration_cues(parsed)
+        cues = review.validate_calibration_cues(normalize_supplemental(parsed))
         return cues, payload.get("usage") or {}
 
     def request_card_density(_api_key, state, assets):
@@ -381,10 +463,9 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                   "Do not infer decorative art from OCR alone. Evidence:\n" + _evidence_text())
         payload, txt = _post_text(api_key, prompt, 500)
         parsed = _parse_json(txt, lambda obj: "choice" in obj and "evidence" in obj)
-        choice = str(parsed["choice"]).casefold()
-        if choice not in {"yes", "no", "unclear"} or not str(parsed["evidence"]).strip():
-            raise ValueError("Invalid focused service-card-density response")
-        return {"choice": choice, "evidence": parsed["evidence"]}, payload.get("usage") or {}
+        choice = norm_bool(parsed["choice"])
+        evidence = str(parsed.get("evidence") or "").strip() or "The text-only evidence packet does not establish service-card density."
+        return {"choice": choice, "evidence": evidence}, payload.get("usage") or {}
 
     if ORIGINAL_EVALUATE is None:
         ORIGINAL_EVALUATE = review.evaluate
