@@ -1,77 +1,196 @@
 #!/usr/bin/env python3
-import json, os, sys
+"""Run the blinded nine-site cohort through the exact git-chatgpt production NIM entry-point logic."""
+from __future__ import annotations
+import json, os
 from datetime import datetime, timezone
 from pathlib import Path
-from PIL import Image
-ROOT=Path("cohort-artifact"); SHOTS=ROOT/"screenshots"; OUT=Path("nim-nine-site-production-artifacts")
-sys.path.insert(0,str(Path("production/tools").resolve()))
-from prepare_chatgpt_visual_review import content_aware_mid_position, validate_source_viewport
-from nim_visual_review import evaluate, SCREEN_NAMES
-SOURCE_RUN=50563107733; SOURCE_ARTIFACT=17342678954
+
+ROOT=Path("cohort-artifact")
+OUT=Path("nim-nine-site-production-artifacts")
+PRODUCTION_TOOLS=Path("production/tools").resolve()
+import sys
+sys.path.insert(0,str(PRODUCTION_TOOLS))
+import nim_visual_review
+import nim_visual_cue_calibration_v9 as v9_cues
+import run_nim_visual_review as production_runner
+
+SOURCE_RUN=50563107733
+SOURCE_ARTIFACT=17342678954
 SOURCE_NAME="lead-hunt-chatgpt-chunk-trial-20261219-nine-site-r1-50563107733"
+PRODUCTION_VIEWS=(
+ "desktop_top","desktop_mid","desktop_lower","desktop_bottom",
+ "mobile_top","mobile_mid","mobile_lower","mobile_bottom",
+ "desktop_scroll_sequence","mobile_scroll_sequence",
+ "desktop_bottom_text_detail","mobile_bottom_text_detail",
+)
+
 def main():
-    manifest=json.loads((ROOT/"RUN_MANIFEST.json").read_text())
-    rows=[json.loads(x) for x in (ROOT/"CANDIDATE_LEDGER.jsonl").read_text().splitlines() if x.strip()]
-    if manifest.get("target_count")!=9 or len(rows)!=9: raise SystemExit("Expected exact nine-site cohort.")
+    manifest=json.loads((ROOT/"RUN_MANIFEST.json").read_text(encoding="utf-8"))
+    rows=[json.loads(line) for line in (ROOT/"CANDIDATE_LEDGER.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    if manifest.get("target_count")!=9 or len(rows)!=9:
+        raise SystemExit("Expected exactly the original nine-site source cohort.")
     key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
-    if not key: raise SystemExit("NVIDIA_NIM_API_KEY unavailable.")
-    OUT.mkdir(parents=True,exist_ok=True); results={}; refs={}; captures={}
-    for i,row in enumerate(rows,1):
-        sid=f"site_{i}"; folder=OUT/"screenshots"/sid; folder.mkdir(parents=True,exist_ok=True)
-        flow=row.get("visual_page_flow") or {}; views={}
-        for vp,height in (("desktop",900),("mobile",844)):
-            rec=(row.get("screenshots") or {}).get(vp) or {}; source=SHOTS/Path(str(rec.get("path") or "")).name
-            if not source.is_file(): raise SystemExit(f"{sid}: missing {vp} original screenshot.")
-            with Image.open(source) as im:
-                im=im.convert("RGB"); validate_source_viewport(vp,im.width,im.height,source)
-                if im.height<height: raise SystemExit(f"{sid}: {vp} source is shorter than production crop.")
-                mid,note=content_aware_mid_position(flow.get(vp) or {},im.height-height,height)
-                for view,top in (("top",0),("mid",mid)):
-                    target=folder/f"{vp}_{view}.jpg"
-                    im.crop((0,top,im.width,top+height)).save(target,format="JPEG",quality=90,optimize=True)
-                    views[f"{vp}_{view}"]={"file":target.name,"source_file":source.name,"source_top_px":top,
-                        "distinct_mid_view":bool(view=="mid" and mid>0),"mid_selection":note if view=="mid" else "top"}
-        record={k:row.get(k) for k in ("business_name","final_url","canonical_url","site_title","signals","evidence",
-            "site_checks","visual_page_flow","hero_media","capture_method") if k in row}
-        record["candidate_id"]=sid
-        context=json.dumps({"desktop":flow.get("desktop") or {},"mobile":flow.get("mobile") or {}},
-            ensure_ascii=False,separators=(",",":"))[:12000]
-        result=evaluate(record,folder,key,replicate_count=3,page_flow_context=context,
-            diagnostics_dir=OUT/"diagnostics"/sid)
-        if result.get("status")!="passed" or result.get("replicates_completed")!=3:
-            raise SystemExit(f"{sid}: production NIM evaluation did not complete three replicates.")
-        score=result.get("score")
-        if not isinstance(score,(int,float)) or not 0<=score<=100: raise SystemExit(f"{sid}: invalid score.")
-        verdict="pass" if score<50 else "medium" if score<75 else "high"
-        if result.get("verdict")!=verdict: raise SystemExit(f"{sid}: production verdict threshold mismatch.")
-        results[sid]={"business_name":row.get("business_name"),"website":row.get("final_url") or row.get("canonical_url"),
-            "score":score,"verdict":verdict,"replicate_scores":result.get("replicate_scores"),
-            "mean_score":result.get("mean_score"),"replicates_completed":3,
-            "replicate_aggregation":result.get("replicate_aggregation"),"production_scorecard":result,
-            "screenshot_views":views}
-        captures[sid]=views
-        h=row.get("human_review") or {}
-        refs[sid]={"stored_decision":h.get("decision"),"basis":h.get("basis"),
-            "note":"Post-hoc only; excluded from every NIM prompt and evaluator input."}
-        print(json.dumps({"site_id":sid,"score":score,"verdict":verdict,"replicates":result.get("replicate_scores")}),flush=True)
-    report={"created_at":datetime.now(timezone.utc).isoformat(),"source_artifact_run_id":SOURCE_RUN,
-        "source_artifact_id":SOURCE_ARTIFACT,"source_artifact_name":SOURCE_NAME,"source_manifest":manifest,
-        "model":"nvidia/nemotron-3.5-super-vl-120b-a12b","production_source_branch":"git-chatgpt",
-        "production_evaluator":"tools/nim_visual_review.py","production_scorer":"tools/visual_factor_scoring.py",
-        "production_aggregation":"tools/visual_replicate_aggregation.py","views":list(SCREEN_NAMES),
-        "core_replicates_per_site":3,"core_image_inputs_per_site":12,"core_image_inputs_total":108,
-        "production_supplemental_calls_enabled":True,"source_images_preserved":18,"site_count":9,
-        "human_labels_sent_to_nim":False,"site_results":results,"capture_audit":captures,
-        "post_hoc_human_reference":refs}
-    (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
-    lines=["# Nine-site production-aligned NIM benchmark","",
-        f"- Source: run {SOURCE_RUN}, artifact {SOURCE_ARTIFACT}; original 18 images preserved",
-        "- Four production views per site; three independent core replicates per site",
-        "- 12 core image inputs/site; 108 total; production supplemental calls also enabled",
-        "- Human labels sent to NIM: No","","| Site | Score / 100 | Verdict | Replicate scores |","|---|---:|---|---|"]
-    for sid,x in results.items(): lines.append(f"| {x['business_name']} | {x['score']} | {x['verdict'].title()} | {', '.join(map(str,x['replicate_scores'] or []))} |")
-    lines += ["","Human reference labels were added only after each site's NIM evaluation."]
-    (OUT/"report.md").write_text("\n".join(lines)+"\n")
-    Path(os.environ.get("GITHUB_STEP_SUMMARY",str(OUT/"summary.md"))).write_text("\n".join(lines)+"\n")
-    print(json.dumps({"status":"complete","sites":9,"core_image_inputs":108,"human_labels_sent_to_nim":False}),flush=True)
+    if not key: raise SystemExit("NVIDIA_NIM_API_KEY is unavailable.")
+    # Match the production runner's runtime rubric patch exactly.
+    nim_visual_review.CUE_QUESTIONS=v9_cues.CUE_QUESTIONS
+    nim_visual_review.cue_factor_severities=v9_cues.cue_factor_severities
+    nim_visual_review.make_cue_prompt=v9_cues.make_cue_prompt
+    nim_visual_review.SCREEN_NAMES=PRODUCTION_VIEWS
+    OUT.mkdir(parents=True,exist_ok=True)
+    results={}; capture_audit={}; human_reference={}
+    started=datetime.now(timezone.utc).isoformat()
+    for index,candidate in enumerate(rows,1):
+        candidate_id=str(candidate.get("candidate_id") or "")
+        if not candidate_id: raise SystemExit(f"Source row {index} has no candidate_id.")
+        site_id=f"site_{index}"
+        review_dir=OUT/"sites"/site_id
+        review_dir.mkdir(parents=True,exist_ok=True)
+        # Use production's own fresh browser recapture, navigation probe, staged-scroll
+        # probe, 12-view assembly, and capture manifest. Do not crop the old full-page
+        # images into substitutes for live viewport captures.
+        nim_dir,nim_manifest=production_runner.capture_nim_screenshots_fresh(
+            ROOT,candidate_id,candidate,review_dir
+        )
+        fresh_capture_manifest=nim_manifest.get("recapture_manifest") or {}
+        fresh_page_flow={
+            str(item.get("viewport")):item.get("page_flow")
+            for item in (fresh_capture_manifest.get("screenshots") or [])
+            if item.get("viewport") in {"desktop","mobile"} and isinstance(item.get("page_flow"),dict)
+        }
+        nim_candidate=dict(candidate)
+        if fresh_page_flow:
+            nim_candidate["visual_page_flow"]={
+                **(candidate.get("visual_page_flow") or {}),**fresh_page_flow
+            }
+        # Same page-flow summary, v9 rubric, audit-derived factors, and floors as production.
+        page_flow_context=str(production_runner.summarize_page_flow(nim_manifest.get("images",[])))
+        short_pages=[
+            viewport for viewport,coverage in (nim_manifest.get("capture_coverage") or {}).items()
+            if isinstance(coverage,dict) and coverage.get("status")=="short_page_no_mid_view"
+        ]
+        if short_pages:
+            page_flow_context+=(
+                "\nCapture coverage note: "+", ".join(sorted(short_pages))
+                +" has no vertical scroll range. Repeated positions are not distinct vertical evidence; "
+                "do not infer unseen content."
+            )
+        audit_factors={
+            "broken_images":production_runner.broken_image_audit_factor(candidate,[])
+        }
+        mobile_navigation_audit=nim_manifest.get("mobile_navigation_audit") or {}
+        if mobile_navigation_audit.get("status")=="confirmed_unusable":
+            audit_factors["interactions"]={
+                "state":"assessed","severity":"severe","source":"script_audit",
+                "evidence":str(mobile_navigation_audit.get("evidence") or
+                    "A safe mobile menu-toggle probe did not expose usable navigation links.")
+            }
+        elif mobile_navigation_audit.get("status")=="menu_opened_with_visible_links":
+            audit_factors["interactions"]={
+                "state":"assessed","severity":"none","source":"script_audit",
+                "evidence":str(mobile_navigation_audit.get("evidence") or
+                    "The mobile menu toggle opened and exposed visible navigation links.")
+            }
+        else:
+            audit_factors["interactions"]={
+                "state":"not_applicable","severity":None,"source":"script_audit",
+                "evidence":"The bounded mobile navigation probe did not establish a menu interaction result: "+
+                    str(mobile_navigation_audit.get("status") or "not assessed")+"."
+            }
+        nim=nim_visual_review.evaluate(
+            nim_candidate,nim_dir,key,replicate_count=3,
+            audit_factor_assessments=audit_factors,
+            page_flow_context=page_flow_context,
+            diagnostics_dir=review_dir/"nim-replicate-diagnostics"
+        )
+        audit_summary=nim_visual_review.script_audit_summary(candidate)
+        copyright_signal=audit_summary.get("copyright_footer_signal") or {}
+        nim=production_runner.apply_v9_floors(
+            nim,nim_manifest,str((candidate.get("hero_media") or {}).get("status") or "unknown"),
+            copyright_signal,mobile_navigation_audit
+        )
+        if nim.get("status")!="passed" or nim.get("replicates_completed")!=3:
+            raise SystemExit(f"{site_id}: production NIM did not complete all three replicates.")
+        score=nim.get("score")
+        if not isinstance(score,(int,float)) or not 0<=score<=100:
+            raise SystemExit(f"{site_id}: invalid production score {score!r}.")
+        expected="pass" if score<50 else "medium" if score<75 else "high"
+        if nim.get("verdict")!=expected:
+            raise SystemExit(f"{site_id}: production verdict does not match score thresholds.")
+        nim["candidate_id"]=candidate_id
+        nim["capture_coverage"]=nim_manifest.get("capture_coverage") or {}
+        nim["views_used"]=list(PRODUCTION_VIEWS)
+        (review_dir/"nim-review.json").write_text(json.dumps(nim,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        view_entries={str(item.get("view")):item for item in nim_manifest.get("images",[]) if isinstance(item,dict)}
+        results[site_id]={
+            "business_name":candidate.get("business_name"),
+            "website":candidate.get("final_url") or candidate.get("canonical_url"),
+            "score":score,"verdict":nim["verdict"],
+            "replicate_scores":nim.get("replicate_scores"),
+            "mean_score":nim.get("mean_score"),
+            "replicates_required":nim.get("replicates_required"),
+            "replicates_completed":nim.get("replicates_completed"),
+            "replicate_aggregation":nim.get("replicate_aggregation"),
+            "production_scorecard":nim,
+            "views_used":list(PRODUCTION_VIEWS),
+            "capture_coverage":nim.get("capture_coverage"),
+            "screenshot_manifest":nim_manifest,
+        }
+        capture_audit[site_id]={
+            "method_version":nim_manifest.get("method_version"),
+            "capture_coverage":nim_manifest.get("capture_coverage"),
+            "mobile_navigation_audit":mobile_navigation_audit,
+            "views":{name:view_entries.get(name) for name in PRODUCTION_VIEWS},
+            "source_images_untouched":True,
+        }
+        # Read human labels only after NIM has completed; never include them in candidate/evaluator input.
+        human=candidate.get("human_review") or {}
+        human_reference[site_id]={
+            "stored_decision":human.get("decision"),"basis":human.get("basis"),
+            "note":"Post-hoc reference only; excluded from all NIM prompts and evaluator inputs."
+        }
+        print(json.dumps({"site_id":site_id,"score":score,"verdict":nim["verdict"],
+            "replicate_scores":nim.get("replicate_scores"),"views":len(PRODUCTION_VIEWS)}),flush=True)
+    report={
+        "created_at":datetime.now(timezone.utc).isoformat(),"started_at":started,
+        "source_artifact_run_id":SOURCE_RUN,"source_artifact_id":SOURCE_ARTIFACT,
+        "source_artifact_name":SOURCE_NAME,"source_manifest":manifest,
+        "production_source_branch":"git-chatgpt",
+        "production_entry_point":"tools/run_nim_visual_review.py",
+        "production_evaluator":"tools/nim_visual_review.py",
+        "production_cue_inventory":"tools/nim_visual_cue_calibration_v9.py",
+        "production_scorer":"tools/visual_factor_scoring.py",
+        "production_aggregation":"tools/visual_replicate_aggregation.py",
+        "model":"nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "views_per_replicate":len(PRODUCTION_VIEWS),
+        "views":list(PRODUCTION_VIEWS),
+        "core_replicates_per_site":3,
+        "core_image_inputs_per_site":len(PRODUCTION_VIEWS)*3,
+        "core_image_inputs_total":len(PRODUCTION_VIEWS)*3*len(results),
+        "supplemental_calibration_and_service_card_calls":"Production evaluator enabled; uses same 12-view image set.",
+        "source_images_preserved":18,"site_count":len(results),
+        "human_labels_sent_to_nim":False,
+        "site_results":results,"capture_audit":capture_audit,
+        "post_hoc_human_reference":human_reference,
+    }
+    (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    lines=[
+        "# Nine-site production NIM benchmark","",
+        f"- Source cohort: run {SOURCE_RUN}, artifact {SOURCE_ARTIFACT}; original 18 source images preserved",
+        "- Exact production v9 entry-point logic, cue inventory, scorer, replicate aggregation, and calibrated floors",
+        "- Fresh production browser capture: 12 named views per replicate",
+        f"- Three core replicates/site: {len(PRODUCTION_VIEWS)*3} image inputs/site; {len(PRODUCTION_VIEWS)*3*len(results)} total",
+        "- Production supplemental calibration and three service-card calls enabled",
+        "- Human labels sent to NIM: No","",
+        "| Site | Score / 100 | Production verdict | Replicate scores |",
+        "|---|---:|---|---|"
+    ]
+    for sid,item in results.items():
+        lines.append(f"| {item['business_name']} | {item['score']} | {item['verdict'].title()} | {', '.join(map(str,item['replicate_scores'] or []))} |")
+    lines += ["","Human reference labels are included only in the post-hoc section after each site's NIM assessment."]
+    (OUT/"report.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
+    Path(os.environ.get("GITHUB_STEP_SUMMARY",str(OUT/"summary.md"))).write_text("\n".join(lines)+"\n",encoding="utf-8")
+    print(json.dumps({"status":"complete","sites":len(results),
+        "views_per_replicate":len(PRODUCTION_VIEWS),"core_image_inputs_total":len(PRODUCTION_VIEWS)*3*len(results),
+        "human_labels_sent_to_nim":False}),flush=True)
+
 if __name__=="__main__": main()
