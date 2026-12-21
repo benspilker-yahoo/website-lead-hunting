@@ -1,2 +1,1 @@
-Retry text-only Nemotron Base64 diagnostic with verified hosted model ID.
-Retry Base64-as-text Nemotron diagnostic with 32768 max output tokens.
+Run Nemotron with local Base64 image decoding and OCR tool; isolated diagnostic only.
