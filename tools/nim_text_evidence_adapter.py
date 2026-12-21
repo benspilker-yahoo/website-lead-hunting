@@ -176,6 +176,46 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
             raise FileNotFoundError(f"OCR input view missing: {path}")
         per_view[view] = _image_features(path)
     dom = _dom_evidence(url, list(per_view))
+    page_flow = {}
+    hero_media = {"status": "unknown"}
+    for viewport, snapshot in dom.items():
+        page_flow[viewport] = {
+            "viewport": snapshot.get("viewport") or {},
+            "document": snapshot.get("document") or {},
+            "content_images": [
+                {"x": (image.get("rendered") or {}).get("x", 0),
+                 "document_y": (image.get("rendered") or {}).get("y", 0),
+                 "width": (image.get("rendered") or {}).get("width", 0),
+                 "height": (image.get("rendered") or {}).get("height", 0),
+                 "alt": image.get("alt") or ""}
+                for image in snapshot.get("images", [])
+            ],
+        }
+        viewport_width = int((snapshot.get("viewport") or {}).get("width") or 0)
+        viewport_height = int((snapshot.get("viewport") or {}).get("height") or 0)
+        candidates = []
+        for image in snapshot.get("images", []):
+            box = image.get("rendered") or {}
+            area = int(box.get("width") or 0) * int(box.get("height") or 0)
+            if int(box.get("y") or 0) < viewport_height and area:
+                candidates.append({"type": "image", "visibleWidth": box.get("width", 0),
+                                   "visibleHeight": box.get("height", 0),
+                                   "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
+                                   "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
+        for item in snapshot.get("css_background_images", []):
+            box = item.get("box") or {}
+            area = int(box.get("width") or 0) * int(box.get("height") or 0)
+            if int(box.get("y") or 0) < viewport_height and area:
+                candidates.append({"type": "background_image", "visibleWidth": box.get("width", 0),
+                                   "visibleHeight": box.get("height", 0),
+                                   "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
+                                   "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
+        hero_media[viewport] = {"media_candidates": candidates}
+    hero_media["status"] = "present" if any(hero_media.get(v, {}).get("media_candidates")
+                                               for v in ("desktop", "mobile")) else "absent"
+    final_url = str(dom.get("desktop", {}).get("url") or url)
+    signals = {"no_https": True if final_url.casefold().startswith("http://") else
+               False if final_url.casefold().startswith("https://") else None}
     failed = sum(int(item.get("failed_image_count", 0)) for item in dom.values())
     loaded = sum(int(item.get("loaded_image_count", 0)) for item in dom.values())
     broken = {
@@ -186,8 +226,11 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
     }
     audit = {
         "broken_images": broken,
-        "interactions": {"state": "not_applicable", "severity": None, "source": "excluded",
-                         "evidence": "Text-only visual benchmark does not execute form submissions or transactional controls."},
+        "interactions": {"state": "not_applicable", "severity": None, "source": "script_audit",
+                         "evidence": "Production visual-only cohort excludes interaction execution."},
+        "visual_page_flow": page_flow,
+        "hero_media": hero_media,
+        "signals": signals,
     }
     packet = {
         "evidence_mode": "text_only_ocr_cv_dom",
@@ -473,6 +516,9 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     def evaluate_with_text_audit(record, screenshot_dir, request_key, replicate_count=3,
                                  audit_factor_assessments=None, page_flow_context="not available",
                                  diagnostics_dir=None):
+        record["visual_page_flow"] = CURRENT_AUDIT.get("visual_page_flow") or {}
+        record["hero_media"] = CURRENT_AUDIT.get("hero_media") or {}
+        record["signals"] = CURRENT_AUDIT.get("signals") or {}
         result = ORIGINAL_EVALUATE(
             record, screenshot_dir, request_key, replicate_count=replicate_count,
             audit_factor_assessments=CURRENT_AUDIT, page_flow_context=page_flow_context,
