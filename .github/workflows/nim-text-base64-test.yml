@@ -1,4 +1,4 @@
-name: NVIDIA NIM text-only Base64 image test
+name: NVIDIA NIM text-only Base64 image tool test
 
 on:
   push:
@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  text_base64_test:
+  text_base64_tool_test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -23,19 +23,25 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install image helper
-        run: python -m pip install --disable-pip-version-check pillow
+      - name: Install local image-decoding tool dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr
+          python -m pip install --disable-pip-version-check pillow pytesseract
 
-      - name: Send Base64 image as ordinary text to text-only Nemotron
+      - name: Let Nemotron call the local image-decoding tool
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: |
           python - <<'PY'
-          import base64, io, json, os
+          import base64, io, json, os, re, subprocess
+          from collections import Counter
           from datetime import datetime, timezone
           from urllib.error import HTTPError, URLError
           from urllib.request import Request, urlopen
-          from PIL import Image, ImageDraw
+          from PIL import Image, ImageStat
+          import pytesseract
+          from pytesseract import Output
 
           endpoint = "https://integrate.api.nvidia.com/v1/chat/completions"
           model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -43,69 +49,192 @@ jobs:
           if not key:
               raise SystemExit("NVIDIA_API_KEY repository secret is unavailable.")
 
-          image = Image.new("RGB", (160, 80), "white")
+          # Small deterministic test image. The tool receives its Base64 text and
+          # performs the actual byte decoding and pixel/OCR analysis locally.
+          from PIL import ImageDraw
+          image = Image.new("RGB", (480, 240), "white")
           draw = ImageDraw.Draw(image)
-          draw.rectangle((5, 5, 154, 74), outline="black", width=2)
-          draw.text((42, 32), "NIM TEST", fill="black")
+          draw.rectangle((12, 12, 467, 227), outline="#18324f", width=5)
+          draw.rectangle((30, 30, 450, 90), fill="#e8f0fa")
+          draw.text((48, 49), "NIM TOOL TEST", fill="#18324f")
+          draw.text((48, 125), "Website preview", fill="#222222")
+          draw.text((48, 165), "Call the decoder to inspect this image.", fill="#444444")
           buffer = io.BytesIO()
-          image.save(buffer, format="JPEG", quality=70, optimize=True)
+          image.save(buffer, format="PNG", optimize=True)
           image_b64 = base64.b64encode(buffer.getvalue()).decode("ascii")
 
-          prompt = (
-              "The following is a Base64-encoded JPEG image supplied as plain text, "
-              "not as an image attachment. If you can actually decode the image, "
-              "tell me the exact words printed inside it. If you cannot decode the "
-              "pixels from this text, reply exactly CANNOT_DECODE.\n\n"
-              "BASE64_JPEG:\n" + image_b64
-          )
-          body = {
-              "model": model,
-              "messages": [{"role": "user", "content": prompt}],
-              "temperature": 0,
-              "max_tokens": 32768,
-              "stream": False,
+          def decode_and_analyze_image(image_base64):
+              """Decode Base64 image bytes and return OCR and pixel-level features."""
+              if not isinstance(image_base64, str) or len(image_base64) > 5_000_000:
+                  return {"error": "image_base64 must be a string no larger than 5 MB."}
+              try:
+                  raw = base64.b64decode(image_base64, validate=True)
+                  if len(raw) > 4_000_000:
+                      return {"error": "Decoded image exceeds the 4 MB safety limit."}
+                  with Image.open(io.BytesIO(raw)) as source:
+                      source.verify()
+                  with Image.open(io.BytesIO(raw)) as source:
+                      im = source.convert("RGB")
+                      width, height = im.size
+                      if width * height > 16_000_000:
+                          return {"error": "Image exceeds the 16-megapixel safety limit."}
+                      # OCR with word-level boxes, normalized coordinates, and confidence.
+                      data = pytesseract.image_to_data(im, output_type=Output.DICT, config="--psm 11")
+                      words = []
+                      for i, token in enumerate(data.get("text", [])):
+                          token = token.strip()
+                          try:
+                              confidence = float(data["conf"][i])
+                          except (ValueError, TypeError):
+                              confidence = -1
+                          if token and confidence >= 0:
+                              x, y = int(data["left"][i]), int(data["top"][i])
+                              w, h = int(data["width"][i]), int(data["height"][i])
+                              words.append({
+                                  "text": token,
+                                  "confidence": round(confidence, 1),
+                                  "box_px": [x, y, w, h],
+                                  "box_normalized": [
+                                      round(x / width, 4), round(y / height, 4),
+                                      round(w / width, 4), round(h / height, 4)
+                                  ]
+                              })
+                      rgb = im.resize((1, 1)).getpixel((0, 0))
+                      colors = Counter(im.resize((120, 60)).quantize(colors=6).convert("RGB").getdata())
+                      palette = [
+                          {"rgb": list(color), "approx_share": round(count / (120 * 60), 3)}
+                          for color, count in colors.most_common(6)
+                      ]
+                      gray = im.convert("L")
+                      stats = ImageStat.Stat(gray)
+                      return {
+                          "ok": True,
+                          "format": "PNG",
+                          "dimensions_px": [width, height],
+                          "aspect_ratio": round(width / height, 3),
+                          "file_bytes": len(raw),
+                          "ocr_text": " ".join(w["text"] for w in words),
+                          "ocr_words": words[:160],
+                          "ocr_word_count": len(words),
+                          "mean_brightness_0_255": round(stats.mean[0], 1),
+                          "brightness_stddev": round(stats.stddev[0], 1),
+                          "dominant_colors": palette,
+                          "analysis_limits": "OCR and basic pixel statistics only; no semantic object or design-quality recognition."
+                      }
+              except Exception as exc:
+                  return {"error": type(exc).__name__ + ": " + str(exc)[:500]}
+
+          tool = {
+              "type": "function",
+              "function": {
+                  "name": "decode_and_analyze_image",
+                  "description": "Decode a Base64-encoded image and inspect its actual pixels locally. Returns OCR text with bounding boxes, image dimensions, brightness, and dominant colors. Use this tool when the user provides Base64 image data.",
+                  "parameters": {
+                      "type": "object",
+                      "properties": {
+                          "image_base64": {"type": "string", "description": "Raw Base64 image bytes, without a data URL prefix."}
+                      },
+                      "required": ["image_base64"],
+                      "additionalProperties": False
+                  }
+              }
           }
-          encoded = json.dumps(body).encode("utf-8")
+
+          messages = [{
+              "role": "user",
+              "content": (
+                  "Inspect this image. You have a local tool named decode_and_analyze_image "
+                  "that can decode the Base64 bytes and run OCR/pixel analysis. Call the tool "
+                  "with the supplied image, then report the exact visible text, dimensions, "
+                  "and what the tool can and cannot establish. Do not claim visual capabilities "
+                  "beyond the returned tool data.\n\nBASE64_PNG:\n" + image_b64
+              )
+          }]
           report = {
-              "test": "base64_image_as_plain_text",
+              "test": "nemotron_tool_call_base64_image_decode",
               "model": model,
-              "image_format": "JPEG",
-              "image_dimensions": "160x80",
+              "input_mode": "Base64 PNG as ordinary text; local Python function tool; no image input block",
+              "image_dimensions_expected": [480, 240],
               "image_bytes": len(buffer.getvalue()),
               "base64_characters": len(image_b64),
-              "request_bytes": len(encoded),
               "started_at": datetime.now(timezone.utc).isoformat(),
-              "input_mode": "ordinary text; no image_url or image content block",
-              "expected_visual_text": "NIM TEST",
+              "tool_implementation": "Pillow decode + Tesseract OCR + basic pixel statistics",
+              "max_tokens": 32768
           }
-          request = Request(endpoint, data=encoded, headers={
-              "Authorization": "Bearer " + key,
-              "Content-Type": "application/json",
-              "Accept": "application/json",
-          }, method="POST")
+
+          def post(payload):
+              request = Request(endpoint, data=json.dumps(payload).encode("utf-8"), headers={
+                  "Authorization": "Bearer " + key,
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+              }, method="POST")
+              with urlopen(request, timeout=240) as response:
+                  return response.status, json.loads(response.read().decode("utf-8", errors="replace"))
+
           try:
-              with urlopen(request, timeout=180) as response:
-                  raw = response.read().decode("utf-8", errors="replace")
-                  payload = json.loads(raw)
-                  choices = payload.get("choices") or []
-                  message = choices[0].get("message") or {} if choices else {}
-                  reply = message.get("content") or ""
-                  if isinstance(reply, list):
-                      reply = "".join(p.get("text", "") for p in reply if isinstance(p, dict))
-                  report.update({
-                      "http_status": response.status,
-                      "success": bool(str(reply).strip()),
-                      "assistant_reply": str(reply)[:2000],
-                      "response_model": payload.get("model"),
-                      "usage": payload.get("usage"),
-                      "exact_visual_text_recovered": "NIM TEST" in str(reply).upper(),
-                  })
-          except HTTPError as exc:
-              report.update({
-                  "http_status": exc.code,
-                  "success": False,
-                  "response_body": exc.read().decode("utf-8", errors="replace")[:3000],
+              status, first = post({
+                  "model": model,
+                  "messages": messages,
+                  "tools": [tool],
+                  "tool_choice": "auto",
+                  "temperature": 0,
+                  "max_tokens": 32768,
+                  "stream": False
               })
+              report["first_http_status"] = status
+              choices = first.get("choices") or []
+              assistant = choices[0].get("message") or {} if choices else {}
+              tool_calls = assistant.get("tool_calls") or []
+              report["tool_call_count"] = len(tool_calls)
+              messages.append(assistant)
+
+              tool_results = []
+              for call in tool_calls:
+                  function = call.get("function") or {}
+                  if function.get("name") != "decode_and_analyze_image":
+                      result = {"error": "Unknown tool requested."}
+                  else:
+                      try:
+                          args = json.loads(function.get("arguments") or "{}")
+                          result = decode_and_analyze_image(args.get("image_base64", ""))
+                      except Exception as exc:
+                          result = {"error": "Tool argument error: " + str(exc)[:500]}
+                  tool_results.append(result)
+                  messages.append({
+                      "role": "tool",
+                      "tool_call_id": call.get("id"),
+                      "content": json.dumps(result, separators=(",", ":"))
+                  })
+              report["local_tool_results"] = tool_results
+
+              if tool_calls:
+                  status2, second = post({
+                      "model": model,
+                      "messages": messages,
+                      "temperature": 0,
+                      "max_tokens": 32768,
+                      "stream": False
+                  })
+                  report["final_http_status"] = status2
+                  choices2 = second.get("choices") or []
+                  final_message = choices2[0].get("message") or {} if choices2 else {}
+                  report["assistant_reply"] = final_message.get("content") or ""
+                  report["final_usage"] = second.get("usage")
+                  report["response_model"] = second.get("model")
+              else:
+                  report["assistant_reply"] = assistant.get("content") or ""
+                  report["first_usage"] = first.get("usage")
+                  report["response_model"] = first.get("model")
+                  report["error"] = "Model did not request the image-decoding tool."
+
+              report["tool_executed"] = bool(tool_calls) and any(r.get("ok") for r in tool_results)
+              report["expected_text_recovered_by_tool"] = any(
+                  "NIM TOOL TEST" in r.get("ocr_text", "").upper() for r in tool_results
+              )
+              report["success"] = bool(report["tool_executed"] and report["expected_text_recovered_by_tool"])
+          except HTTPError as exc:
+              report.update({"success": False, "http_status": exc.code,
+                             "response_body": exc.read().decode("utf-8", errors="replace")[:3000]})
           except (URLError, TimeoutError, json.JSONDecodeError) as exc:
               report.update({"success": False, "error": type(exc).__name__ + ": " + str(exc)[:1000]})
 
@@ -115,22 +244,20 @@ jobs:
               f.write("\n")
           print(json.dumps(report, indent=2))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
-              f.write("## NVIDIA NIM text-only Base64 test\n\n")
-              f.write("- Model: `" + model + "`\n")
-              f.write("- Input: Base64 JPEG embedded as ordinary text (no image input field)\n")
-              f.write("- HTTP status: **" + str(report.get("http_status", "not received")) + "**\n")
-              f.write("- Reply: " + str(report.get("assistant_reply", report.get("error", report.get("response_body", "No response"))))[:1000] + "\n")
-              f.write("- Recovered exact test text: **" + str(report.get("exact_visual_text_recovered", False)) + "**\n")
+              f.write("## Nemotron + local Base64 image-decoding tool test\n\n")
+              f.write("- Tool executed: **" + str(report.get("tool_executed", False)) + "**\n")
+              f.write("- Expected OCR text recovered: **" + str(report.get("expected_text_recovered_by_tool", False)) + "**\n")
+              f.write("- Final response: " + str(report.get("assistant_reply", report.get("error", "No response")))[:1200] + "\n")
 
           if not report.get("success"):
-              raise SystemExit("Text-only Base64 test did not receive a successful model response.")
+              raise SystemExit("Nemotron did not successfully use the local image-decoding tool.")
           PY
 
       - name: Upload diagnostic report
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: nvidia-nim-text-base64-${{ github.run_id }}
+          name: nvidia-nim-text-base64-tool-${{ github.run_id }}
           path: nim-text-base64-artifacts/
           if-no-files-found: warn
           retention-days: 7
