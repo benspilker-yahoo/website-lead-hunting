@@ -1,0 +1,10 @@
+lead_website,lead_city,scan_id,scan_performance_score,scan_mobile_score,scan_load_time,scan_created_at,scan_site_score,accessibility_issues,structure_passed,structure_total_testable,structure_weighted_health
+http://www.allhomeplumbing.com,"Chattanooga, TN",8835,41,16,7.4,2026-04-28 12:28:48,19,24,26,78,42
+https://www.autodoctorchico.com,"Chico, CA",9401,56,36,8.28,2026-04-28 13:12:22,29,3,30,78,42
+http://www.dml-cpa.com,"Columbus, GA",11094,46,21,5.34,2026-04-28 14:47:04,27,26,30,78,47
+http://www.franklinconstruction.com,"Chico, CA",9554,51,26,16.52,2026-04-28 13:23:16,21,4,29,78,43
+http://indianahardwoodspec.com,"Bloomington, IN",5162,54,24,4.94,2026-04-28 09:22:25,26,4,26,78,38
+http://www.liveindenton.com,"Denton, TX",12773,51,36,9.06,2026-04-28 18:27:10,28,19,30,78,46
+http://www.augustaelectricalwork.com,"Augusta, GA",2549,46,31,10.73,2026-04-28 07:20:49,28,1,29,78,42
+http://www.hpladsoncpa.com,"Chico, CA",9448,51,36,8.72,2026-04-28 13:15:29,22,6,32,78,48
+http://ureproperties.com,"Eugene, OR",15348,46,31,8.09,2026-04-28 21:31:54,26,48,34,78,47
