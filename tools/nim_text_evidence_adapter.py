@@ -28,6 +28,7 @@ API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 CURRENT_PACKET: dict = {}
 CURRENT_AUDIT: dict = {}
+ORIGINAL_EVALUATE = None
 
 
 def _image_features(path: Path) -> dict:
@@ -281,10 +282,11 @@ def _cue_prompt() -> str:
     )
 
 
-def install_text_only_nim(packet: dict, api_key: str) -> None:
+def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     """Patch only NIM request transport; production scoring/evaluation remains intact."""
-    global CURRENT_PACKET
+    global CURRENT_PACKET, CURRENT_AUDIT, ORIGINAL_EVALUATE
     CURRENT_PACKET = packet
+    CURRENT_AUDIT = audit
     import nim_visual_review as review
     import nim_visual_cue_calibration_v9 as v9
 
@@ -384,6 +386,19 @@ def install_text_only_nim(packet: dict, api_key: str) -> None:
             raise ValueError("Invalid focused service-card-density response")
         return {"choice": choice, "evidence": parsed["evidence"]}, payload.get("usage") or {}
 
+    if ORIGINAL_EVALUATE is None:
+        ORIGINAL_EVALUATE = review.evaluate
+
+    def evaluate_with_text_audit(record, screenshot_dir, request_key, replicate_count=3,
+                                 audit_factor_assessments=None, page_flow_context="not available",
+                                 diagnostics_dir=None):
+        return ORIGINAL_EVALUATE(
+            record, screenshot_dir, request_key, replicate_count=replicate_count,
+            audit_factor_assessments=CURRENT_AUDIT, page_flow_context=page_flow_context,
+            diagnostics_dir=diagnostics_dir,
+        )
+
+    review.evaluate = evaluate_with_text_audit
     review.request_nim = request_nim
     review.request_nim_focused_recheck = request_focused_recheck
     review.request_nim_calibration_cues = request_calibration
