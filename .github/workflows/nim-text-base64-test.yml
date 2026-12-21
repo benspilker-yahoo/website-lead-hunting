@@ -53,51 +53,56 @@ jobs:
           if not key:
               raise SystemExit("NVIDIA_API_KEY repository secret is unavailable.")
 
-          # Render a realistic, multi-section small-business homepage in Chromium.
-          html = r"""<!doctype html>
-          <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>Northstar Home Services | Indianapolis</title>
-          <style>
-          *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;color:#1e293b;background:#fff}
-          .top{height:42px;background:#102b46;color:#fff;padding:13px 8%;font-size:13px;display:flex;justify-content:space-between}
-          header{height:82px;display:flex;align-items:center;justify-content:space-between;padding:0 8%;border-bottom:1px solid #e5eaf0}
-          .brand{font-size:23px;font-weight:800;color:#123b5d}.brand span{color:#e49a36}.nav{display:flex;gap:30px;font-size:14px;font-weight:600}.nav a{color:#26394a;text-decoration:none}.call{background:#e99b37;color:#152b3e;padding:14px 20px;border-radius:4px;font-weight:700}
-          .hero{height:410px;padding:65px 8%;background:linear-gradient(90deg,#102b46 0%,#174568 56%,#416b83 100%);color:#fff;position:relative;overflow:hidden}
-          .hero:after{content:"";position:absolute;right:7%;top:48px;width:390px;height:300px;border-radius:12px;background:linear-gradient(145deg,#d9e5e9,#7d9ca7 48%,#d5c4a8);box-shadow:0 20px 45px #071b2b66}
-          .hero:before{content:"";position:absolute;right:10%;top:90px;width:330px;height:220px;border-radius:6px;background:linear-gradient(135deg,#a7bbc0 0 38%,#526f78 38% 60%,#e7dfd0 60%);z-index:1;opacity:.9}
-          .hero-copy{position:relative;z-index:2;max-width:590px}.eyebrow{font-size:13px;letter-spacing:2px;color:#f5b65d;font-weight:700}.hero h1{font-size:43px;line-height:1.12;margin:15px 0}.hero p{font-size:17px;line-height:1.6;color:#e0eaf1;max-width:520px}.primary{display:inline-block;margin-top:15px;padding:15px 23px;background:#e99b37;color:#172f44;text-decoration:none;font-weight:700;border-radius:4px}
-          .trust{padding:22px 8%;display:flex;justify-content:space-between;background:#f3f6f8;color:#314b60;font-weight:700;font-size:14px}
-          .section{padding:55px 8%}.section h2{text-align:center;font-size:30px;margin:0 0 10px}.sub{text-align:center;color:#647789;margin:0 0 30px}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}.card{border:1px solid #e2e8ed;border-radius:7px;overflow:hidden;box-shadow:0 5px 18px #102b4610}.photo{height:130px;background:linear-gradient(135deg,#c6d4d8,#819da6 55%,#e8d7bd)}.card:nth-child(2) .photo{background:linear-gradient(135deg,#d7d9d1,#9da99a 50%,#526c5d)}.card:nth-child(3) .photo{background:linear-gradient(135deg,#e3d7c9,#b3a28b 55%,#657b86)}.card h3{margin:17px 18px 8px}.card p{margin:0 18px 20px;color:#617181;font-size:14px;line-height:1.5}
-          .review{background:#f3f6f8;padding:38px 8%;text-align:center}.stars{color:#e99b37;font-size:22px}.review blockquote{font-size:19px;max-width:720px;margin:12px auto;color:#344c60}.review small{color:#66798a}
-          footer{background:#102b46;color:#dce7ef;padding:35px 8%;display:flex;justify-content:space-between;font-size:13px}
-          </style></head><body>
-          <div class="top"><span>Serving Indianapolis and surrounding communities</span><span>Mon–Sat 8:00 AM–6:00 PM</span></div>
-          <header><div class="brand">NORTHSTAR<span>+</span></div><nav class="nav"><a>Home</a><a>Services</a><a>About Us</a><a>Reviews</a><a>Contact</a></nav><div class="call">(317) 555-0184</div></header>
-          <main><section class="hero"><div class="hero-copy"><div class="eyebrow">LOCAL. TRUSTED. PROFESSIONAL.</div><h1>Make Your Home Feel Like New.</h1><p>Reliable home improvement and repair services from a team that treats your home like our own.</p><a class="primary">Request a Free Estimate</a></div></section>
-          <div class="trust"><span>★ 4.9 Average Customer Rating</span><span>✓ Licensed & Insured</span><span>✓ Locally Owned</span><span>✓ Free Estimates</span></div>
-          <section class="section"><h2>How We Can Help</h2><p class="sub">Thoughtful solutions for the place that matters most.</p><div class="cards">
-          <article class="card"><div class="photo"></div><h3>Home Repairs</h3><p>Small fixes and maintenance to keep everything working as it should.</p></article>
-          <article class="card"><div class="photo"></div><h3>Kitchen & Bath</h3><p>Refresh the rooms you use every day with quality craftsmanship.</p></article>
-          <article class="card"><div class="photo"></div><h3>Exterior Projects</h3><p>Improve curb appeal and protect your home through every season.</p></article>
-          </div></section><section class="review"><div class="stars">★★★★★</div><blockquote>“Professional, friendly, and on time. The whole process was easy from the first call to the final walkthrough.”</blockquote><small>— Jamie R., Indianapolis homeowner</small></section></main>
-          <footer><strong>NORTHSTAR+ HOME SERVICES</strong><span>Indianapolis, Indiana · (317) 555-0184</span><span>© 2026 Northstar Home Services</span></footer>
-          </body></html>"""
+          # Capture three live websites with deliberately different visual approaches.
+          # Each capture also records DOM-derived ground truth for later comparison.
+          targets = {
+              "site_1": {"url": "https://spechtnovak.com/", "label": "Specht Novak Architects", "expected": ["specht", "novak"]},
+              "site_2": {"url": "https://www.danielnyc.com/", "label": "Restaurant Daniel", "expected": ["daniel"]},
+              "site_3": {"url": "https://cannbuild.com/", "label": "Cann Construction", "expected": ["cann", "construction"]}
+          }
+          image_store = {}
+          ground_truth = {}
+          capture_errors = {}
           with sync_playwright() as p:
               browser = p.chromium.launch()
-              page = browser.new_page(viewport={"width": 1440, "height": 1100}, device_scale_factor=1)
-              page.set_content(html, wait_until="networkidle")
-              page.screenshot(path="website-screenshot.png", full_page=True)
+              for image_id, target in targets.items():
+                  page = browser.new_page(viewport={"width": 1440, "height": 1000}, device_scale_factor=1)
+                  page.set_default_navigation_timeout(45000)
+                  try:
+                      response = page.goto(target["url"], wait_until="domcontentloaded", timeout=45000)
+                      page.wait_for_timeout(5000)
+                      # Scroll to trigger lazy-loaded photography, then return to the top.
+                      page.evaluate("async () => { for (let y=0; y<document.body.scrollHeight; y+=700) { window.scrollTo(0,y); await new Promise(r=>setTimeout(r,180)); } window.scrollTo(0,0); }")
+                      page.wait_for_timeout(1200)
+                      page.screenshot(path=f"{image_id}.png", full_page=True, animations="disabled")
+                      with open(f"{image_id}.png", "rb") as image_file:
+                          image_store[image_id] = base64.b64encode(image_file.read()).decode("ascii")
+                      ground_truth[image_id] = page.evaluate("""() => {
+                        const box = el => { const r=el.getBoundingClientRect(); return {x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),width:Math.round(r.width),height:Math.round(r.height)}; };
+                        const visible = el => { const r=el.getBoundingClientRect(),s=getComputedStyle(el); return r.width>2&&r.height>2&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0; };
+                        const imgs=[...document.images].filter(visible).map(i=>({alt:i.alt||"",src:(i.currentSrc||i.src||"").split("?")[0].slice(0,220),naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight,rendered:box(i),objectFit:getComputedStyle(i).objectFit})).slice(0,80);
+                        const headings=[...document.querySelectorAll("h1,h2,h3")].filter(visible).map(e=>({tag:e.tagName,text:(e.innerText||"").trim().slice(0,180),box:box(e),fontSize:getComputedStyle(e).fontSize,fontWeight:getComputedStyle(e).fontWeight})).slice(0,80);
+                        const navs=[...document.querySelectorAll("header nav,nav,[role=navigation]")].filter(visible).map(e=>({text:(e.innerText||"").trim().slice(0,500),box:box(e)})).slice(0,12);
+                        const links=[...document.querySelectorAll("a,button")].filter(visible).map(e=>({tag:e.tagName,text:(e.innerText||e.getAttribute("aria-label")||"").trim().slice(0,90),box:box(e)})).slice(0,100);
+                        const sections=[...document.querySelectorAll("main>*,main section,body>section")].filter(visible).map(e=>({tag:e.tagName,id:e.id||"",className:String(e.className||"").slice(0,100),text:(e.innerText||"").trim().slice(0,160),box:box(e)})).slice(0,50);
+                        return {title:document.title,url:location.href,viewport:{width:innerWidth,height:innerHeight},document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},h1:[...document.querySelectorAll("h1")].filter(visible).map(e=>(e.innerText||"").trim()),headings,navs,images:imgs,image_count:imgs.length,loaded_image_count:imgs.filter(i=>i.naturalWidth>0).length,links,sections,body_background:getComputedStyle(document.body).backgroundColor};
+                      }""")
+                      ground_truth[image_id]["http_status"] = response.status if response else None
+                      ground_truth[image_id]["label"] = target["label"]
+                      ground_truth[image_id]["expected_brand_terms"] = target["expected"]
+                  except Exception as exc:
+                      capture_errors[image_id] = type(exc).__name__ + ": " + str(exc)[:500]
+                  finally:
+                      page.close()
               browser.close()
-          with open("website-screenshot.png", "rb") as f:
-              image_bytes = f.read()
-          image_b64 = base64.b64encode(image_bytes).decode("ascii")
-
-          image_store = {"screenshot_1": image_b64}
+          if len(image_store) != 3:
+              raise SystemExit("Could not capture all three live websites: " + json.dumps(capture_errors))
+          image_b64 = image_store["site_1"]
 
           def decode_and_analyze_image(image_id):
               """Resolve an image handle, decode its Base64 bytes, and return OCR/pixel features."""
               if image_id not in image_store:
-                  return {"error": "Unknown image_id. Available image handles: screenshot_1."}
+                  return {"error": "Unknown image_id. Available image handles: site_1, site_2, site_3."}
               try:
                   raw = base64.b64decode(image_store[image_id], validate=True)
                   if len(raw) > 4_000_000:
@@ -218,7 +223,8 @@ jobs:
                               "overall_mean_saturation": round(float(np.mean(hsv[:, :, 1])), 1),
                               "estimated_low_detail_share": round(float(np.mean(local_detail < 8)), 4)
                           },
-                          "analysis_limits": "Computer vision measures spatial density, color, edges, candidate visual blocks, and OCR text geometry. It does not semantically recognize objects or determine what a photograph depicts."
+                          "dom_ground_truth": ground_truth.get(image_id, {}),
+                          "analysis_limits": "Computer vision measures spatial density, color, edges, candidate visual blocks, and OCR text geometry. DOM ground truth supplies actual image elements, alt text, natural dimensions, headings, navigation, and layout boxes. It does not independently infer photograph semantics from pixels."
                       }
               except Exception as exc:
                   return {"error": type(exc).__name__ + ": " + str(exc)[:500]}
@@ -231,7 +237,7 @@ jobs:
                   "parameters": {
                       "type": "object",
                       "properties": {
-                          "image_id": {"type": "string", "enum": ["screenshot_1"], "description": "Opaque handle for the screenshot already held by the host. Pass screenshot_1; do not reproduce image bytes."}
+                          "image_id": {"type": "string", "enum": ["site_1", "site_2", "site_3"], "description": "Opaque handle for the screenshot already held by the host. Pass site_1, site_2, or site_3; do not reproduce image bytes."}
                       },
                       "required": ["image_id"],
                       "additionalProperties": False
@@ -241,17 +247,18 @@ jobs:
 
           messages = [{
               "role": "user",
-              "content": "Evaluate this website screenshot as a web designer. First call the local image-analysis tool and use its OCR bounding boxes, 4x4 spatial grid, horizontal-band metrics, candidate visual-region boxes, color/saturation distribution, edge density, and typography measurements. Then give a grounded critique under these headings: (1) layout and section structure, (2) visual hierarchy and typography, (3) spacing, alignment, and balance, (4) imagery and visual assets, (5) three specific improvements. Distinguish measured observations from inferences. The screenshot contains CSS-rendered illustrative panels rather than actual photographs, so do not claim to identify photo subjects. Say explicitly what the available tools cannot determine."
+              "content": "You are evaluating three independently captured REAL websites, each with its own actual photography. You MUST call decode_and_analyze_image separately for site_1, site_2, and site_3. For each, use OCR, computer-vision metrics AND DOM ground truth (real image elements, alt text, natural image dimensions, headings, navigation, links, and element bounding boxes). For each site, identify the visual design pattern, section structure, hero treatment, image usage, text hierarchy, spacing/alignment, and conversion path. Then compare your observations with the DOM ground truth: explicitly state which findings are confirmed, contradicted, or uncertain. Do not infer photo subjects from edge/color metrics alone; use image alt text and visible context, and state when semantic image recognition is unavailable. End with a cross-site comparison and three practical lessons for evaluating small-business website candidates. Keep each site separate and distinguish measured facts from interpretation."
           }]
           report = {
               "test": "nemotron_tool_call_base64_image_decode",
               "model": model,
-              "input_mode": "User asks what is in the image; model can request local Python image-decoding tool by opaque image handle",
-              "image_dimensions_expected": "Chromium-rendered full-page website screenshot",
+              "input_mode": "User asks what is in the image; model can request local Python image-analysis tool for any of three real website screenshots by opaque image handle",
+              "image_dimensions_expected": "Three full-page Chromium screenshots of real websites with photographic assets",
               "image_bytes": len(image_bytes),
               "base64_characters": len(image_b64),
               "started_at": datetime.now(timezone.utc).isoformat(),
-              "tool_implementation": "Playwright Chromium screenshot + Pillow + Tesseract OCR + OpenCV spatial layout/edge/texture/color analysis",
+              "tool_implementation": "Three live Chromium website captures + DOM ground truth + Pillow + Tesseract OCR + OpenCV spatial layout/edge/texture/color analysis",
+              "target_sites": targets, "capture_ground_truth": ground_truth, "capture_errors": capture_errors,
               "max_tokens": 32768
           }
 
@@ -300,7 +307,7 @@ jobs:
                   })
               report["local_tool_results"] = tool_results
           # Verify OCR independently in the runner so model tool-call quality and OCR quality are separable.
-              report["runner_ocr_self_test"] = decode_and_analyze_image("screenshot_1")
+              report["runner_analysis_self_tests"] = {image_id: decode_and_analyze_image(image_id) for image_id in image_store}
 
               if tool_calls:
                   status2, second = post({
@@ -323,12 +330,17 @@ jobs:
                   report["error"] = "Model did not request the image-decoding tool."
 
               report["tool_executed"] = bool(tool_calls) and any(r.get("ok") for r in tool_results)
-              report["expected_text_recovered_by_tool"] = any(
-                  "NORTHSTAR" in r.get("ocr_text", "").upper() for r in tool_results
+              report["expected_text_recovered_by_tool"] = all(
+                  any(term in report["runner_analysis_self_tests"].get(image_id, {}).get("ocr_text", "").lower() for term in target["expected"])
+                  for image_id, target in targets.items()
+              )
+              report["all_three_tools_called"] = set(call.get("function", {}).get("arguments", "") for call in tool_calls) != set() and all(
+                  any(json.loads(call.get("function", {}).get("arguments") or "{}").get("image_id") == image_id for call in tool_calls)
+                  for image_id in targets
               )
               reply_lower = report.get("assistant_reply", "").lower()
               report["design_critique_sections_present"] = all(term in reply_lower for term in ["layout", "hierarchy", "spacing", "imagery"])
-              report["success"] = bool(report["tool_executed"] and report["expected_text_recovered_by_tool"] and report.get("assistant_reply", "").strip() and report["design_critique_sections_present"])
+              report["success"] = bool(report["tool_executed"] and report["expected_text_recovered_by_tool"] and report.get("all_three_tools_called") and report.get("assistant_reply", "").strip() and report["design_critique_sections_present"])
           except HTTPError as exc:
               report.update({"success": False, "http_status": exc.code,
                              "response_body": exc.read().decode("utf-8", errors="replace")[:3000]})
