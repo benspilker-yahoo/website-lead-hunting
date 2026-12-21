@@ -27,7 +27,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends tesseract-ocr
-          python -m pip install --disable-pip-version-check pillow pytesseract
+          python -m pip install --disable-pip-version-check pillow pytesseract playwright
+          python -m playwright install --with-deps chromium
 
       - name: Let Nemotron call the local image-decoding tool
         env:
@@ -42,6 +43,7 @@ jobs:
           from PIL import Image, ImageStat, ImageDraw, ImageFont
           import pytesseract
           from pytesseract import Output
+          from playwright.sync_api import sync_playwright
 
           endpoint = "https://integrate.api.nvidia.com/v1/chat/completions"
           model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -49,20 +51,44 @@ jobs:
           if not key:
               raise SystemExit("NVIDIA_API_KEY repository secret is unavailable.")
 
-          # Small deterministic test image. The tool receives its Base64 text and
-          # performs the actual byte decoding and pixel/OCR analysis locally.
-          image = Image.new("RGB", (640, 320), "white")
-          draw = ImageDraw.Draw(image)
-          font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
-          body_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
-          draw.rectangle((12, 12, 627, 307), outline="#18324f", width=5)
-          draw.rectangle((30, 30, 610, 105), fill="#e8f0fa")
-          draw.text((48, 43), "NIM TOOL TEST", fill="#18324f", font=font)
-          draw.text((48, 145), "Website preview", fill="#222222", font=body_font)
-          draw.text((48, 205), "Call the decoder to inspect this image.", fill="#444444", font=body_font)
-          buffer = io.BytesIO()
-          image.save(buffer, format="PNG", optimize=True)
-          image_b64 = base64.b64encode(buffer.getvalue()).decode("ascii")
+          # Render a realistic, multi-section small-business homepage in Chromium.
+          html = r\"\"\"<!doctype html>
+          <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Northstar Home Services | Indianapolis</title>
+          <style>
+          *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;color:#1e293b;background:#fff}
+          .top{height:42px;background:#102b46;color:#fff;padding:13px 8%;font-size:13px;display:flex;justify-content:space-between}
+          header{height:82px;display:flex;align-items:center;justify-content:space-between;padding:0 8%;border-bottom:1px solid #e5eaf0}
+          .brand{font-size:23px;font-weight:800;color:#123b5d}.brand span{color:#e49a36}.nav{display:flex;gap:30px;font-size:14px;font-weight:600}.nav a{color:#26394a;text-decoration:none}.call{background:#e99b37;color:#152b3e;padding:14px 20px;border-radius:4px;font-weight:700}
+          .hero{height:410px;padding:65px 8%;background:linear-gradient(90deg,#102b46 0%,#174568 56%,#416b83 100%);color:#fff;position:relative;overflow:hidden}
+          .hero:after{content:"";position:absolute;right:7%;top:48px;width:390px;height:300px;border-radius:12px;background:linear-gradient(145deg,#d9e5e9,#7d9ca7 48%,#d5c4a8);box-shadow:0 20px 45px #071b2b66}
+          .hero:before{content:"";position:absolute;right:10%;top:90px;width:330px;height:220px;border-radius:6px;background:linear-gradient(135deg,#a7bbc0 0 38%,#526f78 38% 60%,#e7dfd0 60%);z-index:1;opacity:.9}
+          .hero-copy{position:relative;z-index:2;max-width:590px}.eyebrow{font-size:13px;letter-spacing:2px;color:#f5b65d;font-weight:700}.hero h1{font-size:43px;line-height:1.12;margin:15px 0}.hero p{font-size:17px;line-height:1.6;color:#e0eaf1;max-width:520px}.primary{display:inline-block;margin-top:15px;padding:15px 23px;background:#e99b37;color:#172f44;text-decoration:none;font-weight:700;border-radius:4px}
+          .trust{padding:22px 8%;display:flex;justify-content:space-between;background:#f3f6f8;color:#314b60;font-weight:700;font-size:14px}
+          .section{padding:55px 8%}.section h2{text-align:center;font-size:30px;margin:0 0 10px}.sub{text-align:center;color:#647789;margin:0 0 30px}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}.card{border:1px solid #e2e8ed;border-radius:7px;overflow:hidden;box-shadow:0 5px 18px #102b4610}.photo{height:130px;background:linear-gradient(135deg,#c6d4d8,#819da6 55%,#e8d7bd)}.card:nth-child(2) .photo{background:linear-gradient(135deg,#d7d9d1,#9da99a 50%,#526c5d)}.card:nth-child(3) .photo{background:linear-gradient(135deg,#e3d7c9,#b3a28b 55%,#657b86)}.card h3{margin:17px 18px 8px}.card p{margin:0 18px 20px;color:#617181;font-size:14px;line-height:1.5}
+          .review{background:#f3f6f8;padding:38px 8%;text-align:center}.stars{color:#e99b37;font-size:22px}.review blockquote{font-size:19px;max-width:720px;margin:12px auto;color:#344c60}.review small{color:#66798a}
+          footer{background:#102b46;color:#dce7ef;padding:35px 8%;display:flex;justify-content:space-between;font-size:13px}
+          </style></head><body>
+          <div class="top"><span>Serving Indianapolis and surrounding communities</span><span>Mon–Sat 8:00 AM–6:00 PM</span></div>
+          <header><div class="brand">NORTHSTAR<span>+</span></div><nav class="nav"><a>Home</a><a>Services</a><a>About Us</a><a>Reviews</a><a>Contact</a></nav><div class="call">(317) 555-0184</div></header>
+          <main><section class="hero"><div class="hero-copy"><div class="eyebrow">LOCAL. TRUSTED. PROFESSIONAL.</div><h1>Make Your Home Feel Like New.</h1><p>Reliable home improvement and repair services from a team that treats your home like our own.</p><a class="primary">Request a Free Estimate</a></div></section>
+          <div class="trust"><span>★ 4.9 Average Customer Rating</span><span>✓ Licensed & Insured</span><span>✓ Locally Owned</span><span>✓ Free Estimates</span></div>
+          <section class="section"><h2>How We Can Help</h2><p class="sub">Thoughtful solutions for the place that matters most.</p><div class="cards">
+          <article class="card"><div class="photo"></div><h3>Home Repairs</h3><p>Small fixes and maintenance to keep everything working as it should.</p></article>
+          <article class="card"><div class="photo"></div><h3>Kitchen & Bath</h3><p>Refresh the rooms you use every day with quality craftsmanship.</p></article>
+          <article class="card"><div class="photo"></div><h3>Exterior Projects</h3><p>Improve curb appeal and protect your home through every season.</p></article>
+          </div></section><section class="review"><div class="stars">★★★★★</div><blockquote>“Professional, friendly, and on time. The whole process was easy from the first call to the final walkthrough.”</blockquote><small>— Jamie R., Indianapolis homeowner</small></section></main>
+          <footer><strong>NORTHSTAR+ HOME SERVICES</strong><span>Indianapolis, Indiana · (317) 555-0184</span><span>© 2026 Northstar Home Services</span></footer>
+          </body></html>\"\"\"
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page(viewport={"width": 1440, "height": 1100}, device_scale_factor=1)
+              page.set_content(html, wait_until="networkidle")
+              page.screenshot(path="website-screenshot.png", full_page=True)
+              browser.close()
+          with open("website-screenshot.png", "rb") as f:
+              image_bytes = f.read()
+          image_b64 = base64.b64encode(image_bytes).decode("ascii")
 
           image_store = {"screenshot_1": image_b64}
 
@@ -122,7 +148,7 @@ jobs:
                           "mean_brightness_0_255": round(stats.mean[0], 1),
                           "brightness_stddev": round(stats.stddev[0], 1),
                           "dominant_colors": palette,
-                          "analysis_limits": "OCR and basic pixel statistics only; no semantic object or design-quality recognition."
+                          "analysis_limits": "OCR and basic pixel statistics only; no semantic object recognition; screenshot includes CSS-rendered illustrative image panels, not photographic assets."
                       }
               except Exception as exc:
                   return {"error": type(exc).__name__ + ": " + str(exc)[:500]}
@@ -151,11 +177,11 @@ jobs:
               "test": "nemotron_tool_call_base64_image_decode",
               "model": model,
               "input_mode": "User asks what is in the image; model can request local Python image-decoding tool by opaque image handle",
-              "image_dimensions_expected": [640, 320],
+              "image_dimensions_expected": "Chromium-rendered full-page website screenshot",
               "image_bytes": len(buffer.getvalue()),
               "base64_characters": len(image_b64),
               "started_at": datetime.now(timezone.utc).isoformat(),
-              "tool_implementation": "Pillow decode + Tesseract OCR + basic pixel statistics",
+              "tool_implementation": "Playwright Chromium screenshot + Pillow decode + Tesseract OCR + basic pixel statistics",
               "max_tokens": 32768
           }
 
@@ -228,7 +254,7 @@ jobs:
 
               report["tool_executed"] = bool(tool_calls) and any(r.get("ok") for r in tool_results)
               report["expected_text_recovered_by_tool"] = any(
-                  "NIM TOOL TEST" in r.get("ocr_text", "").upper() for r in tool_results
+                  "NORTHSTAR" in r.get("ocr_text", "").upper() for r in tool_results
               )
               report["success"] = bool(report["tool_executed"] and report["expected_text_recovered_by_tool"] and report.get("assistant_reply", "").strip())
           except HTTPError as exc:
@@ -245,7 +271,7 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
               f.write("## Nemotron + local Base64 image-decoding tool test\n\n")
               f.write("- Tool executed: **" + str(report.get("tool_executed", False)) + "**\n")
-              f.write("- Expected OCR text recovered: **" + str(report.get("expected_text_recovered_by_tool", False)) + "**\n")
+              f.write("- Website brand text recovered: **" + str(report.get("expected_text_recovered_by_tool", False)) + "**\n")
               f.write("- Final response: " + str(report.get("assistant_reply", report.get("error", "No response")))[:1200] + "\n")
 
           if not report.get("success"):
