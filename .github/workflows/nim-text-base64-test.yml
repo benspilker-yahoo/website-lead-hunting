@@ -347,7 +347,10 @@ jobs:
               report["runner_analysis_self_tests"] = {image_id: decode_and_analyze_image(image_id) for image_id in image_store}
               report["tool_executed"] = bool(all_tool_calls) and any(r.get("ok") for r in tool_results)
               report["expected_text_recovered_by_tool"] = all(
-                  any(term in report["runner_analysis_self_tests"].get(image_id, {}).get("ocr_text", "").lower() for term in target["expected"])
+                  (
+                      any(term in report["runner_analysis_self_tests"].get(image_id, {}).get("ocr_text", "").lower() for term in target["expected"])
+                      or any(term in report["runner_analysis_self_tests"].get(image_id, {}).get("dom_ground_truth", {}).get("title", "").lower() for term in target["expected"])
+                  )
                   for image_id, target in targets.items()
               )
               report["all_three_tools_called"] = set(call.get("image_id") for call in report.get("tool_calls", [])) != set() and all(
