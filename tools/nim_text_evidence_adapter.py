@@ -184,6 +184,22 @@ def _dom_evidence(url: str, captures: list[dict]) -> dict:
     return result
 
 
+def _extract_copyright_years(text: str) -> list[int]:
+    """Extract the displayed/current year from explicit copyright labels and ranges."""
+    found = []
+    pattern = re.compile(
+        r"(?:©|\bcopyright\b)\s*(?:©\s*)?((?:19|20)\d{2})"
+        r"(?:\s*[-–—]\s*((?:19|20)\d{2}))?",
+        re.I,
+    )
+    for match in pattern.finditer(str(text or "")):
+        # For © 2013–2026, the ending year is current; the range start is not stale.
+        value = int(match.group(2) or match.group(1))
+        if 1900 <= value <= date.today().year + 1:
+            found.append(value)
+    return sorted(set(found))
+
+
 def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> tuple[dict, dict]:
     per_view = {}
     for view in views:
@@ -254,22 +270,16 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
     footer_evidence = []
     for viewport, snapshot in dom.items():
         footer_text = str(snapshot.get("footer_text") or "")
-        matches = re.findall(r"(?:©|\bcopyright\b)\s*(?:©\s*)?((?:19|20)\d{2})", footer_text, flags=re.I)
-        for value in matches:
-            year = int(value)
-            if 1900 <= year <= date.today().year + 1:
-                footer_years.add(year)
-                footer_evidence.append(f"{viewport} footer visibly displays {value}")
+        for year in _extract_copyright_years(footer_text):
+            footer_years.add(year)
+            footer_evidence.append(f"{viewport} footer visibly displays copyright year {year}")
     # Supplement semantic footer extraction with OCR from the lower/scroll views;
     # require an explicit copyright marker so ordinary project dates are ignored.
     for view_name in ("desktop_lower", "mobile_lower", "desktop_scroll"):
         view_text = str((per_view.get(view_name) or {}).get("ocr_text") or "")
-        matches = re.findall(r"(?:©|\bcopyright\b)\s*(?:©\s*)?((?:19|20)\d{2})", view_text, flags=re.I)
-        for value in matches:
-            year = int(value)
-            if 1900 <= year <= date.today().year + 1:
-                footer_years.add(year)
-                footer_evidence.append(f"{view_name} OCR visibly displays copyright year {value}")
+        for year in _extract_copyright_years(view_text):
+            footer_years.add(year)
+            footer_evidence.append(f"{view_name} OCR visibly displays copyright year {year}")
     current_year = date.today().year
     copyright_signal = {
         "status": "assessed" if footer_years else "not_found_in_footer_or_lower_views",
@@ -286,6 +296,17 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         "interactions": {"state": "not_applicable", "severity": None, "source": "script_audit",
                          "evidence": "Production visual-only cohort excludes interaction execution."},
         "visual_page_flow": page_flow,
+        "mobile_layout_overflow": {
+            "status": "assessed",
+            "viewport_width": (dom.get("mobile", {}).get("viewport") or {}).get("width"),
+            "document_width": (dom.get("mobile", {}).get("document") or {}).get("width"),
+            "high_floor_qualified": False,
+            "evidence": (
+                f"Mobile document width {(dom.get('mobile', {}).get('document') or {}).get('width')}px "
+                f"against {(dom.get('mobile', {}).get('viewport') or {}).get('width')}px viewport; "
+                "preserved as measured evidence for production scoring."
+            ),
+        },
         "hero_media": hero_media,
         "signals": signals,
     }
@@ -867,6 +888,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         record["signals"] = CURRENT_AUDIT.get("signals") or {}
         record["site_checks"] = dict(record.get("site_checks") or {})
         record["site_checks"]["copyright_footer_signal"] = CURRENT_AUDIT.get("copyright_footer_signal") or {}
+        record["copyright_footer_signal"] = CURRENT_AUDIT.get("copyright_footer_signal") or {}
         result = ORIGINAL_EVALUATE(
             record, screenshot_dir, request_key, replicate_count=replicate_count,
             audit_factor_assessments=CURRENT_AUDIT, page_flow_context=page_flow_context,

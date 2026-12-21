@@ -29,6 +29,49 @@ SOURCE_NAME = "lead-hunt-chatgpt-chunk-trial-20261219-nine-site-r1-50563107733"
 NIM_VIEWS = tuple(production_nim.SEVEN_VIEWS)
 PROTOCOL = production_nim.RESULT_PROTOCOL
 MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b (text-only requests; OCR/CV/DOM evidence)"
+production_nim.BENCHMARK_CURRENT_AUDIT = {}
+
+
+# Isolated benchmark policy: service-card density is retained diagnostically,
+# but cannot alone trigger the 50-point Medium floor.
+_ORIGINAL_APPLY_V9_FLOORS = production_nim.apply_v9_floors
+
+
+def apply_benchmark_v9_floors(result, manifest, hero_media_status,
+                              copyright_footer_signal=None, mobile_navigation_audit=None):
+    audit = getattr(production_nim, "BENCHMARK_CURRENT_AUDIT", {}) or {}
+    copyright_footer_signal = copyright_footer_signal or audit.get("copyright_footer_signal")
+    mobile_navigation_audit = mobile_navigation_audit or audit.get("mobile_navigation_audit")
+    supplemental = result.get("supplemental_calibration_cues") or {}
+    observed_card_density = supplemental.get("service_card_density")
+    if observed_card_density is None:
+        return _ORIGINAL_APPLY_V9_FLOORS(
+            result, manifest, hero_media_status, copyright_footer_signal, mobile_navigation_audit
+        )
+    original_supplemental = dict(supplemental)
+    scoring_supplemental = dict(supplemental)
+    scoring_supplemental["service_card_density"] = {
+        "choice": "no",
+        "evidence": "Benchmark policy: retained as a diagnostic observation; not independently score-floor eligible.",
+    }
+    result["supplemental_calibration_cues"] = scoring_supplemental
+    try:
+        scored = _ORIGINAL_APPLY_V9_FLOORS(
+            result, manifest, hero_media_status, copyright_footer_signal, mobile_navigation_audit
+        )
+    finally:
+        result["supplemental_calibration_cues"] = original_supplemental
+    calibration = scored.setdefault("calibration", {})
+    choices = calibration.setdefault("supplemental_cue_choices", {})
+    choices["service_card_density"] = observed_card_density.get("choice")
+    calibration["service_card_density_floor_suppressed"] = True
+    calibration["service_card_density_diagnostic"] = observed_card_density
+    calibration["copyright_footer_signal_passed_to_v9_floor"] = bool(copyright_footer_signal)
+    calibration["mobile_navigation_audit_passed_to_v9_floor"] = bool(mobile_navigation_audit)
+    return scored
+
+
+production_nim.apply_v9_floors = apply_benchmark_v9_floors
 
 
 
@@ -191,6 +234,8 @@ def main() -> None:
             "method_version": PROTOCOL,
             "images": selected_manifest_images,
             "capture_coverage": capture_manifest.get("capture_coverage") or {},
+            "mobile_navigation_audit": capture_manifest.get("mobile_navigation_audit") or {},
+            "responsive_navigation_audit": capture_manifest.get("responsive_navigation_audit") or {},
             "desktop_scroll_capture": capture_manifest.get("desktop_scroll_capture") or {},
         }
         (nim_input_dir / "input-manifest.json").write_text(
@@ -204,6 +249,9 @@ def main() -> None:
         text_packet, text_audit = build_text_evidence(
             Path(capture_dir), NIM_VIEWS, nim_candidate["website"]
         )
+        text_audit["mobile_navigation_audit"] = capture_manifest.get("mobile_navigation_audit") or {}
+        text_audit["responsive_navigation_audit"] = capture_manifest.get("responsive_navigation_audit") or {}
+        text_packet["capture_metadata"]["mobile_navigation_audit"] = text_audit["mobile_navigation_audit"]
         print(json.dumps({"event": "site_text_evidence_ready", "site_id": site_id,
                           "views": len(NIM_VIEWS)}), flush=True)
         nim_candidate["hero_media_status"] = str(
@@ -225,6 +273,7 @@ def main() -> None:
             encoding="utf-8",
         )
         install_text_only_nim(text_packet, text_audit, api_key)
+        production_nim.BENCHMARK_CURRENT_AUDIT = text_audit
         print(json.dumps({"event": "site_nim_evaluation_started", "site_id": site_id,
                           "replicates": 3, "views": len(NIM_VIEWS)}), flush=True)
 
