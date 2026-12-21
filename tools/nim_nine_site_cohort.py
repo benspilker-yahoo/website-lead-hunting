@@ -72,6 +72,33 @@ def evaluate_candidate_with_service_retries(candidate_dir: Path, api_key: str) -
     raise RuntimeError("NIM evaluation retry loop ended unexpectedly.")
 
 
+def write_progress_checkpoint(current_site: str, site_results: dict, started: str, status: str) -> None:
+    """Persist progress after each meaningful site transition for failure-safe artifacts."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    checkpoint = {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "started_at": started,
+        "status": status,
+        "current_site": current_site,
+        "completed_site_count": len(site_results),
+        "site_results": site_results,
+        "protocol": PROTOCOL,
+        "evidence_mode": "text_only_ocr_cv_dom",
+        "image_payloads_sent_to_nim": False,
+    }
+    path = OUT / "progress.json"
+    temp = path.with_suffix(".json.tmp")
+    temp.write_text(json.dumps(checkpoint, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    temp.replace(path)
+    print(json.dumps({
+        "event": "cohort_progress",
+        "status": status,
+        "current_site": current_site,
+        "completed_sites": len(site_results),
+        "total_sites": 9,
+    }), flush=True)
+
+
 def main() -> None:
     source_manifest = json.loads((ROOT / "RUN_MANIFEST.json").read_text(encoding="utf-8"))
     rows = [
@@ -91,6 +118,7 @@ def main() -> None:
     capture_audit: dict[str, dict] = {}
     human_reference: dict[str, dict] = {}
     started = datetime.now(timezone.utc).isoformat()
+    write_progress_checkpoint("initializing", site_results, started, "started")
 
     for index, source_candidate in enumerate(rows, 1):
         candidate_id = str(source_candidate.get("candidate_id") or "")
@@ -98,7 +126,10 @@ def main() -> None:
             raise SystemExit(f"Source row {index} has no candidate_id.")
 
         site_id = f"site_{index}"
+        write_progress_checkpoint(site_id, site_results, started, "site_started")
         review_dir = OUT / "sites" / site_id
+        print(json.dumps({"event": "site_capture_started", "site_id": site_id,
+                          "candidate_id": candidate_id}), flush=True)
         review_dir.mkdir(parents=True, exist_ok=True)
 
         # Reuse production's live browser capture implementation, then expose
@@ -173,6 +204,8 @@ def main() -> None:
         text_packet, text_audit = build_text_evidence(
             Path(capture_dir), NIM_VIEWS, nim_candidate["website"]
         )
+        print(json.dumps({"event": "site_text_evidence_ready", "site_id": site_id,
+                          "views": len(NIM_VIEWS)}), flush=True)
         nim_candidate["hero_media_status"] = str(
             (text_audit.get("hero_media") or {}).get("status") or nim_candidate["hero_media_status"]
         )
@@ -192,6 +225,8 @@ def main() -> None:
             encoding="utf-8",
         )
         install_text_only_nim(text_packet, text_audit, api_key)
+        print(json.dumps({"event": "site_nim_evaluation_started", "site_id": site_id,
+                          "replicates": 3, "views": len(NIM_VIEWS)}), flush=True)
 
         # Production implementation still owns v9 cue inventory, factor
         # scoring, supplemental calibration, replicate aggregation and floors.
@@ -263,8 +298,10 @@ def main() -> None:
             "basis": human.get("basis"),
             "note": "Post-hoc reference only; excluded from candidate.json, prompts and all NIM evaluator inputs.",
         }
+        write_progress_checkpoint(site_id, site_results, started, "site_completed")
         print(
             json.dumps({
+                "event": "site_completed",
                 "site_id": site_id,
                 "score": score,
                 "verdict": nim_result["verdict"],
