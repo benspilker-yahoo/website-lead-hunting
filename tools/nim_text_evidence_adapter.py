@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""Text-only NIM adapter for the production v9.24 Lead Finder rubric.
+
+Screenshots stay local. Tesseract, OpenCV, Pillow and Playwright produce a
+structured OCR/layout/DOM evidence packet. Only that text packet is sent to NIM.
+The production cue inventory, factor scorer, aggregation and calibrated floors
+remain imported from the production checkout.
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+import cv2
+import numpy as np
+import pytesseract
+from PIL import Image, ImageStat
+from pytesseract import Output
+from playwright.sync_api import sync_playwright
+
+API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+# This request ID was verified with text-only messages/tool calls. No image_url
+# parts are ever included in requests from this module.
+TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+CURRENT_PACKET: dict = {}
+CURRENT_AUDIT: dict = {}
+
+
+def _image_features(path: Path) -> dict:
+    with Image.open(path) as src:
+        image = src.convert("RGB")
+        width, height = image.size
+        data = pytesseract.image_to_data(image, output_type=Output.DICT, config="--psm 11")
+        words = []
+        for i, raw in enumerate(data.get("text", [])):
+            token = str(raw or "").strip()
+            try:
+                confidence = float(data["conf"][i])
+            except (ValueError, TypeError):
+                confidence = -1
+            if not token or confidence < 0:
+                continue
+            x, y = int(data["left"][i]), int(data["top"][i])
+            w, h = int(data["width"][i]), int(data["height"][i])
+            words.append({
+                "text": token, "confidence": round(confidence, 1),
+                "box_px": [x, y, w, h],
+                "box_normalized": [round(x / width, 4), round(y / height, 4),
+                                   round(w / width, 4), round(h / height, 4)],
+            })
+        rgb = np.asarray(image)
+        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        edges = cv2.Canny(gray, 70, 150)
+        laplacian_variance = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        small = cv2.resize(rgb, (min(360, width), max(1, int(height * min(360, width) / width))))
+        quantized = Image.fromarray(small).quantize(colors=8).convert("RGB")
+        palette_counts = Counter(quantized.getdata())
+        palette = [{"rgb": list(color), "share": round(count / (quantized.width * quantized.height), 3)}
+                   for color, count in palette_counts.most_common(8)]
+        bands = []
+        for index in range(12):
+            y0, y1 = index * height // 12, (index + 1) * height // 12
+            if y1 <= y0:
+                continue
+            bands.append({
+                "band": index, "edge_density": round(float(np.mean(edges[y0:y1] > 0)), 4),
+                "brightness": round(float(np.mean(hsv[y0:y1, :, 2])), 1),
+                "saturation": round(float(np.mean(hsv[y0:y1, :, 1])), 1),
+            })
+        heights = [item["box_px"][3] for item in words]
+        stats = ImageStat.Stat(image.convert("L"))
+        return {
+            "view": path.stem, "dimensions_px": [width, height],
+            "ocr_text": " ".join(item["text"] for item in words),
+            "ocr_word_count": len(words), "ocr_words": words[:220],
+            "ocr_mean_confidence": round(float(np.mean([w["confidence"] for w in words])), 1) if words else 0,
+            "typography": {
+                "median_word_height_px": round(float(np.median(heights)), 1) if heights else 0,
+                "largest_word_height_px": max(heights) if heights else 0,
+                "small_word_count_le_12px": sum(h <= 12 for h in heights),
+                "large_word_count_ge_18px": sum(h >= 18 for h in heights),
+                "word_height_distribution": dict(Counter(heights).most_common(12)),
+            },
+            "pixel_metrics": {
+                "mean_brightness": round(stats.mean[0], 1),
+                "brightness_stddev": round(stats.stddev[0], 1),
+                "laplacian_variance_sharpness_proxy": round(laplacian_variance, 2),
+                "edge_density": round(float(np.mean(edges > 0)), 4),
+                "mean_saturation": round(float(np.mean(hsv[:, :, 1])), 1),
+                "estimated_low_detail_share": round(float(np.mean(cv2.absdiff(
+                    cv2.resize(gray, (min(360, width), max(1, int(height * min(360, width) / width)))),
+                    cv2.GaussianBlur(cv2.resize(gray, (min(360, width), max(1, int(height * min(360, width) / width)))), (9, 9), 0)
+                ) < 8)), 4),
+                "dominant_colors": palette,
+                "horizontal_bands": bands,
+            },
+            "limits": "Pixel metrics are proxies, not semantic photo recognition or a calibrated accessibility contrast test.",
+        }
+
+
+def _dom_snapshot(page) -> dict:
+    return page.evaluate("""() => {
+      const visible = el => { const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+        return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0; };
+      const box = el => { const r=el.getBoundingClientRect(); return {
+        x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),
+        width:Math.round(r.width),height:Math.round(r.height) }; };
+      const text = el => (el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,240);
+      const images=[...document.images].filter(visible).slice(0,120).map(i=>({
+        alt:i.alt||'',src:(i.currentSrc||i.src||'').split('?')[0].slice(0,240),
+        naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight,
+        rendered:box(i),objectFit:getComputedStyle(i).objectFit,
+        loading:i.loading,complete:i.complete
+      }));
+      const backgrounds=[...document.querySelectorAll('body *')].filter(visible).map(e=>({
+        e,s:getComputedStyle(e)})).filter(x=>x.s.backgroundImage&&x.s.backgroundImage!=='none')
+        .slice(0,100).map(x=>({tag:x.e.tagName,className:String(x.e.className||'').slice(0,100),
+          backgroundImage:x.s.backgroundImage.slice(0,300),backgroundSize:x.s.backgroundSize,box:box(x.e)}));
+      const headings=[...document.querySelectorAll('h1,h2,h3,h4')].filter(visible).slice(0,100).map(e=>({
+        tag:e.tagName,text:text(e),box:box(e),fontSize:getComputedStyle(e).fontSize,
+        fontWeight:getComputedStyle(e).fontWeight,color:getComputedStyle(e).color}));
+      const navs=[...document.querySelectorAll('header nav,nav,[role=navigation]')].filter(visible).slice(0,20).map(e=>({
+        text:text(e),box:box(e),links:[...e.querySelectorAll('a,button')].filter(visible).slice(0,40).map(a=>({text:text(a),box:box(a)}))}));
+      const links=[...document.querySelectorAll('a,button,input,textarea,select')].filter(visible).slice(0,160).map(e=>({
+        tag:e.tagName,text:text(e),href:e.href||'',type:e.type||'',box:box(e),
+        fontSize:getComputedStyle(e).fontSize,color:getComputedStyle(e).color,
+        background:getComputedStyle(e).backgroundColor}));
+      const sections=[...document.querySelectorAll('main>*,main section,body>section,footer')].filter(visible).slice(0,80).map(e=>({
+        tag:e.tagName,id:e.id||'',className:String(e.className||'').slice(0,100),
+        text:text(e),box:box(e),background:getComputedStyle(e).backgroundColor}));
+      const allText=(document.body.innerText||'').replace(/\\s+/g,' ').slice(0,18000);
+      return {title:document.title,url:location.href,viewport:{width:innerWidth,height:innerHeight},
+        document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
+        body_background:getComputedStyle(document.body).backgroundColor,body_text:allText,
+        headings,navs,links,images,image_count:images.length,
+        loaded_image_count:images.filter(i=>i.complete&&i.naturalWidth>0).length,
+        failed_image_count:images.filter(i=>i.complete&&i.naturalWidth===0).length,
+        css_background_images:backgrounds,sections};
+    }""")
+
+def _dom_evidence(url: str, captures: list[dict]) -> dict:
+    result = {}
+    targets = {"desktop": (1440, 900), "mobile": (390, 844)}
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for viewport, (width, height) in targets.items():
+            page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+            page.set_default_navigation_timeout(45000)
+            try:
+                response = page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                page.wait_for_timeout(1800)
+                page.evaluate("""async () => { for(let y=0;y<document.body.scrollHeight;y+=900) {
+                  window.scrollTo(0,y); await new Promise(r=>setTimeout(r,80)); } window.scrollTo(0,0); }""")
+                page.wait_for_timeout(500)
+                snapshot = _dom_snapshot(page)
+                snapshot["http_status"] = response.status if response else None
+                result[viewport] = snapshot
+            finally:
+                page.close()
+        browser.close()
+    return result
+
+
+def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> tuple[dict, dict]:
+    per_view = {}
+    for view in views:
+        path = capture_dir / f"{view}.jpg"
+        if not path.is_file():
+            raise FileNotFoundError(f"OCR input view missing: {path}")
+        per_view[view] = _image_features(path)
+    dom = _dom_evidence(url, list(per_view))
+    failed = sum(int(item.get("failed_image_count", 0)) for item in dom.values())
+    loaded = sum(int(item.get("loaded_image_count", 0)) for item in dom.values())
+    broken = {
+        "state": "assessed", "severity": "severe" if failed >= 4 else "moderate" if failed else "none",
+        "source": "dom_image_load_audit",
+        "evidence": (f"DOM load audit found {failed} failed visible image elements across desktop/mobile snapshots."
+                     if failed else f"DOM load audit found {loaded} loaded visible image elements and no failed visible image elements."),
+    }
+    audit = {
+        "broken_images": broken,
+        "interactions": {"state": "not_applicable", "severity": None, "source": "excluded",
+                         "evidence": "Text-only visual benchmark does not execute form submissions or transactional controls."},
+    }
+    packet = {
+        "evidence_mode": "text_only_ocr_cv_dom",
+        "screenshots_sent_to_nim": False,
+        "views": per_view,
+        "browser_dom_ground_truth": dom,
+        "interpretation_rules": [
+            "Use OCR words and normalized boxes to assess text hierarchy, density, and visible text placement.",
+            "Use DOM geometry, image load state, alt text, CSS backgrounds, headings, links, and section boxes as structured evidence.",
+            "Use CV sharpness, edges, color, brightness, and band metrics only as proxies; never infer photo subject or quality beyond their limits.",
+            "Use not_visible when the evidence cannot establish a visual cue; do not guess or substitute human labels.",
+        ],
+    }
+    return packet, audit
+
+
+def _post_text(api_key: str, prompt: str, max_tokens: int = 8192) -> tuple[dict, str]:
+    body = {
+        "model": TEXT_MODEL,
+        "messages": [{"role": "system", "content": "You are a careful website assessment model. You receive text-only OCR, browser DOM facts, and numeric computer-vision measurements. You receive no screenshots or image payloads. Never claim to see a photo or pixel detail not represented in the evidence. Return valid JSON only."},
+                     {"role": "user", "content": prompt}],
+        "temperature": 0, "top_p": 1, "max_tokens": max_tokens,
+        "stream": False, "chat_template_kwargs": {"enable_thinking": False},
+    }
+    req = Request(API_URL, data=json.dumps(body).encode("utf-8"), headers={
+        "Authorization": "Bearer " + api_key, "Content-Type": "application/json", "Accept": "application/json",
+    }, method="POST")
+    try:
+        with urlopen(req, timeout=240) as response:
+            payload = json.loads(response.read().decode("utf-8", errors="replace"))
+    except HTTPError as exc:
+        retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
+        hint = f"; retry-after={retry_after}" if retry_after.isdigit() else ""
+        raise RuntimeError(f"NVIDIA NIM text-only request returned HTTP {exc.code}{hint}; response body suppressed.") from None
+    except URLError as exc:
+        raise RuntimeError(f"NVIDIA NIM text-only connection failed ({type(exc.reason).__name__}).") from None
+    choices = payload.get("choices") or []
+    if not choices:
+        raise ValueError("NVIDIA NIM text-only response contained no completion.")
+    text = (choices[0].get("message") or {}).get("content") or ""
+    if isinstance(text, list):
+        text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
+    if not isinstance(text, str):
+        raise ValueError("NVIDIA NIM text-only response content was not text.")
+    return payload, text
+
+
+def _parse_json(text: str, predicate) -> dict:
+    decoder = json.JSONDecoder()
+    for index, char in enumerate(text):
+        if char == "{":
+            try:
+                obj, _ = decoder.raw_decode(text, index)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict) and predicate(obj):
+                return obj
+    raise ValueError("NVIDIA NIM text-only response did not contain the required JSON object.")
+
+
+def _evidence_text() -> str:
+    return json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
+
+
+def _cue_prompt() -> str:
+    import nim_visual_review as review
+    questions = {
+        group: [{"id": cue_id, "question": question} for cue_id, question in entries]
+        for group, entries in review.CUE_QUESTIONS.items()
+    }
+    return (
+        "Assess this local-business website using the production Lead Finder visual-only-v9.24 cue inventory below. "
+        "The input is a structured text-only evidence packet from seven desktop/mobile captures: Tesseract OCR words "
+        "with coordinates/confidence, local CV measurements, and browser DOM ground truth. No images are attached. "
+        "Use the exact production cue IDs and question meanings. For each cue answer yes, no, or not_visible. "
+        "A no requires evidence that the relevant feature was measured/visible and absent. Use not_visible if OCR/DOM/CV "
+        "cannot establish the requested visual fact. Do not infer photo subjects, blur, contrast, or design style from "
+        "text alone; use the corresponding numeric/DOM evidence and state its limits. Human labels are excluded. "
+        "Return cue_answers and cue_evidence with every cue ID exactly once, plus design_freshness_justification, "
+        "project_timing, mobile_overflow, image_text_obstruction, and large_blank_section_gap. "
+        "Each yes or not_visible needs a concise evidence note naming the view and the specific OCR/DOM/CV fact. "
+        "The cue inventory is: " + json.dumps(questions, ensure_ascii=False) +
+        "\nSupplemental required objects: project_timing={top_examples:none|one|multiple|unclear,"
+        "mid_new_gallery:yes|no|unclear,substantial_content_precedes:yes|no|unclear,evidence:string}; "
+        "mobile_overflow={choice:yes|no|unclear,evidence:string}; "
+        "image_text_obstruction={choice:yes|no|unclear,evidence:string}; "
+        "large_blank_section_gap={choice:yes|no|unclear,evidence:string}. "
+        "JSON schema: {cue_answers:{cue_id:yes|no|not_visible},cue_evidence:{cue_id:string},"
+        "design_freshness_justification:string,project_timing:{...},mobile_overflow:{...},"
+        "image_text_obstruction:{...},large_blank_section_gap:{...}}"
+        "\nEVIDENCE PACKET:\n" + _evidence_text()
+    )
+
+
+def install_text_only_nim(packet: dict, api_key: str) -> None:
+    """Patch only NIM request transport; production scoring/evaluation remains intact."""
+    global CURRENT_PACKET
+    CURRENT_PACKET = packet
+    import nim_visual_review as review
+    import nim_visual_cue_calibration_v9 as v9
+
+    def request_nim(_api_key, state, assets):
+        payload, response_text = _post_text(api_key, _cue_prompt(), 8192)
+        parsed = _parse_json(response_text, lambda obj: isinstance(obj.get("cue_answers"), dict))
+        cue_answers, cue_evidence = parsed.get("cue_answers") or {}, parsed.get("cue_evidence") or {}
+        all_ids = [cue_id for group in review.CUE_QUESTIONS.values() for cue_id, _ in group]
+        missing = [cue_id for cue_id in all_ids if cue_id not in cue_answers]
+        if missing:
+            raise ValueError("NIM omitted production cue IDs: " + ", ".join(missing[:12]))
+        for cue_id in all_ids:
+            choice = str(cue_answers[cue_id]).casefold().strip()
+            if choice not in {"yes", "no", "not_visible"}:
+                raise ValueError(f"Invalid choice for {cue_id}")
+            cue_answers[cue_id] = choice
+            if choice in {"yes", "not_visible"} and not str(cue_evidence.get(cue_id) or "").strip():
+                raise ValueError(f"NIM omitted evidence for {cue_id}")
+        factors, desktop, mobile = v9.cue_factor_severities(cue_answers)
+        factor_cues = {
+            "hero_imagery": [x[0] for x in review.CUE_QUESTIONS.get("hero_imagery", [])],
+            "image_quality": [x[0] for x in review.CUE_QUESTIONS.get("image_quality", [])],
+            "broken_images": [x[0] for x in review.CUE_QUESTIONS.get("broken_images", [])],
+            "design_freshness": [x[0] for x in review.CUE_QUESTIONS.get("design_freshness_desktop", [])]
+                + [x[0] for x in review.CUE_QUESTIONS.get("design_freshness_mobile", [])],
+            "readability": [x[0] for x in review.CUE_QUESTIONS.get("readability", [])],
+            "layout_mobile": [x[0] for x in review.CUE_QUESTIONS.get("layout_mobile", [])],
+        }
+        answers = {}
+        for factor in review.VISUAL_FACTORS:
+            ids = factor_cues.get(factor, [])
+            unseen = [cid for cid in ids if cue_answers.get(cid) == "not_visible"]
+            positives = [cid for cid in ids if cue_answers.get(cid) == "yes"]
+            choice = factors.get(factor, "none")
+            if ids and unseen and len(unseen) == len(ids) and not positives:
+                choice = "uncertain"
+            evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
+                                 if cue_answers.get(cid) == "yes" and cue_evidence.get(cid))
+            if not evidence:
+                evidence = "Evidence packet contained no positive cue; see per-cue visibility and structured evidence."
+            answers[factor] = {"choice": choice, "confidence": None, "probabilities": {}, "evidence": evidence[:1800]}
+        calibration = {}
+        for key in ("project_timing", "mobile_overflow", "image_text_obstruction", "large_blank_section_gap"):
+            item = parsed.get(key) or {}
+            if not isinstance(item, dict) or not str(item.get("evidence") or "").strip():
+                raise ValueError(f"NIM omitted {key} evidence")
+            calibration[key] = item
+        return {
+            "model": payload.get("model") or TEXT_MODEL, "usage": payload.get("usage") or {},
+            "cue_answers": cue_answers, "cue_evidence": cue_evidence, "answers": answers,
+            "focused_recheck": {"status": "not_needed_text_packet"},
+            "focused_recheck_usage": {}, "design_freshness_justification": parsed.get("design_freshness_justification", ""),
+            "factor_severities": factors, "desktop_freshness": desktop, "mobile_freshness": mobile,
+            "calibration_cues": calibration,
+        }
+
+    def request_focused_recheck(_api_key, state, assets):
+        ids = ("fixed_width_desktop", "constrained_column_desktop", "small_body_text",
+               "dense_paragraphs", "mobile_horizontal_clipping", "horizontal_scroll_needed",
+               "mobile_navigation_clipped")
+        prompt = ("Independently reassess these production cues from the same text-only OCR/DOM/CV evidence. "
+                  "Return JSON cue_answers and cue_evidence for each ID; yes/no/not_visible only. "
+                  "Do not infer unsupported image details.\nIDs: " + json.dumps(ids) +
+                  "\nEvidence:\n" + _evidence_text())
+        payload, txt = _post_text(api_key, prompt, 1600)
+        parsed = _parse_json(txt, lambda obj: isinstance(obj.get("cue_answers"), dict))
+        answers, evidence = parsed["cue_answers"], parsed.get("cue_evidence") or {}
+        for cid in ids:
+            choice = str(answers.get(cid) or "").casefold()
+            if choice not in {"yes", "no", "not_visible"} or not str(evidence.get(cid) or "").strip():
+                raise ValueError(f"Focused recheck missing valid {cid}")
+            answers[cid] = choice
+        return {"model": payload.get("model") or TEXT_MODEL, "cue_answers": answers,
+                "cue_evidence": evidence, "merged_positive_cues": []}, payload.get("usage") or {}
+
+    def request_calibration(_api_key, state, assets):
+        prompt = ("Apply the production supplemental NIM calibration questions to this text-only evidence packet. "
+                  "Return JSON with project_timing, mobile_overflow, image_text_obstruction, large_blank_section_gap, "
+                  "visual_gap_severity, text_legibility_severity, mobile_compression_severity, placeholder_severity, "
+                  "visual_palette_overload, sticky_navigation_overlap, service_card_density, dated_service_icon_grid. "
+                  "Each object must contain choice and evidence; project_timing uses its three named fields. "
+                  "Use only OCR/DOM/CV evidence, mark unclear where evidence is insufficient. Evidence:\n" + _evidence_text())
+        payload, txt = _post_text(api_key, prompt, 2400)
+        parsed = _parse_json(txt, lambda obj: "project_timing" in obj)
+        cues = review.validate_calibration_cues(parsed)
+        return cues, payload.get("usage") or {}
+
+    def request_card_density(_api_key, state, assets):
+        prompt = ("Apply the production focused service-card-density question using only OCR/DOM/CV evidence. "
+                  "Return JSON {choice:yes|no|unclear,evidence:string}. Require at least three adjacent cards, "
+                  "measured illustration/image area, repeated card geometry, and text/button arrangement. "
+                  "Do not infer decorative art from OCR alone. Evidence:\n" + _evidence_text())
+        payload, txt = _post_text(api_key, prompt, 500)
+        parsed = _parse_json(txt, lambda obj: "choice" in obj and "evidence" in obj)
+        choice = str(parsed["choice"]).casefold()
+        if choice not in {"yes", "no", "unclear"} or not str(parsed["evidence"]).strip():
+            raise ValueError("Invalid focused service-card-density response")
+        return {"choice": choice, "evidence": parsed["evidence"]}, payload.get("usage") or {}
+
+    review.request_nim = request_nim
+    review.request_nim_focused_recheck = request_focused_recheck
+    review.request_nim_calibration_cues = request_calibration
+    review.request_nim_service_card_density = request_card_density
