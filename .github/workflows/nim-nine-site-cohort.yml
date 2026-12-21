@@ -1,4 +1,4 @@
-name: Nemotron nine-site cohort screenshot benchmark
+name: Nemotron nine-site cohort — production-aligned OCR benchmark
 
 on:
   push:
@@ -14,12 +14,12 @@ permissions:
 jobs:
   cohort_visual_benchmark:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
-      - name: Check out benchmark harness
+      - name: Check out isolated benchmark harness
         uses: actions/checkout@v5
 
-      - name: Download existing nine-site cohort screenshots
+      - name: Download exact existing nine-site cohort artifact
         uses: actions/download-artifact@v4
         with:
           name: lead-hunt-chatgpt-chunk-trial-20261219-nine-site-r1-50563107733
@@ -32,252 +32,22 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install local screenshot analysis dependencies
+      - name: Install local OCR and computer-vision dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends tesseract-ocr
           python -m pip install --disable-pip-version-check pillow pytesseract opencv-python-headless numpy
 
-      - name: Analyze all nine sites with Nemotron and local image tools
+      - name: Run production-aligned seven-dimension NIM review
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-        run: |
-          python - <<'PY'
-          import base64, io, json, os, re
-          from collections import Counter
-          from datetime import datetime, timezone
-          from pathlib import Path
-          from urllib.error import HTTPError, URLError
-          from urllib.request import Request, urlopen
-          from PIL import Image, ImageStat
-          import pytesseract, cv2, numpy as np
-          from pytesseract import Output
+        run: python tools/nim_nine_site_cohort.py
 
-          ROOT = Path("cohort-artifact")
-          SCREENSHOTS = ROOT / "screenshots"
-          ledger_path = ROOT / "CANDIDATE_LEDGER.jsonl"
-          manifest_path = ROOT / "RUN_MANIFEST.json"
-          if not ledger_path.exists() or not manifest_path.exists():
-              raise SystemExit("Downloaded artifact is missing CANDIDATE_LEDGER.jsonl or RUN_MANIFEST.json.")
-          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-          if manifest.get("target_count") != 9:
-              raise SystemExit(f"Expected a nine-site cohort; manifest says {manifest.get('target_count')!r}.")
-          ledger = [json.loads(line) for line in ledger_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-          if len(ledger) != 9:
-              raise SystemExit(f"Expected 9 ledger rows, found {len(ledger)}.")
-
-          # Keep human/site identity mapping outside model-visible tool results.
-          site_map = {}
-          image_store = {}
-          for i, row in enumerate(ledger, 1):
-              sid = f"site_{i}"
-              paths = {}
-              for mode in ("desktop", "mobile"):
-                  raw_path = row.get("screenshots", {}).get(mode, {}).get("path", "")
-                  filename = Path(raw_path).name
-                  p = SCREENSHOTS / filename
-                  if not p.exists():
-                      raise SystemExit(f"Missing {mode} screenshot for cohort row {i}: {filename}")
-                  paths[mode] = p
-              site_map[sid] = {
-                  "business_name": row.get("business_name", f"Site {i}"),
-                  "domain": row.get("domain", ""),
-                  "canonical_url": row.get("canonical_url", ""),
-                  "site_title": row.get("site_title", ""),
-                  "desktop_file": paths["desktop"].name,
-                  "mobile_file": paths["mobile"].name,
-                  "http_status": row.get("screenshots", {}).get("desktop", {}).get("http_status"),
-              }
-              image_store[sid] = {}
-              for mode, path in paths.items():
-                  with Image.open(path) as source:
-                      im = source.convert("RGB")
-                      original_size = list(im.size)
-                      max_width, max_height = ((1100, 7600) if mode == "desktop" else (500, 9000))
-                      im.thumbnail((max_width, max_height))
-                      out = io.BytesIO()
-                      im.save(out, format="JPEG", quality=76, optimize=True)
-                      encoded = base64.b64encode(out.getvalue()).decode("ascii")
-                      image_store[sid][mode] = {
-                          "b64": encoded,
-                          "original_dimensions": original_size,
-                          "analysis_dimensions": list(im.size),
-                          "jpeg_bytes": len(out.getvalue()),
-                      }
-
-          def inspect_one(sid, mode):
-              item = image_store[sid][mode]
-              raw = base64.b64decode(item["b64"], validate=True)
-              im = Image.open(io.BytesIO(raw)).convert("RGB")
-              width, height = im.size
-              arr = np.asarray(im)
-              bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
-              gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-              hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-              edges = cv2.Canny(gray, 70, 150)
-
-              ocr = pytesseract.image_to_data(im, output_type=Output.DICT, config="--psm 11")
-              words = []
-              for i, token in enumerate(ocr.get("text", [])):
-                  token = token.strip()
-                  try: conf = float(ocr["conf"][i])
-                  except (ValueError, TypeError): conf = -1
-                  if token and conf >= 30:
-                      x, y = int(ocr["left"][i]), int(ocr["top"][i])
-                      w, h = int(ocr["width"][i]), int(ocr["height"][i])
-                      words.append({
-                          "text": token, "confidence": round(conf, 1),
-                          "box_normalized": [round(x/width,3), round(y/height,3), round(w/width,3), round(h/height,3)],
-                          "height_px": h
-                      })
-              # Approximate text lines by y-position, retaining spatial hierarchy.
-              lines = []
-              for w in sorted(words, key=lambda z:(round(z["box_normalized"][1]*height/18), z["box_normalized"][0])):
-                  y = w["box_normalized"][1] * height
-                  target = next((ln for ln in lines if abs(ln["y"]-y) < 18), None)
-                  if target is None:
-                      target = {"y": y, "words": []}; lines.append(target)
-                  target["words"].append(w["text"])
-              ocr_lines = [" ".join(x["words"]) for x in sorted(lines,key=lambda x:x["y"])][:90]
-
-              colors = Counter(im.resize((100, max(1, int(100*height/width)))).quantize(colors=6).convert("RGB").getdata())
-              palette = [{"rgb": list(c), "share": round(n/sum(colors.values()),3)} for c,n in colors.most_common(5)]
-              bands = []
-              for j in range(10):
-                  y0, y1 = j*height//10, (j+1)*height//10
-                  bands.append({
-                      "band": j,
-                      "edge_density": round(float(np.mean(edges[y0:y1,:] > 0)),4),
-                      "brightness": round(float(np.mean(hsv[y0:y1,:,2])),1),
-                      "saturation": round(float(np.mean(hsv[y0:y1,:,1])),1)
-                  })
-              grid = []
-              for gy in range(4):
-                  for gx in range(3):
-                      x0,x1=gx*width//3,(gx+1)*width//3
-                      y0,y1=gy*height//4,(gy+1)*height//4
-                      grid.append({
-                          "cell":[gy,gx],
-                          "edge_density":round(float(np.mean(edges[y0:y1,x0:x1]>0)),4),
-                          "brightness":round(float(np.mean(hsv[y0:y1,x0:x1,2])),1),
-                          "saturation":round(float(np.mean(hsv[y0:y1,x0:x1,1])),1)
-                      })
-              heights = [w["height_px"] for w in words]
-              return {
-                  "mode": mode,
-                  "original_dimensions_px": item["original_dimensions"],
-                  "analyzed_dimensions_px": [width,height],
-                  "ocr_lines": ocr_lines,
-                  "ocr_word_count": len(words),
-                  "ocr_text_geometry_sample": words[:70],
-                  "text_height_median_px": round(float(np.median(heights)),1) if heights else 0,
-                  "text_height_max_px": max(heights) if heights else 0,
-                  "dominant_colors": palette,
-                  "overall_edge_density": round(float(np.mean(edges>0)),4),
-                  "vertical_bands": bands,
-                  "spatial_grid_4x3": grid,
-                  "limitations": "Pixel metrics indicate density, contrast, spacing patterns and color only; they do not identify photographic subjects. OCR is imperfect and must be treated as evidence, not ground truth."
-              }
-
-          def analyze_site(site_id):
-              if site_id not in image_store:
-                  return {"error":"Unknown site handle."}
-              return {
-                  "desktop": inspect_one(site_id,"desktop"),
-                  "mobile": inspect_one(site_id,"mobile")
-              }
-
-          properties = {
-              "type":"function",
-              "function":{
-                  "name":"analyze_cohort_site_screenshots",
-                  "description":"Analyze the already-captured desktop and mobile screenshots for one anonymized cohort website. Call once for each site_1 through site_9. Returns OCR text and local pixel/layout measurements for both viewports. The model is not given the business name, domain, URL, or human-review labels.",
-                  "parameters":{
-                      "type":"object",
-                      "properties":{"site_id":{"type":"string","enum":[f"site_{i}" for i in range(1,10)]}},
-                      "required":["site_id"],"additionalProperties":False
-                  }
-              }
-          }
-
-          key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
-          if not key: raise SystemExit("NVIDIA_API_KEY repository secret is unavailable.")
-          endpoint="https://integrate.api.nvidia.com/v1/chat/completions"
-          model="nvidia/nemotron-3.5-super-vl-120b-a12b"
-          prompt = """You are conducting a blind visual-design review of nine real small-business websites. The host has captured full-page desktop and mobile screenshots for every site. You MUST call analyze_cohort_site_screenshots separately for site_1 through site_9 before giving your assessment. Use the returned screenshot evidence, OCR, spatial pixel measurements, and desktop/mobile differences. Do not guess photographic subjects from color or edge metrics. For each site: (1) describe the visual style and first-screen hierarchy; (2) assess clarity of business/service proposition and calls to action using OCR evidence; (3) assess desktop composition, imagery placement, spacing, contrast and typography hierarchy; (4) assess mobile adaptation, readability, navigation and likely friction; (5) give a consistent 1-10 score for visual hierarchy, service clarity, conversion-path clarity, and mobile usability; (6) list the three highest-impact practical improvements, prioritized by likely customer impact. Clearly separate directly observed evidence from interpretation and uncertainty. Do not rank businesses against each other as their industries and goals differ. Finish with cross-cohort patterns: recurring strengths, recurring weaknesses, and reusable design lessons for small-business redesigns. Output a compact but specific report, with one section per site."""
-          messages=[{"role":"user","content":prompt}]
-          req=Request(endpoint,data=json.dumps({
-              "model":model,"messages":messages,"tools":[properties],"tool_choice":"auto",
-              "temperature":0,"max_tokens":32768,"stream":False
-          }).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","Accept":"application/json"},method="POST")
-          with urlopen(req,timeout=300) as response:
-              first_status=response.status
-              payload=json.loads(response.read().decode("utf-8",errors="replace"))
-
-          tool_results=[]
-          tool_calls_seen=[]
-          final_message={}
-          for round_no in range(5):
-              choices=payload.get("choices") or []
-              assistant=choices[0].get("message") or {} if choices else {}
-              final_message=assistant
-              calls=assistant.get("tool_calls") or []
-              if not calls: break
-              tool_calls_seen.extend(calls)
-              messages.append(assistant)
-              for call in calls:
-                  fn=call.get("function") or {}
-                  try:
-                      args=json.loads(fn.get("arguments") or "{}")
-                      result=analyze_site(args.get("site_id","")) if fn.get("name")=="analyze_cohort_site_screenshots" else {"error":"Unknown tool."}
-                  except Exception as exc:
-                      result={"error":type(exc).__name__+": "+str(exc)[:300]}
-                  tool_results.append({"site_id":args.get("site_id") if "args" in locals() else None,"result":result})
-                  messages.append({"role":"tool","tool_call_id":call.get("id"),"content":json.dumps(result,separators=(",",":"))})
-              req=Request(endpoint,data=json.dumps({
-                  "model":model,"messages":messages,"tools":[properties],"tool_choice":"auto",
-                  "temperature":0,"max_tokens":32768,"stream":False
-              }).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","Accept":"application/json"},method="POST")
-              with urlopen(req,timeout=300) as response:
-                  payload=json.loads(response.read().decode("utf-8",errors="replace"))
-          choices=payload.get("choices") or []
-          final_message=choices[0].get("message") or {} if choices else final_message
-          content=final_message.get("content") or ""
-          if isinstance(content,list):
-              content="".join(x.get("text","") for x in content if isinstance(x,dict))
-          report={
-              "created_at":datetime.now(timezone.utc).isoformat(),
-              "source_artifact_run_id":50563107733,
-              "source_artifact_name":"lead-hunt-chatgpt-chunk-trial-20261219-nine-site-r1-50563107733",
-              "model":model,
-              "blind_review":True,
-              "human_labels_sent_to_model":False,
-              "site_count":len(ledger),
-              "viewport_screenshot_count":18,
-              "first_http_status":first_status,
-              "tool_calls":len(tool_calls_seen),
-              "site_analyses_returned":len(tool_results),
-              "tool_results":tool_results,
-              "analysis":content,
-              "finish_reason":(choices[0].get("finish_reason") if choices else None),
-              "usage":payload.get("usage")
-          }
-          os.makedirs("nim-nine-site-artifacts",exist_ok=True)
-          Path("nim-nine-site-artifacts/report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
-              f.write("# Nemotron nine-site cohort benchmark\n\n")
-              f.write(f"- Source cohort: run 50563107733 (9 sites, 18 screenshots)\n- Model: {model}\n- Blind review: yes; business names/domains and human labels withheld from the model\n- Local screenshot tool calls: {len(tool_calls_seen)}\n- Site analyses returned: {len(tool_results)}\n\n")
-              f.write(content if content else "No final model analysis was returned. See report.json for tool diagnostics.\n")
-          print(json.dumps({"first_http_status":first_status,"tool_calls":len(tool_calls_seen),"site_analyses":len(tool_results),"finish_reason":report["finish_reason"],"analysis_preview":content[:2500]},ensure_ascii=False,indent=2))
-          if len({x.get("site_id") for x in tool_results}) != 9 or not content.strip():
-              raise SystemExit("Nemotron did not complete analysis for all nine sites; see report artifact.")
-          PY
-
-      - name: Upload nine-site benchmark report
+      - name: Upload production-aligned nine-site report
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: nemotron-nine-site-cohort-${{ github.run_id }}
+          name: nemotron-nine-site-production-rubric-${{ github.run_id }}
           path: nim-nine-site-artifacts/
           if-no-files-found: warn
           retention-days: 7
