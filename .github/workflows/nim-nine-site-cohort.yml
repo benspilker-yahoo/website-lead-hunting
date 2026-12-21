@@ -1,11 +1,7 @@
-name: Nemotron nine-site cohort — production-aligned OCR benchmark
+name: Legacy OCR cohort workflow (manual only)
 
 on:
-  push:
-    branches:
-      - duckai-chatgpt
-    paths:
-      - .github/nim-nine-site-cohort-trigger
+  workflow_dispatch:
 
 permissions:
   contents: read
