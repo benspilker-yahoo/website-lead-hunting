@@ -478,25 +478,26 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         parsed = _parse_json(response_text, lambda obj: isinstance(obj.get("cue_answers"), dict))
         cue_answers, cue_evidence = parsed.get("cue_answers") or {}, parsed.get("cue_evidence") or {}
         all_ids = [cue_id for group in review.CUE_QUESTIONS.values() for cue_id, _ in group]
-        missing = [cue_id for cue_id in all_ids if cue_id not in cue_answers]
-        if missing:
-            raise ValueError("NIM omitted production cue IDs: " + ", ".join(missing[:12]))
+        recovered_cues = []
         for cue_id in all_ids:
             evidence_text = str(cue_evidence.get(cue_id) or "").casefold()
-            unavailable_view = any(token in evidence_text for token in ("desktop_bottom_text_detail", "mobile_bottom_text_detail",
-                                                                          "desktop_bottom_view", "mobile_bottom_view"))
-            choice = str(cue_answers[cue_id]).casefold().strip()
+            choice = str(cue_answers.get(cue_id) or "").casefold().strip()
+            reason = None
             if choice not in {"yes", "no", "not_visible"}:
-                raise ValueError(f"Invalid choice for {cue_id}")
-            if unavailable_view:
-                # The model cited a view outside the seven-view production packet. Treat this
-                # cue as unverified, not as a positive or negative finding, and preserve why.
+                reason = "NIM omitted or returned an invalid cue choice."
+            elif not str(cue_evidence.get(cue_id) or "").strip():
+                reason = "NIM omitted the supporting evidence note."
+            elif any(token in evidence_text for token in ("desktop_bottom_text_detail", "mobile_bottom_text_detail",
+                                                          "desktop_bottom_view", "mobile_bottom_view")):
+                reason = "NIM cited a capture view outside the seven-view evidence packet."
+            if reason:
                 choice = "not_visible"
-                cue_evidence[cue_id] = ("Unverified: NIM cited a capture view not present in the production "
-                                        "seven-view evidence packet; this cue was not scored as present or absent.")
+                cue_evidence[cue_id] = "Unverified: " + reason + " This cue is not scored as present or absent."
+                recovered_cues.append(cue_id)
             cue_answers[cue_id] = choice
-            if choice in {"yes", "not_visible"} and not str(cue_evidence.get(cue_id) or "").strip():
-                raise ValueError(f"NIM omitted evidence for {cue_id}")
+        if recovered_cues:
+            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "primary_cues",
+                              "count": len(recovered_cues), "cue_ids": recovered_cues[:30]}), flush=True)
         factors, desktop, mobile = v9.cue_factor_severities(cue_answers)
         factor_cues = {
             "hero_imagery": [x[0] for x in review.CUE_QUESTIONS.get("hero_imagery", [])],
@@ -527,16 +528,24 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 evidence = "Evidence packet contained no positive cue; see per-cue visibility and structured evidence."
             answers[factor] = {"choice": choice, "confidence": None, "probabilities": {}, "evidence": evidence[:1800]}
         calibration = {}
+        recovered_calibration = []
         for key in ("project_timing", "mobile_overflow", "image_text_obstruction", "large_blank_section_gap"):
             item = parsed.get(key) or {}
-            if not isinstance(item, dict) or not str(item.get("evidence") or "").strip():
-                raise ValueError(f"NIM omitted {key} evidence")
+            if not isinstance(item, dict):
+                item = {}
             if key == "project_timing":
+                if not str(item.get("evidence") or "").strip() or not item:
+                    recovered_calibration.append(key)
                 item = norm_project_timing(item)
             else:
+                if not str(item.get("evidence") or "").strip() or not item:
+                    recovered_calibration.append(key)
                 item["choice"] = norm_bool(item.get("choice"))
-                item["evidence"] = str(item.get("evidence") or "").strip() or "The text-only evidence packet does not establish this cue."
+                item["evidence"] = str(item.get("evidence") or "").strip() or "Unverified: NIM omitted this supplemental evidence. The text-only evidence does not establish a yes or no finding."
             calibration[key] = item
+        if recovered_calibration:
+            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "primary_supplemental",
+                              "fields": recovered_calibration}), flush=True)
         return {
             "model": payload.get("model") or TEXT_MODEL, "usage": payload.get("usage") or {},
             "cue_answers": cue_answers, "cue_evidence": cue_evidence, "answers": answers,
@@ -557,11 +566,17 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         payload, txt = _post_text(api_key, prompt, 1600)
         parsed = _parse_json(txt, lambda obj: isinstance(obj.get("cue_answers"), dict))
         answers, evidence = parsed["cue_answers"], parsed.get("cue_evidence") or {}
+        recovered = []
         for cid in ids:
-            choice = str(answers.get(cid) or "").casefold()
+            choice = str(answers.get(cid) or "").casefold().strip()
             if choice not in {"yes", "no", "not_visible"} or not str(evidence.get(cid) or "").strip():
-                raise ValueError(f"Focused recheck missing valid {cid}")
+                choice = "not_visible"
+                evidence[cid] = "Unverified: focused recheck omitted a valid choice or supporting evidence; no positive or negative finding is asserted."
+                recovered.append(cid)
             answers[cid] = choice
+        if recovered:
+            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "focused_recheck",
+                              "count": len(recovered), "cue_ids": recovered}), flush=True)
         return {"model": payload.get("model") or TEXT_MODEL, "cue_answers": answers,
                 "cue_evidence": evidence, "merged_positive_cues": []}, payload.get("usage") or {}
 
@@ -608,6 +623,11 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
 
     def normalize_supplemental(parsed):
         parsed = dict(parsed or {})
+        required_fields = ("project_timing", "mobile_overflow", "image_text_obstruction",
+                           "large_blank_section_gap", "visual_palette_overload", "sticky_navigation_overlap",
+                           "service_card_density", "dated_service_icon_grid", "visual_gap_severity",
+                           "text_legibility_severity", "mobile_compression_severity", "placeholder_severity")
+        missing_fields = [key for key in required_fields if key not in parsed]
         parsed["project_timing"] = norm_project_timing(parsed.get("project_timing"))
         for key in ("mobile_overflow", "image_text_obstruction", "large_blank_section_gap",
                     "visual_palette_overload", "sticky_navigation_overlap",
@@ -624,8 +644,11 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             item["choice"] = norm_severity(item.get("choice"))
             item["evidence"] = str(item.get("evidence") or "").strip()
             if not item["evidence"]:
-                item["evidence"] = "No positive severity was established from the supplied OCR/DOM/CV evidence."
+                item["evidence"] = "Unverified: NIM omitted severity evidence; no severity finding is asserted."
             parsed[key] = item
+        if missing_fields:
+            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "supplemental_calibration",
+                              "fields": missing_fields}), flush=True)
         return parsed
 
     def request_calibration(_api_key, state, assets):
@@ -660,7 +683,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             "dated_service_icon_grid. Evidence packet:\n" + _evidence_text()
         )
         payload, txt = _post_text(api_key, prompt, 2400)
-        parsed = _parse_json(txt, lambda obj: "project_timing" in obj)
+        parsed = _parse_json(txt, lambda obj: isinstance(obj, dict))
         cues = review.validate_calibration_cues(normalize_supplemental(parsed))
         return cues, payload.get("usage") or {}
 
@@ -668,11 +691,16 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         prompt = ("Apply the production focused service-card-density question using only OCR/DOM/CV evidence. "
                   "Return JSON {choice:yes|no|unclear,evidence:string}. Require at least three adjacent cards, "
                   "measured illustration/image area, repeated card geometry, and text/button arrangement. "
-                  "Do not infer decorative art from OCR alone. Evidence:\n" + _evidence_text())
+                  "Do not infer decorative art from OCR alone. Evidence:\n" + compact_card_evidence_text())
         payload, txt = _post_text(api_key, prompt, 500)
-        parsed = _parse_json(txt, lambda obj: "choice" in obj and "evidence" in obj)
-        choice = norm_bool(parsed["choice"])
-        evidence = str(parsed.get("evidence") or "").strip() or "The text-only evidence packet does not establish service-card density."
+        parsed = _parse_json(txt, lambda obj: isinstance(obj, dict))
+        choice = norm_bool(parsed.get("choice"))
+        evidence = str(parsed.get("evidence") or "").strip()
+        if not evidence or (choice in {"yes", "no"} and not parsed.get("evidence")):
+            choice = "unclear"
+            evidence = "Unverified: NIM omitted service-card-density evidence; no positive or negative finding is asserted."
+            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "service_card_density",
+                              "fields": ["choice_or_evidence"]}), flush=True)
         return {"choice": choice, "evidence": evidence}, payload.get("usage") or {}
 
     if ORIGINAL_EVALUATE is None:
