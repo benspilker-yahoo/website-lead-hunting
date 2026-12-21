@@ -1,0 +1,50 @@
+name: Nine-site production-aligned NIM benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [duckai-chatgpt]
+    paths:
+      - .github/nim-nine-site-cohort-trigger
+permissions:
+  actions: read
+  contents: read
+jobs:
+  production_aligned_nim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out isolated benchmark branch
+        uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+      - name: Check out production evaluator and scorer
+        uses: actions/checkout@v5
+        with:
+          ref: git-chatgpt
+          path: production
+      - name: Download original nine-site cohort artifact unchanged
+        uses: actions/download-artifact@v4
+        with:
+          name: lead-hunt-chatgpt-chunk-trial-20261219-nine-site-r1-50563107733
+          run-id: 50563107733
+          repository: hometownredesignsites/website-lead-hunting
+          github-token: ${{ github.token }}
+          path: cohort-artifact
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install evaluator image dependency
+        run: python -m pip install --disable-pip-version-check pillow
+      - name: Run production NIM evaluator for all nine sites
+        env:
+          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_NIM_API_KEY }}
+        run: python tools/nim_nine_site_cohort.py
+      - name: Upload scorecards and replicate diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nim-nine-site-production-aligned-${{ github.run_id }}
+          path: nim-nine-site-production-artifacts/
+          if-no-files-found: error
+          retention-days: 7
