@@ -282,7 +282,7 @@ jobs:
                   return response.status, json.loads(response.read().decode("utf-8", errors="replace"))
 
           try:
-              status, first = post({
+              status, response = post({
                   "model": model,
                   "messages": messages,
                   "tools": [tool],
@@ -292,60 +292,64 @@ jobs:
                   "stream": False
               })
               report["first_http_status"] = status
-              choices = first.get("choices") or []
-              assistant = choices[0].get("message") or {} if choices else {}
-              tool_calls = assistant.get("tool_calls") or []
-              report["tool_call_count"] = len(tool_calls)
-              messages.append(assistant)
-
-              tool_results = []
-              for call in tool_calls:
-                  function = call.get("function") or {}
-                  if function.get("name") != "decode_and_analyze_image":
-                      result = {"error": "Unknown tool requested."}
-                  else:
-                      try:
-                          args = json.loads(function.get("arguments") or "{}")
-                          result = decode_and_analyze_image(args.get("image_id", ""))
-                      except Exception as exc:
-                          result = {"error": "Tool argument error: " + str(exc)[:500]}
-                  tool_results.append(result)
-                  messages.append({
-                      "role": "tool",
-                      "tool_call_id": call.get("id"),
-                      "content": json.dumps(result, separators=(",", ":"))
-                  })
-              report["local_tool_results"] = tool_results
-          # Verify OCR independently in the runner so model tool-call quality and OCR quality are separable.
-              report["runner_analysis_self_tests"] = {image_id: decode_and_analyze_image(image_id) for image_id in image_store}
-
-              if tool_calls:
-                  status2, second = post({
+              all_tool_calls = []
+              final_message = {}
+              # Continue tool rounds until the model has inspected all images or stops requesting tools.
+              for round_index in range(5):
+                  choices = response.get("choices") or []
+                  assistant = choices[0].get("message") or {} if choices else {}
+                  final_message = assistant
+                  calls = assistant.get("tool_calls") or []
+                  if not calls:
+                      break
+                  all_tool_calls.extend(calls)
+                  messages.append(assistant)
+                  for call in calls:
+                      function = call.get("function") or {}
+                      if function.get("name") != "decode_and_analyze_image":
+                          result = {"error": "Unknown tool requested."}
+                      else:
+                          try:
+                              args = json.loads(function.get("arguments") or "{}")
+                              result = decode_and_analyze_image(args.get("image_id", ""))
+                          except Exception as exc:
+                              result = {"error": "Tool argument error: " + str(exc)[:500]}
+                      tool_results.append(result)
+                      messages.append({
+                          "role": "tool",
+                          "tool_call_id": call.get("id"),
+                          "content": json.dumps(result, separators=(",", ":"))
+                      })
+                  # Ask Nemotron to continue with any remaining screenshot handles.
+                  status, response = post({
                       "model": model,
                       "messages": messages,
+                      "tools": [tool],
+                      "tool_choice": "auto",
                       "temperature": 0,
                       "max_tokens": 32768,
                       "stream": False
                   })
-                  report["final_http_status"] = status2
-                  choices2 = second.get("choices") or []
-                  final_message = choices2[0].get("message") or {} if choices2 else {}
-                  report["assistant_reply"] = final_message.get("content") or ""
-                  report["final_usage"] = second.get("usage")
-                  report["response_model"] = second.get("model")
-              else:
-                  report["assistant_reply"] = assistant.get("content") or ""
-                  report["first_usage"] = first.get("usage")
-                  report["response_model"] = first.get("model")
-                  report["error"] = "Model did not request the image-decoding tool."
-
-              report["tool_executed"] = bool(tool_calls) and any(r.get("ok") for r in tool_results)
+                  report["last_http_status"] = status
+              report["tool_call_count"] = len(all_tool_calls)
+              report["tool_calls"] = [
+                  {"image_id": json.loads((call.get("function") or {}).get("arguments") or "{}").get("image_id"),
+                   "name": (call.get("function") or {}).get("name")}
+                  for call in all_tool_calls
+              ]
+              report["local_tool_results"] = tool_results
+              report["assistant_reply"] = final_message.get("content") or ""
+              report["final_usage"] = response.get("usage")
+              report["response_model"] = response.get("model")
+              # Verify OCR independently in the runner so model tool-call quality and OCR quality are separable.
+              report["runner_analysis_self_tests"] = {image_id: decode_and_analyze_image(image_id) for image_id in image_store}
+              report["tool_executed"] = bool(all_tool_calls) and any(r.get("ok") for r in tool_results)
               report["expected_text_recovered_by_tool"] = all(
                   any(term in report["runner_analysis_self_tests"].get(image_id, {}).get("ocr_text", "").lower() for term in target["expected"])
                   for image_id, target in targets.items()
               )
-              report["all_three_tools_called"] = set(call.get("function", {}).get("arguments", "") for call in tool_calls) != set() and all(
-                  any(json.loads(call.get("function", {}).get("arguments") or "{}").get("image_id") == image_id for call in tool_calls)
+              report["all_three_tools_called"] = set(call.get("image_id") for call in report.get("tool_calls", [])) != set() and all(
+                  any(call.get("image_id") == image_id for call in report.get("tool_calls", []))
                   for image_id in targets
               )
               reply_lower = report.get("assistant_reply", "").lower()
