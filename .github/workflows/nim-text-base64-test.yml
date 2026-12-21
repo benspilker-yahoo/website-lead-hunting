@@ -52,7 +52,7 @@ jobs:
               raise SystemExit("NVIDIA_API_KEY repository secret is unavailable.")
 
           # Render a realistic, multi-section small-business homepage in Chromium.
-          html = r\"\"\"<!doctype html>
+          html = r"""<!doctype html>
           <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
           <title>Northstar Home Services | Indianapolis</title>
           <style>
@@ -79,7 +79,7 @@ jobs:
           <article class="card"><div class="photo"></div><h3>Exterior Projects</h3><p>Improve curb appeal and protect your home through every season.</p></article>
           </div></section><section class="review"><div class="stars">★★★★★</div><blockquote>“Professional, friendly, and on time. The whole process was easy from the first call to the final walkthrough.”</blockquote><small>— Jamie R., Indianapolis homeowner</small></section></main>
           <footer><strong>NORTHSTAR+ HOME SERVICES</strong><span>Indianapolis, Indiana · (317) 555-0184</span><span>© 2026 Northstar Home Services</span></footer>
-          </body></html>\"\"\"
+          </body></html>"""
           with sync_playwright() as p:
               browser = p.chromium.launch()
               page = browser.new_page(viewport={"width": 1440, "height": 1100}, device_scale_factor=1)
