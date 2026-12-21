@@ -1,3 +1,1 @@
-Run the nine-site cohort through the production git-chatgpt NIM visual evaluator: prepare desktop_top, desktop_mid, mobile_top, mobile_mid from the original full-page screenshots; submit all four images in each of three independent core NIM replicates; use production supplemental calls, deterministic Python scoring, and replicate aggregation; keep all human-review labels post-hoc only.\nRetry after binding the repository's existing NIM API secret.
-Use the full production git-chatgpt NIM runner: v9 cue inventory, twelve fresh browser screenshot views, three core replicates, audit-factor handoff, and calibrated production floors.
-Trigger after correcting Playwright setup YAML.
+production-nim-only-v9.24-seven-view-benchmark
