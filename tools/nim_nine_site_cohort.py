@@ -88,7 +88,7 @@ def write_progress_checkpoint(current_site: str, site_results: dict, started: st
     }
     path = OUT / "progress.json"
     temp = path.with_suffix(".json.tmp")
-    temp.write_text(json.dumps(checkpoint, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    temp.write_text(json.dumps(checkpoint, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temp.replace(path)
     print(json.dumps({
         "event": "cohort_progress",
