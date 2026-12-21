@@ -381,10 +381,17 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             unseen = [cid for cid in ids if cue_answers.get(cid) == "not_visible"]
             positives = [cid for cid in ids if cue_answers.get(cid) == "yes"]
             choice = factors.get(factor, "none")
-            if ids and unseen and len(unseen) == len(ids) and not positives:
+            if ids and unseen and len(unseen) == len(ids) and not positives and factor != "image_quality":
                 choice = "uncertain"
             evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
                                  if cue_answers.get(cid) == "yes" and cue_evidence.get(cid))
+            if factor == "image_quality" and ids and unseen and len(unseen) == len(ids) and not positives:
+                # Text-only NIM cannot inspect focus, pixelation, or image semantics. Keep the
+                # production cue answers as not_visible and retain a neutral zero contribution;
+                # do not fabricate a defect or claim that image quality was visually verified.
+                evidence = ("Text-only limitation: production image-quality cues were not_visible "
+                            "because no image pixels were sent to NIM. No positive defect was established; "
+                            "neutral zero retained and visual image quality remains unverified.")
             if not evidence:
                 evidence = "Evidence packet contained no positive cue; see per-cue visibility and structured evidence."
             answers[factor] = {"choice": choice, "confidence": None, "probabilities": {}, "evidence": evidence[:1800]}
