@@ -75,8 +75,13 @@ jobs:
                       page.evaluate("async () => { for (let y=0; y<document.body.scrollHeight; y+=700) { window.scrollTo(0,y); await new Promise(r=>setTimeout(r,180)); } window.scrollTo(0,0); }")
                       page.wait_for_timeout(1200)
                       page.screenshot(path=f"{image_id}.png", full_page=True, animations="disabled")
-                      with open(f"{image_id}.png", "rb") as image_file:
-                          image_store[image_id] = base64.b64encode(image_file.read()).decode("ascii")
+                      # Preserve the full page while bounding the image sent to local CV.
+                      with Image.open(f"{image_id}.png") as captured:
+                          captured = captured.convert("RGB")
+                          captured.thumbnail((1440, 10000))
+                          buffer = io.BytesIO()
+                          captured.save(buffer, format="JPEG", quality=82, optimize=True)
+                          image_store[image_id] = base64.b64encode(buffer.getvalue()).decode("ascii")
                       ground_truth[image_id] = page.evaluate("""() => {
                         const box = el => { const r=el.getBoundingClientRect(); return {x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),width:Math.round(r.width),height:Math.round(r.height)}; };
                         const visible = el => { const r=el.getBoundingClientRect(),s=getComputedStyle(el); return r.width>2&&r.height>2&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0; };
@@ -98,6 +103,10 @@ jobs:
           if len(image_store) != 3:
               raise SystemExit("Could not capture all three live websites: " + json.dumps(capture_errors))
           image_b64 = image_store["site_1"]
+          image_bytes = sum(len(base64.b64decode(value)) for value in image_store.values())
+          for image_id, data in ground_truth.items():
+              if data.get("loaded_image_count", 0) < 1:
+                  raise SystemExit(f"{image_id} has no loaded photographic image elements; refusing to treat it as a photo test.")
 
           def decode_and_analyze_image(image_id):
               """Resolve an image handle, decode its Base64 bytes, and return OCR/pixel features."""
@@ -254,8 +263,9 @@ jobs:
               "model": model,
               "input_mode": "User asks what is in the image; model can request local Python image-analysis tool for any of three real website screenshots by opaque image handle",
               "image_dimensions_expected": "Three full-page Chromium screenshots of real websites with photographic assets",
-              "image_bytes": len(image_bytes),
-              "base64_characters": len(image_b64),
+              "screenshot_handles": list(image_store.keys()),
+              "image_bytes_total": image_bytes,
+              "base64_characters_total": sum(len(value) for value in image_store.values()),
               "started_at": datetime.now(timezone.utc).isoformat(),
               "tool_implementation": "Three live Chromium website captures + DOM ground truth + Pillow + Tesseract OCR + OpenCV spatial layout/edge/texture/color analysis",
               "target_sites": targets, "capture_ground_truth": ground_truth, "capture_errors": capture_errors,
