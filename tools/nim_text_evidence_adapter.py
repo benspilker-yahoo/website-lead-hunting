@@ -180,7 +180,7 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
     loaded = sum(int(item.get("loaded_image_count", 0)) for item in dom.values())
     broken = {
         "state": "assessed", "severity": "severe" if failed >= 4 else "moderate" if failed else "none",
-        "source": "dom_image_load_audit",
+        "source": "script_audit",
         "evidence": (f"DOM load audit found {failed} failed visible image elements across desktop/mobile snapshots."
                      if failed else f"DOM load audit found {loaded} loaded visible image elements and no failed visible image elements."),
     }
@@ -401,11 +401,9 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         result["image_payloads_sent_to_nim"] = False
         for replicate in result.get("replicates", []):
             for factor in (replicate.get("factors") or {}).values():
-                if factor.get("source") == "screenshots":
-                    factor["source"] = "ocr_text_cv_dom"
+                factor["evidence_mode"] = "text_only_ocr_cv_dom"
             for factor in ((replicate.get("scoring") or {}).get("factors") or {}).values():
-                if factor.get("source") == "screenshots":
-                    factor["source"] = "ocr_text_cv_dom"
+                factor["evidence_mode"] = "text_only_ocr_cv_dom"
         return result
 
     review.evaluate = evaluate_with_text_audit
