@@ -656,8 +656,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             choice = factors.get(factor, "none")
             if ids and all(cue_answers.get(cid) == "not_visible" for cid in ids):
                 choice = "uncertain"
-            # Fully unobservable factors retain the production scorer's neutral result;
-            # the evidence string below explicitly marks them as unverified.
+            # Fully unobservable factors remain uncertain; the production scorer
+            # must not turn missing text-only evidence into a clean zero-point result.
             evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
                                  if cue_answers.get(cid) == "yes" and cue_evidence.get(cid))
             if ids and unseen and len(unseen) == len(ids) and not positives:
@@ -855,6 +855,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         record["visual_page_flow"] = CURRENT_AUDIT.get("visual_page_flow") or {}
         record["hero_media"] = CURRENT_AUDIT.get("hero_media") or {}
         record["signals"] = CURRENT_AUDIT.get("signals") or {}
+        record["site_checks"] = dict(record.get("site_checks") or {})
+        record["site_checks"]["copyright_footer_signal"] = CURRENT_AUDIT.get("copyright_footer_signal") or {}
         result = ORIGINAL_EVALUATE(
             record, screenshot_dir, request_key, replicate_count=replicate_count,
             audit_factor_assessments=CURRENT_AUDIT, page_flow_context=page_flow_context,
