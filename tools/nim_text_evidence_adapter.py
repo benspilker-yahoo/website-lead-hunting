@@ -275,8 +275,8 @@ def compact_evidence_packet(packet: dict) -> dict:
                     int(box[1] if len(box) > 1 else 0),
                     int(box[0] if box else 0))
         selected = sorted(words, key=word_key)[:24]
-        selected.sort(key=lambda item: ((item.get("box_px") or [0, 0])[1],
-                                        (item.get("box_px") or [0, 0])[0]))
+        selected.sort(key=lambda item: ((item.get("box_px") or [0, 0, 0, 0])[1],
+                                        (item.get("box_px") or [0, 0, 0, 0])[0]))
         metrics = view.get("pixel_metrics") or {}
         typography = view.get("typography") or {}
         compact_views[view_name] = {
@@ -475,7 +475,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
 
     def request_nim(_api_key, state, assets):
         payload, response_text = _post_text(api_key, _cue_prompt(), 8192)
-        parsed = _parse_json(response_text, lambda obj: isinstance(obj.get("cue_answers"), dict))
+        parsed = _parse_json(response_text, lambda obj: isinstance(obj, dict))
         cue_answers, cue_evidence = parsed.get("cue_answers") or {}, parsed.get("cue_evidence") or {}
         all_ids = [cue_id for group in review.CUE_QUESTIONS.values() for cue_id, _ in group]
         recovered_cues = []
