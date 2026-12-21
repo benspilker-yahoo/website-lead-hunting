@@ -1,0 +1,107 @@
+name: Import Website Quality Report dataset
+
+on:
+  push:
+    branches:
+      - experiment/website-quality-report-import
+    paths:
+      - .github/workflows/import-website-quality-report.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: website-quality-report-import
+  cancel-in-progress: false
+
+jobs:
+  download-and-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Playwright
+        run: |
+          python -m pip install --disable-pip-version-check playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Download the published CSV through Chromium
+        run: |
+          mkdir -p data/external/website-quality-report/raw
+          python - <<'PY'
+          import csv
+          import re
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+
+          downloads = Path("data/external/website-quality-report/raw")
+          target = downloads / "public_dataset.csv"
+          source_page = "https://websitequalityreport.com/downloads.php"
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page(accept_downloads=True)
+              response = page.goto(source_page, wait_until="domcontentloaded", timeout=60000)
+              if response is None or not response.ok:
+                  raise RuntimeError(f"Download page failed: {None if response is None else response.status}")
+              link = page.locator("a[href*='public_dataset.csv']").first
+              if link.count() == 0:
+                  raise RuntimeError("Could not find the public_dataset.csv download link on the official downloads page.")
+              with page.expect_download(timeout=60000) as pending:
+                  link.click()
+              download = pending.value
+              download.save_as(str(target))
+              browser.close()
+
+          if not target.exists() or target.stat().st_size < 1000:
+              raise RuntimeError("Downloaded CSV is missing or unexpectedly small.")
+
+          with target.open("r", encoding="utf-8-sig", newline="") as f:
+              reader = csv.DictReader(f)
+              headers = reader.fieldnames or []
+              rows = sum(1 for _ in reader)
+
+          if not headers or rows < 1000:
+              raise RuntimeError(f"CSV validation failed: headers={headers!r}, rows={rows}")
+
+          print(f"Downloaded {target.stat().st_size:,} bytes; {rows:,} data rows.")
+          print("Columns:", ", ".join(headers))
+          PY
+
+      - name: Write source and handling notes
+        run: |
+          cat > data/external/website-quality-report/README.md <<'EOF'
+          # Website Quality Report source data
+
+          - Source: https://websitequalityreport.com/downloads.php
+          - Raw public export: `raw/public_dataset.csv`
+          - Acquisition: downloaded from the publisher's public download page using a Playwright Chromium browser session.
+          - Dataset scope: point-in-time scan records for public websites; consult the publisher's methodology before interpreting metrics.
+          - Important limitation: the publisher says the public export removes business names and phone numbers. Website URL and other scan fields may still be present.
+          - Intended handling: preserve the raw file unchanged. Put all filtering, classification, enrichment, and current-business verification in derived files under `analysis/`; do not overwrite the raw export.
+          - Interpretation: technical quality metrics are discovery signals, not visual-design labels and not proof that a business is active or that a site is commercially unsuccessful.
+          - Attribution and context: The Website Quality Report, produced by Trevor Hunter / FOCUS. The publisher describes the report as a point-in-time research dataset and cautions against using it to shame individual businesses or assign blame to vendors.
+          EOF
+
+      - name: Commit raw dataset and provenance
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/external/website-quality-report/
+          if git diff --cached --quiet; then
+            echo "No dataset changes to commit."
+            exit 0
+          fi
+          git commit -m "Import public Website Quality Report dataset"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
