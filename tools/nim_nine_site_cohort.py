@@ -166,7 +166,7 @@ def main() -> None:
         text_packet["candidate_id"] = candidate_id
         text_packet["business_name"] = nim_candidate["business_name"]
         (review_dir / "ocr-evidence.json").write_text(
-            json.dumps(text_packet, ensure_ascii=False, indent=2) + "\\n",
+            json.dumps(text_packet, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         install_text_only_nim(text_packet, text_audit, api_key)
