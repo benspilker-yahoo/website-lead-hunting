@@ -145,18 +145,12 @@ jobs:
 
           messages = [{
               "role": "user",
-              "content": (
-                  "Inspect this image. You have a local tool named decode_and_analyze_image "
-                  "that can decode the Base64 bytes and run OCR/pixel analysis. Call the tool "
-                  "with the supplied image, then report the exact visible text, dimensions, "
-                  "and what the tool can and cannot establish. Do not claim visual capabilities "
-                  "beyond the returned tool data.\n\nBASE64_PNG:\n" + image_b64
-              )
+              "content": "What is in this image?"
           }]
           report = {
               "test": "nemotron_tool_call_base64_image_decode",
               "model": model,
-              "input_mode": "Host-held Base64 PNG addressed by opaque image handle; local Python function tool; no image input block",
+              "input_mode": "User asks what is in the image; model can request local Python image-decoding tool by opaque image handle",
               "image_dimensions_expected": [640, 320],
               "image_bytes": len(buffer.getvalue()),
               "base64_characters": len(image_b64),
@@ -236,7 +230,7 @@ jobs:
               report["expected_text_recovered_by_tool"] = any(
                   "NIM TOOL TEST" in r.get("ocr_text", "").upper() for r in tool_results
               )
-              report["success"] = bool(report["tool_executed"] and report["expected_text_recovered_by_tool"])
+              report["success"] = bool(report["tool_executed"] and report["expected_text_recovered_by_tool"] and report.get("assistant_reply", "").strip())
           except HTTPError as exc:
               report.update({"success": False, "http_status": exc.code,
                              "response_body": exc.read().decode("utf-8", errors="replace")[:3000]})
