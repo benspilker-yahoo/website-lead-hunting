@@ -478,7 +478,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             parsed[key] = item
         for key in ("visual_gap_severity", "text_legibility_severity",
                     "mobile_compression_severity", "placeholder_severity"):
-            item = dict(parsed.get(key) or {})
+            item = cue_object(parsed.get(key))
             item["choice"] = norm_severity(item.get("choice"))
             item["evidence"] = str(item.get("evidence") or "").strip()
             if not item["evidence"]:
