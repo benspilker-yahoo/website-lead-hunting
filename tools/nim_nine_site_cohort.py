@@ -107,11 +107,16 @@ def main() -> None:
         capture_dir, capture_manifest = production_capture.capture_nim_screenshots_fresh(
             ROOT, candidate_id, source_candidate, review_dir
         )
-        capture_by_view = {
-            str(item.get("view")): item
-            for item in capture_manifest.get("images", [])
-            if isinstance(item, dict)
-        }
+        capture_by_view = {}
+        for item in capture_manifest.get("images", []):
+            if not isinstance(item, dict):
+                continue
+            raw_view = str(item.get("view") or "")
+            viewport = str(item.get("viewport") or "")
+            key = (f"{viewport}_{raw_view}" if raw_view in {"top", "mid", "lower", "bottom"}
+                   else raw_view)
+            if key:
+                capture_by_view[key] = item
 
         nim_input_dir = review_dir / "production-nim-seven-view-input"
         nim_input_dir.mkdir(parents=True, exist_ok=True)
@@ -125,7 +130,12 @@ def main() -> None:
             target_image = nim_input_dir / f"{view}.jpg"
             shutil.copy2(source_image, target_image)
             metadata = dict(capture_by_view.get(view) or {})
-            metadata.update({"view": view, "path": str(target_image)})
+            if view == "desktop_scroll":
+                metadata.update({"view": "desktop_scroll", "viewport": "desktop"})
+            else:
+                viewport, base_view = view.split("_", 1)
+                metadata.update({"view": base_view, "viewport": viewport})
+            metadata["path"] = str(target_image)
             selected_manifest_images.append(metadata)
 
         # Deliberately pass a minimal candidate record. Human review labels,
