@@ -165,6 +165,11 @@ def main() -> None:
         )
         text_packet["candidate_id"] = candidate_id
         text_packet["business_name"] = nim_candidate["business_name"]
+        text_packet["capture_metadata"] = {
+            "capture_coverage": capture_manifest.get("capture_coverage") or {},
+            "mobile_navigation_audit": capture_manifest.get("mobile_navigation_audit") or {},
+            "desktop_scroll_capture": capture_manifest.get("desktop_scroll_capture") or {},
+        }
         (review_dir / "ocr-evidence.json").write_text(
             json.dumps(text_packet, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -281,7 +286,6 @@ def main() -> None:
         "evidence_mode": "text_only_ocr_cv_dom",
         "text_model_request_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
         "chatgpt_scorecards_or_audit_evidence_sent_to_nim": False,
-        "image_payloads_sent_to_nim": False,
         "human_labels_sent_to_nim": False,
         "source_images_preserved": 18,
         "site_count": len(site_results),
@@ -303,6 +307,7 @@ def main() -> None:
         f"- Three replicates/site: {len(NIM_VIEWS)} OCR/CV/DOM views per site; no image payloads sent to NIM",
         "- ChatGPT scorecards/audit evidence sent to NIM: No",
         "- Human labels sent to NIM: No",
+        "- Image payloads sent to NIM: No",
         "",
         "| Site | Score / 100 | NIM verdict | Replicate scores |",
         "|---|---:|---|---|",
