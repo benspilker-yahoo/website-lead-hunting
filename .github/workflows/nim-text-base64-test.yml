@@ -241,7 +241,7 @@ jobs:
 
           messages = [{
               "role": "user",
-              "content": "What is in this image?"
+              "content": "Evaluate this website screenshot as a web designer. First call the local image-analysis tool and use its OCR bounding boxes, 4x4 spatial grid, horizontal-band metrics, candidate visual-region boxes, color/saturation distribution, edge density, and typography measurements. Then give a grounded critique under these headings: (1) layout and section structure, (2) visual hierarchy and typography, (3) spacing, alignment, and balance, (4) imagery and visual assets, (5) three specific improvements. Distinguish measured observations from inferences. The screenshot contains CSS-rendered illustrative panels rather than actual photographs, so do not claim to identify photo subjects. Say explicitly what the available tools cannot determine."
           }]
           report = {
               "test": "nemotron_tool_call_base64_image_decode",
@@ -326,7 +326,9 @@ jobs:
               report["expected_text_recovered_by_tool"] = any(
                   "NORTHSTAR" in r.get("ocr_text", "").upper() for r in tool_results
               )
-              report["success"] = bool(report["tool_executed"] and report["expected_text_recovered_by_tool"] and report.get("assistant_reply", "").strip())
+              reply_lower = report.get("assistant_reply", "").lower()
+              report["design_critique_sections_present"] = all(term in reply_lower for term in ["layout", "hierarchy", "spacing", "imagery"])
+              report["success"] = bool(report["tool_executed"] and report["expected_text_recovered_by_tool"] and report.get("assistant_reply", "").strip() and report["design_critique_sections_present"])
           except HTTPError as exc:
               report.update({"success": False, "http_status": exc.code,
                              "response_body": exc.read().decode("utf-8", errors="replace")[:3000]})
