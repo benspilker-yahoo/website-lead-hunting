@@ -42,6 +42,8 @@ jobs:
           from urllib.request import Request, urlopen
           from PIL import Image, ImageStat, ImageDraw, ImageFont
           import pytesseract
+          import cv2
+          import numpy as np
           from pytesseract import Output
           from playwright.sync_api import sync_playwright
 
@@ -134,6 +136,65 @@ jobs:
                           {"rgb": list(color), "approx_share": round(count / (120 * 60), 3)}
                           for color, count in colors.most_common(6)
                       ]
+                      # Computer-vision layout profile: coarse spatial structure, whitespace,
+                      # visual density, color distribution, and OCR-derived typography hierarchy.
+                      arr = np.asarray(im)
+                      cv_img = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+                      gray_cv = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
+                      edges = cv2.Canny(gray_cv, 70, 150)
+                      hsv = cv2.cvtColor(cv_img, cv2.COLOR_BGR2HSV)
+                      grid = []
+                      rows, cols = 4, 4
+                      for gy in range(rows):
+                          for gx in range(cols):
+                              x0, x1 = gx * width // cols, (gx + 1) * width // cols
+                              y0, y1 = gy * height // rows, (gy + 1) * height // rows
+                              tile = arr[y0:y1, x0:x1]
+                              tile_edges = edges[y0:y1, x0:x1]
+                              tile_hsv = hsv[y0:y1, x0:x1]
+                              grid.append({
+                                  "cell": [gy, gx],
+                                  "edge_density": round(float(np.mean(tile_edges > 0)), 4),
+                                  "mean_saturation": round(float(np.mean(tile_hsv[:, :, 1])), 1),
+                                  "brightness": round(float(np.mean(tile_hsv[:, :, 2])), 1),
+                                  "color_stddev": round(float(np.mean(np.std(tile.astype(np.float32), axis=(0, 1)))), 1)
+                              })
+                      bands = []
+                      for i in range(12):
+                          y0, y1 = i * height // 12, (i + 1) * height // 12
+                          bands.append({
+                              "vertical_band": i,
+                              "edge_density": round(float(np.mean(edges[y0:y1, :] > 0)), 4),
+                              "mean_saturation": round(float(np.mean(hsv[y0:y1, :, 1])), 1),
+                              "brightness": round(float(np.mean(hsv[y0:y1, :, 2])), 1)
+                          })
+                      # Detect large visually distinct blocks; these are candidate image/card/hero regions,
+                      # not semantic image labels.
+                      small = cv2.resize(gray_cv, (min(360, width), max(1, int(height * min(360, width) / width))))
+                      blur = cv2.GaussianBlur(small, (9, 9), 0)
+                      local_detail = cv2.absdiff(small, blur)
+                      _, mask = cv2.threshold(local_detail, 12, 255, cv2.THRESH_BINARY)
+                      contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                      candidate_regions = []
+                      scale_x = width / small.shape[1]
+                      scale_y = height / small.shape[0]
+                      for contour in sorted(contours, key=cv2.contourArea, reverse=True)[:18]:
+                          x, y, w, h = cv2.boundingRect(contour)
+                          if w * h >= (small.shape[0] * small.shape[1] * 0.008):
+                              candidate_regions.append({
+                                  "box_px": [round(x * scale_x), round(y * scale_y), round(w * scale_x), round(h * scale_y)],
+                                  "area_share": round((w * h) / (small.shape[0] * small.shape[1]), 3),
+                                  "aspect_ratio": round(w / max(h, 1), 2)
+                              })
+                      # Infer text hierarchy from OCR box heights and widths.
+                      text_heights = [w["box_px"][3] for w in words]
+                      typography = {
+                          "median_word_height_px": round(float(np.median(text_heights)), 1) if text_heights else 0,
+                          "largest_word_height_px": max(text_heights) if text_heights else 0,
+                          "large_text_word_count": sum(1 for h in text_heights if h >= max(18, (np.median(text_heights) * 1.7 if text_heights else 18))),
+                          "small_text_word_count": sum(1 for h in text_heights if h <= 12),
+                          "ocr_alignment_boxes": [w["box_px"] for w in words[:100]]
+                      }
                       gray = im.convert("L")
                       stats = ImageStat.Stat(gray)
                       return {
@@ -148,7 +209,16 @@ jobs:
                           "mean_brightness_0_255": round(stats.mean[0], 1),
                           "brightness_stddev": round(stats.stddev[0], 1),
                           "dominant_colors": palette,
-                          "analysis_limits": "OCR and basic pixel statistics only; no semantic object recognition; screenshot includes CSS-rendered illustrative image panels, not photographic assets."
+                          "layout_cv": {
+                              "grid_4x4": grid,
+                              "horizontal_bands_12": bands,
+                              "candidate_visual_regions": candidate_regions,
+                              "typography_hierarchy": typography,
+                              "overall_edge_density": round(float(np.mean(edges > 0)), 4),
+                              "overall_mean_saturation": round(float(np.mean(hsv[:, :, 1])), 1),
+                              "estimated_low_detail_share": round(float(np.mean(local_detail < 8)), 4)
+                          },
+                          "analysis_limits": "Computer vision measures spatial density, color, edges, candidate visual blocks, and OCR text geometry. It does not semantically recognize objects or determine what a photograph depicts."
                       }
               except Exception as exc:
                   return {"error": type(exc).__name__ + ": " + str(exc)[:500]}
