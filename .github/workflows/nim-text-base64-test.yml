@@ -39,7 +39,7 @@ jobs:
           from datetime import datetime, timezone
           from urllib.error import HTTPError, URLError
           from urllib.request import Request, urlopen
-          from PIL import Image, ImageStat
+          from PIL import Image, ImageStat, ImageDraw, ImageFont
           import pytesseract
           from pytesseract import Output
 
@@ -51,24 +51,27 @@ jobs:
 
           # Small deterministic test image. The tool receives its Base64 text and
           # performs the actual byte decoding and pixel/OCR analysis locally.
-          from PIL import ImageDraw
-          image = Image.new("RGB", (480, 240), "white")
+          image = Image.new("RGB", (640, 320), "white")
           draw = ImageDraw.Draw(image)
-          draw.rectangle((12, 12, 467, 227), outline="#18324f", width=5)
-          draw.rectangle((30, 30, 450, 90), fill="#e8f0fa")
-          draw.text((48, 49), "NIM TOOL TEST", fill="#18324f")
-          draw.text((48, 125), "Website preview", fill="#222222")
-          draw.text((48, 165), "Call the decoder to inspect this image.", fill="#444444")
+          font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
+          body_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
+          draw.rectangle((12, 12, 627, 307), outline="#18324f", width=5)
+          draw.rectangle((30, 30, 610, 105), fill="#e8f0fa")
+          draw.text((48, 43), "NIM TOOL TEST", fill="#18324f", font=font)
+          draw.text((48, 145), "Website preview", fill="#222222", font=body_font)
+          draw.text((48, 205), "Call the decoder to inspect this image.", fill="#444444", font=body_font)
           buffer = io.BytesIO()
           image.save(buffer, format="PNG", optimize=True)
           image_b64 = base64.b64encode(buffer.getvalue()).decode("ascii")
 
-          def decode_and_analyze_image(image_base64):
-              """Decode Base64 image bytes and return OCR and pixel-level features."""
-              if not isinstance(image_base64, str) or len(image_base64) > 5_000_000:
-                  return {"error": "image_base64 must be a string no larger than 5 MB."}
+          image_store = {"screenshot_1": image_b64}
+
+          def decode_and_analyze_image(image_id):
+              """Resolve an image handle, decode its Base64 bytes, and return OCR/pixel features."""
+              if image_id not in image_store:
+                  return {"error": "Unknown image_id. Available image handles: screenshot_1."}
               try:
-                  raw = base64.b64decode(image_base64, validate=True)
+                  raw = base64.b64decode(image_store[image_id], validate=True)
                   if len(raw) > 4_000_000:
                       return {"error": "Decoded image exceeds the 4 MB safety limit."}
                   with Image.open(io.BytesIO(raw)) as source:
@@ -128,13 +131,13 @@ jobs:
               "type": "function",
               "function": {
                   "name": "decode_and_analyze_image",
-                  "description": "Decode a Base64-encoded image and inspect its actual pixels locally. Returns OCR text with bounding boxes, image dimensions, brightness, and dominant colors. Use this tool when the user provides Base64 image data.",
+                  "description": "Decode the host-held screenshot referenced by image_id and inspect its actual pixels locally. Returns OCR text with bounding boxes, image dimensions, brightness, and dominant colors. Call with image_id=screenshot_1; image bytes are stored by the host and must not be sent as tool arguments.",
                   "parameters": {
                       "type": "object",
                       "properties": {
-                          "image_base64": {"type": "string", "description": "Raw Base64 image bytes, without a data URL prefix."}
+                          "image_id": {"type": "string", "enum": ["screenshot_1"], "description": "Opaque handle for the screenshot already held by the host. Pass screenshot_1; do not reproduce image bytes."}
                       },
-                      "required": ["image_base64"],
+                      "required": ["image_id"],
                       "additionalProperties": False
                   }
               }
@@ -153,8 +156,8 @@ jobs:
           report = {
               "test": "nemotron_tool_call_base64_image_decode",
               "model": model,
-              "input_mode": "Base64 PNG as ordinary text; local Python function tool; no image input block",
-              "image_dimensions_expected": [480, 240],
+              "input_mode": "Host-held Base64 PNG addressed by opaque image handle; local Python function tool; no image input block",
+              "image_dimensions_expected": [640, 320],
               "image_bytes": len(buffer.getvalue()),
               "base64_characters": len(image_b64),
               "started_at": datetime.now(timezone.utc).isoformat(),
@@ -196,7 +199,7 @@ jobs:
                   else:
                       try:
                           args = json.loads(function.get("arguments") or "{}")
-                          result = decode_and_analyze_image(args.get("image_base64", ""))
+                          result = decode_and_analyze_image(args.get("image_id", ""))
                       except Exception as exc:
                           result = {"error": "Tool argument error: " + str(exc)[:500]}
                   tool_results.append(result)
@@ -206,6 +209,8 @@ jobs:
                       "content": json.dumps(result, separators=(",", ":"))
                   })
               report["local_tool_results"] = tool_results
+          # Verify OCR independently in the runner so model tool-call quality and OCR quality are separable.
+          report["runner_ocr_self_test"] = decode_and_analyze_image("screenshot_1")
 
               if tool_calls:
                   status2, second = post({
