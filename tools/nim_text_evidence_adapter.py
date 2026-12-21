@@ -430,8 +430,18 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                    "not_applicable": "none", "unknown": "none"}
         return aliases.get(choice, "none")
 
+    def cue_object(value):
+        if isinstance(value, dict):
+            return dict(value)
+        if value is None:
+            return {}
+        return {"choice": value}
+
     def norm_project_timing(item):
-        item = dict(item or {})
+        if not isinstance(item, dict):
+            item = {"top_examples": item} if item is not None else {}
+        else:
+            item = dict(item)
         raw = str(item.get("top_examples") or "").casefold().strip().replace("-", "_").replace(" ", "_")
         aliases = {"none": "none", "zero": "none", "0": "none", "no": "none", "one": "one",
                    "single": "one", "1": "one", "one_example": "one", "multiple": "multiple",
@@ -449,7 +459,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         for key in ("mobile_overflow", "image_text_obstruction", "large_blank_section_gap",
                     "visual_palette_overload", "sticky_navigation_overlap",
                     "service_card_density", "dated_service_icon_grid"):
-            item = dict(parsed.get(key) or {})
+            item = cue_object(parsed.get(key))
             item["choice"] = norm_bool(item.get("choice"))
             item["evidence"] = str(item.get("evidence") or "").strip()
             if not item["evidence"]:
