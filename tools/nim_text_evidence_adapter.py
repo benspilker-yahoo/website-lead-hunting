@@ -78,8 +78,8 @@ def _image_features(path: Path) -> dict:
         stats = ImageStat.Stat(image.convert("L"))
         return {
             "view": path.stem, "dimensions_px": [width, height],
-            "ocr_text": " ".join(item["text"] for item in words),
-            "ocr_word_count": len(words), "ocr_words": words[:220],
+            "ocr_text": " ".join(item["text"] for item in words)[:6000],
+            "ocr_word_count": len(words), "ocr_words": words[:100],
             "ocr_mean_confidence": round(float(np.mean([w["confidence"] for w in words])), 1) if words else 0,
             "typography": {
                 "median_word_height_px": round(float(np.median(heights)), 1) if heights else 0,
@@ -113,7 +113,7 @@ def _dom_snapshot(page) -> dict:
         x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),
         width:Math.round(r.width),height:Math.round(r.height) }; };
       const text = el => (el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,240);
-      const images=[...document.images].filter(visible).slice(0,120).map(i=>({
+      const images=[...document.images].filter(visible).slice(0,80).map(i=>({
         alt:i.alt||'',src:(i.currentSrc||i.src||'').split('?')[0].slice(0,240),
         naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight,
         rendered:box(i),objectFit:getComputedStyle(i).objectFit,
@@ -121,21 +121,21 @@ def _dom_snapshot(page) -> dict:
       }));
       const backgrounds=[...document.querySelectorAll('body *')].filter(visible).map(e=>({
         e,s:getComputedStyle(e)})).filter(x=>x.s.backgroundImage&&x.s.backgroundImage!=='none')
-        .slice(0,100).map(x=>({tag:x.e.tagName,className:String(x.e.className||'').slice(0,100),
+        .slice(0,60).map(x=>({tag:x.e.tagName,className:String(x.e.className||'').slice(0,100),
           backgroundImage:x.s.backgroundImage.slice(0,300),backgroundSize:x.s.backgroundSize,box:box(x.e)}));
       const headings=[...document.querySelectorAll('h1,h2,h3,h4')].filter(visible).slice(0,100).map(e=>({
         tag:e.tagName,text:text(e),box:box(e),fontSize:getComputedStyle(e).fontSize,
         fontWeight:getComputedStyle(e).fontWeight,color:getComputedStyle(e).color}));
       const navs=[...document.querySelectorAll('header nav,nav,[role=navigation]')].filter(visible).slice(0,20).map(e=>({
         text:text(e),box:box(e),links:[...e.querySelectorAll('a,button')].filter(visible).slice(0,40).map(a=>({text:text(a),box:box(a)}))}));
-      const links=[...document.querySelectorAll('a,button,input,textarea,select')].filter(visible).slice(0,160).map(e=>({
+      const links=[...document.querySelectorAll('a,button,input,textarea,select')].filter(visible).slice(0,100).map(e=>({
         tag:e.tagName,text:text(e),href:e.href||'',type:e.type||'',box:box(e),
         fontSize:getComputedStyle(e).fontSize,color:getComputedStyle(e).color,
         background:getComputedStyle(e).backgroundColor}));
-      const sections=[...document.querySelectorAll('main>*,main section,body>section,footer')].filter(visible).slice(0,80).map(e=>({
+      const sections=[...document.querySelectorAll('main>*,main section,body>section,footer')].filter(visible).slice(0,60).map(e=>({
         tag:e.tagName,id:e.id||'',className:String(e.className||'').slice(0,100),
         text:text(e),box:box(e),background:getComputedStyle(e).backgroundColor}));
-      const allText=(document.body.innerText||'').replace(/\s+/g,' ').slice(0,18000);
+      const allText=(document.body.innerText||'').replace(/\s+/g,' ').slice(0,9000);
       return {title:document.title,url:location.href,viewport:{width:innerWidth,height:innerHeight},
         document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
         body_background:getComputedStyle(document.body).backgroundColor,body_text:allText,
