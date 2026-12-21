@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,6 +28,47 @@ SOURCE_NAME = "lead-hunt-chatgpt-chunk-trial-20261219-nine-site-r1-50563107733"
 NIM_VIEWS = tuple(production_nim.SEVEN_VIEWS)
 PROTOCOL = production_nim.RESULT_PROTOCOL
 MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+
+
+
+def evaluate_candidate_with_service_retries(candidate_dir: Path, api_key: str) -> dict:
+    """Retry a whole site when the production evaluator exhausts its own request retries.
+
+    The production evaluator is imported unchanged. Its internal four-attempt
+    policy remains authoritative; this outer layer only recovers from transient
+    NIM service/transport failures that escape it.
+    """
+    delays = (45, 90, 180, 240)
+    for attempt in range(len(delays) + 1):
+        try:
+            return production_nim.evaluate_candidate(
+                candidate_dir, api_key, replicate_count=3, view_mode="seven"
+            )
+        except Exception as exc:
+            message = str(exc).casefold()
+            transient = any(token in message for token in (
+                "http 429", "http 500", "http 502", "http 503", "http 504",
+                "connection failed", "connection reset", "timed out",
+                "temporarily unavailable", "remote end closed",
+            ))
+            if not transient or attempt >= len(delays):
+                raise
+            retry_after_match = re.search(r"retry-after=(\\d+)", message)
+            retry_after = int(retry_after_match.group(1)) if retry_after_match else 0
+            delay = min(max(delays[attempt], retry_after), 300)
+            print(
+                json.dumps({
+                    "event": "nim_transient_service_retry",
+                    "attempt": attempt + 1,
+                    "next_attempt": attempt + 2,
+                    "max_attempts": len(delays) + 1,
+                    "delay_seconds": delay,
+                    "error": str(exc),
+                }),
+                flush=True,
+            )
+            time.sleep(delay)
+    raise RuntimeError("NIM evaluation retry loop ended unexpectedly.")
 
 
 def main() -> None:
@@ -115,9 +158,7 @@ def main() -> None:
 
         # Production implementation owns v9 cue prompts, factor scoring,
         # supplemental NIM calibration calls, replicate aggregation and floors.
-        nim_result = production_nim.evaluate_candidate(
-            nim_input_dir, api_key, replicate_count=3, view_mode="seven"
-        )
+        nim_result = evaluate_candidate_with_service_retries(nim_input_dir, api_key)
         if nim_result.get("method_version") != PROTOCOL:
             raise SystemExit(f"{site_id}: unexpected NIM protocol {nim_result.get('method_version')!r}.")
         if nim_result.get("views_used") != list(NIM_VIEWS):
