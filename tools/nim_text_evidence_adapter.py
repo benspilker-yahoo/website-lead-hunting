@@ -135,7 +135,7 @@ def _dom_snapshot(page) -> dict:
       const sections=[...document.querySelectorAll('main>*,main section,body>section,footer')].filter(visible).slice(0,80).map(e=>({
         tag:e.tagName,id:e.id||'',className:String(e.className||'').slice(0,100),
         text:text(e),box:box(e),background:getComputedStyle(e).backgroundColor}));
-      const allText=(document.body.innerText||'').replace(/\\s+/g,' ').slice(0,18000);
+      const allText=(document.body.innerText||'').replace(/\s+/g,' ').slice(0,18000);
       return {title:document.title,url:location.href,viewport:{width:innerWidth,height:innerHeight},
         document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
         body_background:getComputedStyle(document.body).backgroundColor,body_text:allText,
