@@ -316,7 +316,7 @@ def _cue_prompt() -> str:
     }
     return (
         "Assess this local-business website using the production Lead Finder visual-only-v9.24 cue inventory below. "
-        "The input is a structured text-only evidence packet from seven desktop/mobile captures: Tesseract OCR words "
+        "The input is a structured text-only evidence packet from exactly these seven capture views: desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, desktop_scroll. Browser DOM snapshots are named desktop and mobile. Cite only those exact keys in cue_evidence; never invent desktop_bottom_text_detail, mobile_bottom_text_detail, or any other view. The packet contains Tesseract OCR words "
         "with coordinates/confidence, local CV measurements, and browser DOM ground truth. No images are attached. "
         "Use the exact production cue IDs and question meanings. For each cue answer yes, no, or not_visible. "
         "A no requires evidence that the relevant feature was measured/visible and absent. Use not_visible if OCR/DOM/CV "
@@ -355,6 +355,10 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         if missing:
             raise ValueError("NIM omitted production cue IDs: " + ", ".join(missing[:12]))
         for cue_id in all_ids:
+            evidence_text = str(cue_evidence.get(cue_id) or "").casefold()
+            if any(token in evidence_text for token in ("desktop_bottom_text_detail", "mobile_bottom_text_detail",
+                                                         "desktop_bottom_view", "mobile_bottom_view")):
+                raise ValueError("Invalid cue evidence: NIM cited an unavailable capture view; use the exact seven-view keys.")
             choice = str(cue_answers[cue_id]).casefold().strip()
             if choice not in {"yes", "no", "not_visible"}:
                 raise ValueError(f"Invalid choice for {cue_id}")
@@ -408,7 +412,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         ids = ("fixed_width_desktop", "constrained_column_desktop", "small_body_text",
                "dense_paragraphs", "mobile_horizontal_clipping", "horizontal_scroll_needed",
                "mobile_navigation_clipped")
-        prompt = ("Independently reassess these production cues from the same text-only OCR/DOM/CV evidence. "
+        prompt = ("Independently reassess these production cues from the same text-only OCR/DOM/CV evidence. Cite only desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, desktop_scroll or DOM snapshots desktop/mobile. "
                   "Return JSON cue_answers and cue_evidence for each ID; yes/no/not_visible only. "
                   "Do not infer unsupported image details.\nIDs: " + json.dumps(ids) +
                   "\nEvidence:\n" + _evidence_text())
@@ -489,7 +493,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     def request_calibration(_api_key, state, assets):
         prompt = (
             "Apply the exact production v9.24 supplemental calibration questions to this text-only evidence packet. "
-            "Return JSON only. Allowed values are strict enums: project_timing.top_examples=none|one|multiple|unclear; "
+            "Return JSON only. Evidence can refer only to the exact capture views desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, desktop_scroll and DOM snapshots desktop/mobile; do not cite unavailable bottom-detail views. Allowed values are strict enums: project_timing.top_examples=none|one|multiple|unclear; "
             "project_timing.mid_new_gallery=yes|no|unclear; project_timing.substantial_content_precedes=yes|no|unclear; "
             "all boolean cue choices=yes|no|unclear; severity cue choices=none|minor|moderate|severe. "
             "project_timing counts distinct supporting project photos in top views, not a hero or before/after slider; "
