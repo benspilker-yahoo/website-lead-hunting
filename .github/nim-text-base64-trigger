@@ -1,1 +1,1 @@
-Retry OCR with host-side image handle to avoid Base64 tool-argument truncation.
+Retry after fixing OCR self-test indentation; use host-side screenshot handle.
