@@ -260,10 +260,20 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
             if 1900 <= year <= date.today().year + 1:
                 footer_years.add(year)
                 footer_evidence.append(f"{viewport} footer visibly displays {value}")
+    # Supplement semantic footer extraction with OCR from the lower/scroll views;
+    # require an explicit copyright marker so ordinary project dates are ignored.
+    for view_name in ("desktop_lower", "mobile_lower", "desktop_scroll"):
+        view_text = str((per_view.get(view_name) or {}).get("ocr_text") or "")
+        matches = re.findall(r"(?:©|\bcopyright\b)\s*(?:©\s*)?((?:19|20)\d{2})", view_text, flags=re.I)
+        for value in matches:
+            year = int(value)
+            if 1900 <= year <= date.today().year + 1:
+                footer_years.add(year)
+                footer_evidence.append(f"{view_name} OCR visibly displays copyright year {value}")
     current_year = date.today().year
     copyright_signal = {
-        "status": "assessed" if footer_years else "not_found_in_footer",
-        "source": "dom_footer_text",
+        "status": "assessed" if footer_years else "not_found_in_footer_or_lower_views",
+        "source": "dom_footer_text_and_lower_view_ocr",
         "current_year": current_year,
         "displayed_years": sorted(footer_years),
         "older_years": sorted(year for year in footer_years if current_year - year > 2),
