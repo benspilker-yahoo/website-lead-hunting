@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Text-only NIM adapter for the production v9.24 Lead Finder rubric.
+"""Multimodal NIM adapter for the production Lead Finder rubric.
 
-Screenshots stay local. Tesseract, OpenCV, Pillow and Playwright produce a
-structured OCR/layout/DOM evidence packet. Only that text packet is sent to NIM.
-The production cue inventory, factor scorer, aggregation and calibrated floors
-remain imported from the production checkout.
+Actual seven-view screenshots are sent to NVIDIA Nemotron Super VL as image
+payloads. OCR, computer-vision measurements and browser DOM facts remain
+attached as supporting structured evidence. Production cue inventory, factor
+scoring and replicate aggregation remain imported from the production checkout.
 """
 from __future__ import annotations
 
@@ -25,9 +25,11 @@ from pytesseract import Output
 from playwright.sync_api import sync_playwright
 
 API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
-# This request ID was verified with text-only messages/tool calls. No image_url
-# parts are ever included in requests from this module.
+# NVIDIA Nemotron Super VL accepts image_url data URLs; the benchmark sends the seven
+# exact production screenshot views as image payloads alongside structured evidence.
 TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+NIM_VIEW_ORDER = ("desktop_top", "desktop_mid", "desktop_lower", "mobile_top",
+                  "mobile_mid", "mobile_lower", "desktop_scroll")
 CURRENT_PACKET: dict = {}
 CURRENT_RAW_PACKET: dict = {}
 CURRENT_EVIDENCE_TEXT: str = ""
@@ -311,8 +313,8 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         "signals": signals,
     }
     packet = {
-        "evidence_mode": "text_only_ocr_cv_dom",
-        "screenshots_sent_to_nim": False,
+        "evidence_mode": "multimodal_screenshots_plus_ocr_cv_dom",
+        "screenshots_sent_to_nim": True,
         "views": per_view,
         "browser_dom_ground_truth": dom,
         "interpretation_rules": [
@@ -412,7 +414,7 @@ def compact_evidence_packet(packet: dict) -> dict:
         compact_dom[viewport] = item
     return {
         "evidence_mode": packet.get("evidence_mode"),
-        "screenshots_sent_to_nim": False,
+        "screenshots_sent_to_nim": True,
         "candidate_id": packet.get("candidate_id"),
         "business_name": packet.get("business_name"),
         "capture_metadata": packet.get("capture_metadata") or {},
@@ -446,55 +448,72 @@ def compact_card_evidence_text() -> str:
                       ensure_ascii=False, separators=(",", ":"))
 
 
-def _post_text(api_key: str, prompt: str, max_tokens: int = 8192) -> tuple[dict, str]:
-    body = {
-        "model": TEXT_MODEL,
-        "messages": [{"role": "system", "content": "You are a careful website assessment model. You receive text-only OCR, browser DOM facts, and numeric computer-vision measurements. You receive no screenshots or image payloads. Never claim to see a photo or pixel detail not represented in the evidence. Return valid JSON only."},
-                     {"role": "user", "content": prompt}],
-        "temperature": 0, "top_p": 1, "max_tokens": max_tokens,
-        "stream": False, "chat_template_kwargs": {"enable_thinking": False},
-    }
+def _vision_content(prompt: str, state: dict, assets: dict) -> tuple[list[dict], list[str]]:
+    """Attach the exact screenshot assets loaded by the production evaluator."""
+    screenshots = state.get("screenshots") or {}
+    names = [name for name in NIM_VIEW_ORDER if name in screenshots]
+    names.extend(name for name in screenshots if name not in names)
+    if not names:
+        raise ValueError("Multimodal NIM request has no screenshot views.")
+    content = [{"type": "text", "text": prompt}]
+    for name in names:
+        ref = screenshots[name]
+        encoded = (assets.get(ref) or {}).get("data_base64")
+        if not isinstance(encoded, str) or not encoded:
+            raise ValueError(f"Multimodal NIM request is missing screenshot bytes for {name}.")
+        content.append({"type": "text", "text": f"Actual website screenshot: {name}"})
+        content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + encoded}})
+    return content, names
+
+
+def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
+               state: dict | None = None, assets: dict | None = None) -> tuple[dict, str]:
+    image_names = []
+    if state is not None and assets is not None:
+        user_content, image_names = _vision_content(prompt, state, assets)
+        system_content = ("You are a careful multimodal website assessment model. Inspect the actual website screenshots. "
+                          "Use OCR, browser DOM facts and numeric CV measurements as supporting evidence. Cite exact supplied view names and visible details. Never invent details.")
+    else:
+        user_content = prompt
+        system_content = "Use only the evidence supplied in the user message and do not invent visual details."
+    body = {"model": TEXT_MODEL,
+            "messages": [{"role": "system", "content": system_content}, {"role": "user", "content": user_content}],
+            "temperature": 0, "top_p": 1, "max_tokens": max_tokens,
+            "stream": False, "chat_template_kwargs": {"enable_thinking": False}}
     req = Request(API_URL, data=json.dumps(body).encode("utf-8"), headers={
         "Authorization": "Bearer " + api_key, "Content-Type": "application/json", "Accept": "application/json",
     }, method="POST")
     request_started = time.monotonic()
-    print(json.dumps({
-        "event": "nim_text_request_started",
-        "model": TEXT_MODEL,
-        "timeout_seconds": 90,
-        "prompt_chars": len(prompt),
-        "evidence_chars": len(CURRENT_EVIDENCE_TEXT),
-    }), flush=True)
+    print(json.dumps({"event": "nim_multimodal_request_started", "model": TEXT_MODEL,
+                      "timeout_seconds": 180, "prompt_chars": len(prompt),
+                      "evidence_chars": len(CURRENT_EVIDENCE_TEXT), "image_views": image_names,
+                      "image_count": len(image_names), "multimodal": bool(image_names)}), flush=True)
     try:
-        with urlopen(req, timeout=90) as response:
+        with urlopen(req, timeout=180) as response:
             payload = json.loads(response.read().decode("utf-8", errors="replace"))
-        print(json.dumps({
-            "event": "nim_text_request_completed",
-            "elapsed_seconds": round(time.monotonic() - request_started, 1),
-            "model": payload.get("model") or TEXT_MODEL,
-            "prompt_tokens": (payload.get("usage") or {}).get("prompt_tokens"),
-            "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
-        }), flush=True)
+        print(json.dumps({"event": "nim_multimodal_request_completed",
+                          "elapsed_seconds": round(time.monotonic() - request_started, 1),
+                          "model": payload.get("model") or TEXT_MODEL,
+                          "prompt_tokens": (payload.get("usage") or {}).get("prompt_tokens"),
+                          "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
+                          "image_count": len(image_names)}), flush=True)
     except HTTPError as exc:
-        print(json.dumps({"event": "nim_text_request_failed", "elapsed_seconds": round(time.monotonic() - request_started, 1), "failure_type": "http", "status_code": exc.code}), flush=True)
         retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
         hint = f"; retry-after={retry_after}" if retry_after.isdigit() else ""
-        raise RuntimeError(f"NVIDIA NIM text-only request returned HTTP {exc.code}{hint}; response body suppressed.") from None
+        raise RuntimeError(f"NVIDIA NIM multimodal request returned HTTP {exc.code}{hint}; response body suppressed.") from None
     except TimeoutError:
-        print(json.dumps({"event": "nim_text_request_failed", "elapsed_seconds": round(time.monotonic() - request_started, 1), "failure_type": "timeout", "timeout_seconds": 90}), flush=True)
-        raise RuntimeError("NVIDIA NIM text-only request timed out after 90 seconds.") from None
+        raise RuntimeError("NVIDIA NIM multimodal request timed out after 180 seconds.") from None
     except URLError as exc:
-        print(json.dumps({"event": "nim_text_request_failed", "elapsed_seconds": round(time.monotonic() - request_started, 1), "failure_type": "connection", "reason_type": type(exc.reason).__name__}), flush=True)
-        raise RuntimeError(f"NVIDIA NIM text-only connection failed ({type(exc.reason).__name__}).") from None
+        raise RuntimeError(f"NVIDIA NIM multimodal connection failed ({type(exc.reason).__name__}).") from None
     choices = payload.get("choices") or []
     if not choices:
-        raise ValueError("NVIDIA NIM text-only response contained no completion.")
-    text = (choices[0].get("message") or {}).get("content") or ""
-    if isinstance(text, list):
-        text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
-    if not isinstance(text, str):
-        raise ValueError("NVIDIA NIM text-only response content was not text.")
-    return payload, text
+        raise ValueError("NVIDIA NIM multimodal response contained no completion.")
+    response_text = (choices[0].get("message") or {}).get("content") or ""
+    if isinstance(response_text, list):
+        response_text = "".join(part.get("text", "") for part in response_text if isinstance(part, dict))
+    if not isinstance(response_text, str):
+        raise ValueError("NVIDIA NIM multimodal response content was not text.")
+    return payload, response_text
 
 
 def _parse_json(text: str, predicate) -> dict:
@@ -507,7 +526,7 @@ def _parse_json(text: str, predicate) -> dict:
                 continue
             if isinstance(obj, dict) and predicate(obj):
                 return obj
-    raise ValueError("NVIDIA NIM text-only response did not contain the required JSON object.")
+    raise ValueError("NVIDIA NIM multimodal response did not contain the required JSON object.")
 
 
 def _evidence_text() -> str:
@@ -521,12 +540,12 @@ def _cue_prompt() -> str:
         for group, entries in review.CUE_QUESTIONS.items()
     }
     return (
-        "Assess this local-business website using the production Lead Finder visual-only-v9.24 cue inventory below. "
-        "The input is a structured text-only evidence packet from exactly these seven capture views: desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, desktop_scroll. Browser DOM snapshots are named desktop and mobile. Cite only those exact keys in cue_evidence; never invent desktop_bottom_text_detail, mobile_bottom_text_detail, or any other view. The packet contains Tesseract OCR words "
-        "with coordinates/confidence, local CV measurements, and browser DOM ground truth. No images are attached. "
+        "Assess this local-business website using the production Lead Finder visual-only-v9.25 multimodal cue inventory below. "
+        "The request includes actual screenshot image payloads for exactly these seven capture views: desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, and desktop_scroll, plus a structured OCR/CV/DOM evidence packet. Browser DOM snapshots are named desktop and mobile. Cite only exact supplied view keys in cue_evidence; never invent desktop_bottom_text_detail, mobile_bottom_text_detail, or any other view. Inspect screenshots directly and use OCR/CV/DOM as supporting measurements. The packet contains Tesseract OCR words "
+        "with coordinates/confidence, local CV measurements, and browser DOM ground truth. "
         "Use the exact production cue IDs and question meanings. For each cue answer yes, no, or not_visible. "
-        "A no requires evidence that the relevant feature was measured/visible and absent. Use not_visible if OCR/DOM/CV "
-        "cannot establish the requested visual fact. Do not infer photo subjects, blur, contrast, or design style from "
+        "A no requires evidence that the relevant feature was measured/visible and absent. Use not_visible if the screenshots and structured evidence "
+        "cannot establish the requested visual fact. Assess photo relevance, sharpness, cropping, contrast, typography, spacing, and design style directly from screenshots; use DOM/CV measurements to corroborate measurable properties. Do not infer details beyond visible evidence. "
         "text alone; use the corresponding numeric/DOM evidence and state its limits. Human labels are excluded. "
         "DESIGN FRESHNESS GUARDRAILS: a small logo, narrow content column, fixed-width appearance, default/system font, "
         "or ordinary whitespace is not by itself a dated visual identity. Do not count image filenames or alt/src text "
@@ -556,7 +575,7 @@ def _cue_prompt() -> str:
 
 
 def _sanitize_cue_evidence(cue_answers: dict, cue_evidence: dict, review) -> tuple[dict, dict, list[str]]:
-    """Remove unsupported text-only positives before the production cue scorer runs."""
+    """Remove unsupported or weakly supported positives before the production cue scorer runs."""
     answers = dict(cue_answers or {})
     evidence = dict(cue_evidence or {})
     changed = []
@@ -564,7 +583,7 @@ def _sanitize_cue_evidence(cue_answers: dict, cue_evidence: dict, review) -> tup
     def demote(cue_id: str, reason: str) -> None:
         if answers.get(cue_id) == "yes":
             answers[cue_id] = "not_visible"
-            evidence[cue_id] = "Unverified: " + reason + " The text-only packet does not establish this visual cue."
+            evidence[cue_id] = "Unverified: " + reason + " The supplied screenshot and structured evidence do not establish this visual cue."
             changed.append(cue_id)
 
     # A logo's relative size, narrow column, fixed-width appearance, or default
@@ -644,7 +663,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     import nim_visual_cue_calibration_v9 as v9
 
     def request_nim(_api_key, state, assets):
-        payload, response_text = _post_text(api_key, _cue_prompt(), 8192)
+        payload, response_text = _post_text(api_key, _cue_prompt(), 8192, state, assets)
         parsed = _parse_json(response_text, lambda obj: isinstance(obj, dict))
         cue_answers, cue_evidence = parsed.get("cue_answers") or {}, parsed.get("cue_evidence") or {}
         all_ids = [cue_id for group in review.CUE_QUESTIONS.values() for cue_id, _ in group]
@@ -692,7 +711,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
                                  if cue_answers.get(cid) == "yes" and cue_evidence.get(cid))
             if ids and unseen and len(unseen) == len(ids) and not positives:
-                evidence = (f"Text-only limitation: all {factor} cues were not_visible or had "
+                evidence = (f"Evidence limitation: all {factor} cues were not_visible or had "
                             "unverifiable view citations. This factor is unverified and must not be treated as a clean zero-point assessment.")
             if not evidence:
                 evidence = "Evidence packet contained no positive cue; see per-cue visibility and structured evidence."
@@ -711,7 +730,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 if not str(item.get("evidence") or "").strip() or not item:
                     recovered_calibration.append(key)
                 item["choice"] = norm_bool(item.get("choice"))
-                item["evidence"] = str(item.get("evidence") or "").strip() or "Unverified: NIM omitted this supplemental evidence. The text-only evidence does not establish a yes or no finding."
+                item["evidence"] = str(item.get("evidence") or "").strip() or "Unverified: NIM omitted this supplemental evidence. The screenshots and structured evidence do not establish a yes or no finding."
             calibration[key] = item
         if recovered_calibration:
             print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "primary_supplemental",
@@ -729,11 +748,11 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         ids = ("fixed_width_desktop", "constrained_column_desktop", "small_body_text",
                "dense_paragraphs", "mobile_horizontal_clipping", "horizontal_scroll_needed",
                "mobile_navigation_clipped")
-        prompt = ("Independently reassess these production cues from the same text-only OCR/DOM/CV evidence. Cite only desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, desktop_scroll or DOM snapshots desktop/mobile. "
+        prompt = ("Independently reassess these production cues from the same seven screenshot images and supporting OCR/DOM/CV evidence. Cite only desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, desktop_scroll or DOM snapshots desktop/mobile. "
                   "Return JSON cue_answers and cue_evidence for each ID; yes/no/not_visible only. "
                   "Do not infer unsupported image details.\nIDs: " + json.dumps(ids) +
                   "\nEvidence:\n" + _evidence_text())
-        payload, txt = _post_text(api_key, prompt, 1600)
+        payload, txt = _post_text(api_key, prompt, 1600, state, assets)
         parsed = _parse_json(txt, lambda obj: isinstance(obj.get("cue_answers"), dict))
         answers, evidence = parsed["cue_answers"], parsed.get("cue_evidence") or {}
         recovered = []
@@ -827,7 +846,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
 
     def request_calibration(_api_key, state, assets):
         prompt = (
-            "Apply the exact production v9.24 supplemental calibration questions to this text-only evidence packet. "
+            "Apply the exact production v9.25 supplemental calibration questions to the attached website screenshots and supporting OCR/DOM/CV evidence. "
             "Return JSON only. Evidence can refer only to the exact capture views desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, desktop_scroll and DOM snapshots desktop/mobile; do not cite unavailable bottom-detail views. Allowed values are strict enums: project_timing.top_examples=none|one|multiple|unclear; "
             "project_timing.mid_new_gallery=yes|no|unclear; project_timing.substantial_content_precedes=yes|no|unclear; "
             "all boolean cue choices=yes|no|unclear; severity cue choices=none|minor|moderate|severe. "
@@ -849,24 +868,24 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             "sticky header is no. service_card_density is yes only with at least three adjacent cards each using decorative "
             "illustration about half the card width and one-quarter its height above centered text/buttons, with bulky repeated "
             "spacing. dated_service_icon_grid is yes only with three or more cards dominated by large generic 3D/emoji-like "
-            "illustrations, not compact flat icons or photography. Use only OCR/DOM/CV evidence; do not invent image semantics. "
+            "illustrations, not compact flat icons or photography. Inspect the attached screenshots directly and use OCR/DOM/CV measurements as corroborating evidence; do not invent image semantics. "
             "If evidence is insufficient use unclear for boolean cues and none for severity cues, explaining the limit. "
             "Every object must include evidence. Exact JSON keys: project_timing, mobile_overflow, image_text_obstruction, "
             "large_blank_section_gap, visual_gap_severity, text_legibility_severity, mobile_compression_severity, "
             "placeholder_severity, visual_palette_overload, sticky_navigation_overlap, service_card_density, "
             "dated_service_icon_grid. Evidence packet:\n" + _evidence_text()
         )
-        payload, txt = _post_text(api_key, prompt, 2400)
+        payload, txt = _post_text(api_key, prompt, 2400, state, assets)
         parsed = _parse_json(txt, lambda obj: isinstance(obj, dict))
         cues = review.validate_calibration_cues(normalize_supplemental(parsed))
         return cues, payload.get("usage") or {}
 
     def request_card_density(_api_key, state, assets):
-        prompt = ("Apply the production focused service-card-density question using only OCR/DOM/CV evidence. "
+        prompt = ("Apply the production focused service-card-density question using the attached screenshots and supporting OCR/DOM/CV evidence. "
                   "Return JSON {choice:yes|no|unclear,evidence:string}. Require at least three adjacent cards, "
                   "measured illustration/image area, repeated card geometry, and text/button arrangement. "
                   "Do not infer decorative art from OCR alone. Evidence:\n" + compact_card_evidence_text())
-        payload, txt = _post_text(api_key, prompt, 500)
+        payload, txt = _post_text(api_key, prompt, 500, state, assets)
         parsed = _parse_json(txt, lambda obj: isinstance(obj, dict))
         choice = norm_bool(parsed.get("choice"))
         evidence = str(parsed.get("evidence") or "").strip()
@@ -894,13 +913,13 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             audit_factor_assessments=CURRENT_AUDIT, page_flow_context=page_flow_context,
             diagnostics_dir=diagnostics_dir or (screenshot_dir / "text-only-diagnostics"),
         )
-        result["evidence_mode"] = "text_only_ocr_cv_dom"
-        result["image_payloads_sent_to_nim"] = False
+        result["evidence_mode"] = "multimodal_screenshots_plus_ocr_cv_dom"
+        result["image_payloads_sent_to_nim"] = True
         for replicate in result.get("replicates", []):
             for factor in (replicate.get("factors") or {}).values():
-                factor["evidence_mode"] = "text_only_ocr_cv_dom"
+                factor["evidence_mode"] = "multimodal_screenshots_plus_ocr_cv_dom"
             for factor in ((replicate.get("scoring") or {}).get("factors") or {}).values():
-                factor["evidence_mode"] = "text_only_ocr_cv_dom"
+                factor["evidence_mode"] = "multimodal_screenshots_plus_ocr_cv_dom"
         return result
 
     review.evaluate = evaluate_with_text_audit

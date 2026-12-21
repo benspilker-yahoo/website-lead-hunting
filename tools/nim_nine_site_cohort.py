@@ -60,8 +60,9 @@ HISTORICAL_BANDS = {
     "Bestway Contractors": "pass",
 }
 NIM_VIEWS = tuple(production_nim.SEVEN_VIEWS)
-PROTOCOL = production_nim.RESULT_PROTOCOL
-MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b (text-only requests; OCR/CV/DOM evidence)"
+PROTOCOL = "visual-only-v9.25-multimodal"
+production_nim.RESULT_PROTOCOL = PROTOCOL
+MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b (seven screenshot images plus OCR/CV/DOM evidence)"
 production_nim.BENCHMARK_CURRENT_AUDIT = {}
 
 
@@ -75,18 +76,21 @@ def apply_benchmark_v9_floors(result, manifest, hero_media_status,
     audit = getattr(production_nim, "BENCHMARK_CURRENT_AUDIT", {}) or {}
     copyright_footer_signal = copyright_footer_signal or audit.get("copyright_footer_signal")
     mobile_navigation_audit = mobile_navigation_audit or audit.get("mobile_navigation_audit")
-    supplemental = result.get("supplemental_calibration_cues") or {}
-    observed_card_density = supplemental.get("service_card_density")
-    if observed_card_density is None:
-        return _ORIGINAL_APPLY_V9_FLOORS(
-            result, manifest, hero_media_status, copyright_footer_signal, mobile_navigation_audit
-        )
-    original_supplemental = dict(supplemental)
-    scoring_supplemental = dict(supplemental)
-    scoring_supplemental["service_card_density"] = {
-        "choice": "no",
-        "evidence": "Benchmark policy: retained as a diagnostic observation; not independently score-floor eligible.",
-    }
+    original_supplemental = dict(result.get("supplemental_calibration_cues") or {})
+    scoring_supplemental = dict(original_supplemental)
+    observed_card_density = original_supplemental.get("service_card_density")
+    # Keep uncertainty explicit: schema-compatible "none" placeholders from
+    # unclear supplemental answers must not be interpreted as clean findings.
+    for key, value in list(scoring_supplemental.items()):
+        if isinstance(value, dict) and value.get("assessment_state") == "uncertain":
+            scoring_supplemental[key] = {**value, "choice": "unclear"}
+    if observed_card_density is not None:
+        scoring_supplemental["service_card_density"] = {
+            **observed_card_density,
+            "choice": "no",
+            "evidence": "Benchmark policy: retained diagnostically; not independently score-floor eligible.",
+        }
+    score_before_floors = int(result.get("score", 0))
     result["supplemental_calibration_cues"] = scoring_supplemental
     try:
         scored = _ORIGINAL_APPLY_V9_FLOORS(
@@ -96,11 +100,19 @@ def apply_benchmark_v9_floors(result, manifest, hero_media_status,
         result["supplemental_calibration_cues"] = original_supplemental
     calibration = scored.setdefault("calibration", {})
     choices = calibration.setdefault("supplemental_cue_choices", {})
-    choices["service_card_density"] = observed_card_density.get("choice")
-    calibration["service_card_density_floor_suppressed"] = True
-    calibration["service_card_density_diagnostic"] = observed_card_density
+    if observed_card_density is not None:
+        choices["service_card_density"] = observed_card_density.get("choice")
+        calibration["service_card_density_floor_suppressed"] = True
+        calibration["service_card_density_diagnostic"] = observed_card_density
     calibration["copyright_footer_signal_passed_to_v9_floor"] = bool(copyright_footer_signal)
     calibration["mobile_navigation_audit_passed_to_v9_floor"] = bool(mobile_navigation_audit)
+    calibration["benchmark_score_trace"] = {
+        "score_before_post_aggregation_floors": score_before_floors,
+        "score_after_post_aggregation_floors": int(scored.get("score", score_before_floors)),
+        "post_aggregation_floor_delta": int(scored.get("score", score_before_floors)) - score_before_floors,
+        "applied_low_medium_floors": calibration.get("applied_low_medium_floors", []),
+        "applied_high_floors": calibration.get("applied_high_floors", []),
+    }
     return scored
 
 
@@ -159,8 +171,8 @@ def write_progress_checkpoint(current_site: str, site_results: dict, started: st
         "completed_site_count": len(site_results),
         "site_results": site_results,
         "protocol": PROTOCOL,
-        "evidence_mode": "text_only_ocr_cv_dom",
-        "image_payloads_sent_to_nim": False,
+        "evidence_mode": "multimodal_screenshots_plus_ocr_cv_dom",
+        "image_payloads_sent_to_nim": True,
     }
     path = OUT / "progress.json"
     temp = path.with_suffix(".json.tmp")
@@ -208,9 +220,10 @@ def main() -> None:
                           "candidate_id": candidate_id}), flush=True)
         review_dir.mkdir(parents=True, exist_ok=True)
 
-        # Reuse production's live browser capture implementation, then expose
-        # only the exact seven production Lead Finder capture views. The image
-        # bytes remain local and are converted to text evidence before NIM.
+        # Reuse production's live browser capture implementation and preserve
+        # the exact seven production Lead Finder views. The evaluator loads
+        # these images into its assets map; the adapter sends their bytes to
+        # Nemotron Super VL as image_url data URLs alongside OCR/CV/DOM evidence.
         capture_dir, capture_manifest = production_capture.capture_nim_screenshots_fresh(
             ROOT, candidate_id, source_candidate, review_dir
         )
@@ -276,9 +289,9 @@ def main() -> None:
             encoding="utf-8",
         )
 
-        # Decode each production view locally. Only OCR words, geometry, CV
-        # metrics and browser DOM facts are passed to Nemotron; no image_url
-        # content or Base64 screenshot bytes are sent to NVIDIA.
+        # Decode each production view locally for structured OCR/CV/DOM
+        # context. The same seven screenshot images are also sent to Nemotron
+        # as actual image_url payloads by the multimodal request adapter.
         text_packet, text_audit = build_text_evidence(
             Path(capture_dir), NIM_VIEWS, nim_candidate["website"]
         )
@@ -344,8 +357,8 @@ def main() -> None:
                 "diagnostic_files": [str(path.relative_to(review_dir)) for path in diagnostic_files],
                 "method_version": PROTOCOL,
                 "views_used": list(NIM_VIEWS),
-                "evidence_mode": "text_only_ocr_cv_dom",
-                "image_payloads_sent_to_nim": False,
+                "evidence_mode": "multimodal_screenshots_plus_ocr_cv_dom",
+                "image_payloads_sent_to_nim": True,
             }
             capture_audit[site_id] = {
                 "capture_coverage": capture_manifest.get("capture_coverage") or {},
@@ -358,9 +371,9 @@ def main() -> None:
                     for view in NIM_VIEWS
                 },
                 "source_images_untouched": True,
-                "evidence_mode": "text_only_ocr_cv_dom",
+                "evidence_mode": "multimodal_screenshots_plus_ocr_cv_dom",
                 "ocr_views_processed": list(NIM_VIEWS),
-                "image_payloads_sent_to_nim": False,
+                "image_payloads_sent_to_nim": True,
             }
             human = source_candidate.get("human_review") or {}
             human_reference[site_id] = {
@@ -382,6 +395,8 @@ def main() -> None:
             raise SystemExit(f"{site_id}: production NIM view set did not match seven-view mode.")
         if nim_result.get("human_labels_sent_to_model") is not False:
             raise SystemExit(f"{site_id}: human-label blinding was not certified.")
+        if nim_result.get("image_payloads_sent_to_nim") is not True:
+            raise SystemExit(f"{site_id}: multimodal screenshot payloads were not certified.")
         replicates = nim_result.get("replicates") or []
         if len(replicates) != 3:
             raise SystemExit(f"{site_id}: expected three completed production NIM replicates.")
@@ -397,6 +412,9 @@ def main() -> None:
             for item in replicates
             if isinstance(item, dict)
         ]
+        valid_replicate_scores = [int(value) for value in replicate_scores if isinstance(value, (int, float))]
+        replicate_range = max(valid_replicate_scores) - min(valid_replicate_scores) if valid_replicate_scores else None
+        disagreement = nim_result.get("disagreement") or {}
         nim_result["candidate_id"] = candidate_id
         nim_result["production_source_branch"] = "git-chatgpt"
         nim_result["production_evaluator"] = "tools/run_nim_calibration_experiment.py"
@@ -413,11 +431,14 @@ def main() -> None:
             "score": score,
             "verdict": nim_result["verdict"],
             "replicate_scores": replicate_scores,
+            "replicate_range_points": replicate_range,
+            "replicate_disagreement_review_required": bool(disagreement.get("disagreement_review_required")),
+            "replicate_stability": "review" if disagreement.get("disagreement_review_required") else "stable",
             "replicates_completed": len(replicates),
             "method_version": PROTOCOL,
             "views_used": list(NIM_VIEWS),
-            "evidence_mode": "text_only_ocr_cv_dom",
-            "image_payloads_sent_to_nim": False,
+            "evidence_mode": "multimodal_screenshots_plus_ocr_cv_dom",
+            "image_payloads_sent_to_nim": True,
             "production_scorecard": nim_result,
         }
         capture_audit[site_id] = {
@@ -444,9 +465,9 @@ def main() -> None:
                 for view in NIM_VIEWS
             },
             "source_images_untouched": True,
-            "evidence_mode": "text_only_ocr_cv_dom",
+            "evidence_mode": "multimodal_screenshots_plus_ocr_cv_dom",
             "ocr_views_processed": list(NIM_VIEWS),
-            "image_payloads_sent_to_nim": False,
+            "image_payloads_sent_to_nim": True,
         }
 
         # Human labels are read only after the NIM-only assessment is complete.
@@ -519,7 +540,7 @@ def main() -> None:
         "replicate_assessments_per_site": 3,
         "text_evidence_packets_total": len(site_results),
         "supplemental_nim_calibration_calls": "Enabled by the unchanged production NIM evaluator, adapted to text-only evidence.",
-        "evidence_mode": "text_only_ocr_cv_dom",
+        "evidence_mode": "multimodal_screenshots_plus_ocr_cv_dom",
         "text_model_request_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
         "chatgpt_scorecards_or_audit_evidence_sent_to_nim": False,
         "human_labels_sent_to_nim": False,
@@ -538,26 +559,27 @@ def main() -> None:
         f"- Source cohort: run {SOURCE_RUN}, artifact {SOURCE_ARTIFACT}; original 18 source images preserved",
         f"- Production NIM protocol: {PROTOCOL}; Lead Finder cohort mode: seven views",
         "- Evaluator/scorer: tools/run_nim_calibration_experiment.py from git-chatgpt",
-        "- Input adapter: local Tesseract OCR + OpenCV metrics + Chromium DOM ground truth; text-only Nemotron requests",
+        "- Input adapter: seven actual screenshot image payloads plus local Tesseract OCR, OpenCV metrics, and Chromium DOM ground truth",
         f"- Views per replicate: {', '.join(NIM_VIEWS)}",
-        f"- Three replicates/site: {len(NIM_VIEWS)} OCR/CV/DOM views per site; no image payloads sent to NIM",
+        f"- Three replicates/site: {len(NIM_VIEWS)} screenshot/OCR/CV/DOM views per site; image payloads sent to NIM: Yes",
         "- ChatGPT scorecards/audit evidence sent to NIM: No",
         "- Human labels sent to NIM: No",
-        "- Image payloads sent to NIM: No",
+        "- Image payloads sent to NIM: Yes (seven views per replicate)",
         "",
         f"- Historical-band agreement: {agreement_count}/{len(HISTORICAL_BANDS)} ({agreement['rate']:.1%}); target 9/9; target met: {agreement['target_met']}",
         "",
-        "| Site | Score / 100 | NIM verdict | Historical band | Match | Replicate scores |",
-        "|---|---:|---|---|---|---|",
+        "| Site | Final score / 100 | NIM verdict | Historical band | Match | Raw replicate scores | Spread |",
+        "|---|---:|---|---|---|---|---:|",
     ]
     for _, item in site_results.items():
         display_score = item.get("score") if item.get("score") is not None else "Unscored"
         display_replicates = ", ".join(map(str, item.get("replicate_scores") or [])) or "Incomplete evidence"
+        display_spread = item.get("replicate_range_points") if item.get("replicate_range_points") is not None else "—"
         expected = HISTORICAL_BANDS.get(item["business_name"], "unknown")
         matched = "yes" if item.get("status") == "scored" and str(item.get("verdict") or "").casefold() == expected else "no"
         lines.append(
             f"| {item['business_name']} | {display_score} | {item['verdict'].title()} | "
-            f"{expected.title()} | {matched} | {display_replicates} |"
+            f"{expected.title()} | {matched} | {display_replicates} | {display_spread} |"
         )
     lines += [
         "",
@@ -576,7 +598,7 @@ def main() -> None:
             "views_per_replicate": len(NIM_VIEWS),
             "ocr_views_per_site": len(NIM_VIEWS),
             "replicate_assessments_per_site": 3,
-            "image_payloads_sent_to_nim": False,
+            "image_payloads_sent_to_nim": True,
             "chatgpt_inputs_sent_to_nim": False,
             "human_labels_sent_to_nim": False,
         }),

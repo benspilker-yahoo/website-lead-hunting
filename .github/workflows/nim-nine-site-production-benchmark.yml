@@ -1,4 +1,4 @@
-name: Nine-site production NIM rubric — text-only OCR
+name: Nine-site production NIM rubric — multimodal vision + OCR/DOM
 on:
   workflow_dispatch:
   push:
@@ -40,9 +40,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends tesseract-ocr
           python -m pip install --disable-pip-version-check pillow playwright pytesseract opencv-python-headless numpy
           python -m playwright install --with-deps chromium
-      - name: Compile OCR adapter and benchmark harness
+      - name: Compile multimodal adapter and benchmark harness
         run: python -m py_compile tools/nim_text_evidence_adapter.py tools/nim_nine_site_cohort.py
-      - name: Run production NIM-only v9.24 evaluator with text-only OCR evidence for all nine sites
+      - name: Verify seven-view multimodal payload construction
+        run: python -m unittest discover -s tests -p 'test_nim_vision_adapter.py' -v
+      - name: Run production NIM-only v9.25 evaluator with seven screenshot images plus OCR/DOM evidence for all nine sites
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           WEBSITE_CAPTURE_HEADLESS: 'true'
@@ -51,7 +53,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: nim-nine-site-production-nim-only-${{ github.run_id }}
+          name: nim-nine-site-production-multimodal-${{ github.run_id }}
           path: nim-nine-site-production-artifacts/
           if-no-files-found: error
           retention-days: 7
