@@ -110,7 +110,7 @@ def analyze_image(path,mode):
                     "saturation":round(float(np.mean(hsv[y0:y1,x0:x1,1])),1)})
         heights=[x["height_px"] for x in words]
         return {"mode":mode,"original_dimensions_px":original,"analyzed_dimensions_px":[w,h],
-            "ocr_lines":[" ".join(x["words"]) for x in sorted(lines,key=lambda x:x["y"])[:60],
+            "ocr_lines":[" ".join(x["words"]) for x in sorted(lines,key=lambda x:x["y"])[:60]],
             "ocr_word_count":len(words),"ocr_text_geometry_sample":words[:45],
             "text_height_median_px":round(float(np.median(heights)),1) if heights else 0,
             "text_height_max_px":max(heights) if heights else 0,
