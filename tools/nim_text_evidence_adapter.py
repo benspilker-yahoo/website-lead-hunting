@@ -386,9 +386,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             unseen = [cid for cid in ids if cue_answers.get(cid) == "not_visible"]
             positives = [cid for cid in ids if cue_answers.get(cid) == "yes"]
             choice = factors.get(factor, "none")
-            if ids and unseen and len(unseen) == len(ids) and not positives:
-                # A fully unobservable text-only factor is retained as neutral, not failed.
-                # Evidence below explicitly records that the factor was not verified.
+            # Fully unobservable factors retain the production scorer's neutral result;
+            # the evidence string below explicitly marks them as unverified.
             evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
                                  if cue_answers.get(cid) == "yes" and cue_evidence.get(cid))
             if ids and unseen and len(unseen) == len(ids) and not positives:
