@@ -53,7 +53,7 @@ def evaluate_candidate_with_service_retries(candidate_dir: Path, api_key: str) -
             ))
             if not transient or attempt >= len(delays):
                 raise
-            retry_after_match = re.search(r"retry-after=(\\d+)", message)
+            retry_after_match = re.search(r"retry-after=(\d+)", message)
             retry_after = int(retry_after_match.group(1)) if retry_after_match else 0
             delay = min(max(delays[attempt], retry_after), 300)
             print(
