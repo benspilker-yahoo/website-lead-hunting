@@ -1,0 +1,39 @@
+name: Analyze Website Quality Report
+
+on:
+  push:
+    branches:
+      - experiment/website-quality-report-import
+    paths:
+      - scripts/analyze_website_quality_report.py
+      - .github/workflows/analyze-website-quality-report.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: experiment/website-quality-report-import
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Profile and filter dataset
+        run: python scripts/analyze_website_quality_report.py
+      - name: Commit derived analysis
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/external/website-quality-report/analysis/
+          if git diff --cached --quiet; then
+            echo "No derived analysis changes."
+          else
+            git commit -m "Profile and filter Website Quality Report leads"
+            git push origin HEAD:experiment/website-quality-report-import
+          fi
