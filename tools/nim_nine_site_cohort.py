@@ -251,7 +251,6 @@ def main() -> None:
         )
         text_audit["mobile_navigation_audit"] = capture_manifest.get("mobile_navigation_audit") or {}
         text_audit["responsive_navigation_audit"] = capture_manifest.get("responsive_navigation_audit") or {}
-        text_packet["capture_metadata"]["mobile_navigation_audit"] = text_audit["mobile_navigation_audit"]
         print(json.dumps({"event": "site_text_evidence_ready", "site_id": site_id,
                           "views": len(NIM_VIEWS)}), flush=True)
         nim_candidate["hero_media_status"] = str(
@@ -265,7 +264,8 @@ def main() -> None:
         text_packet["business_name"] = nim_candidate["business_name"]
         text_packet["capture_metadata"] = {
             "capture_coverage": capture_manifest.get("capture_coverage") or {},
-            "mobile_navigation_audit": capture_manifest.get("mobile_navigation_audit") or {},
+            "mobile_navigation_audit": text_audit.get("mobile_navigation_audit") or {},
+            "responsive_navigation_audit": text_audit.get("responsive_navigation_audit") or {},
             "desktop_scroll_capture": capture_manifest.get("desktop_scroll_capture") or {},
         }
         (review_dir / "ocr-evidence.json").write_text(
