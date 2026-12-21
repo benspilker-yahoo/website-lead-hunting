@@ -106,7 +106,7 @@ def _image_features(path: Path) -> dict:
 
 
 def _dom_snapshot(page) -> dict:
-    return page.evaluate("""() => {
+    return page.evaluate(r"""() => {
       const visible = el => { const r=el.getBoundingClientRect(),s=getComputedStyle(el);
         return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0; };
       const box = el => { const r=el.getBoundingClientRect(); return {
@@ -211,8 +211,10 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
                                    "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
                                    "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
         hero_media[viewport] = {"media_candidates": candidates}
-    hero_media["status"] = "present" if any(hero_media.get(v, {}).get("media_candidates")
-                                               for v in ("desktop", "mobile")) else "absent"
+    hero_media["status"] = "present" if any(
+        item.get("prominent") for viewport in ("desktop", "mobile")
+        for item in hero_media.get(viewport, {}).get("media_candidates", [])
+    ) else "absent"
     final_url = str(dom.get("desktop", {}).get("url") or url)
     signals = {"no_https": True if final_url.casefold().startswith("http://") else
                False if final_url.casefold().startswith("https://") else None}
@@ -522,7 +524,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         result = ORIGINAL_EVALUATE(
             record, screenshot_dir, request_key, replicate_count=replicate_count,
             audit_factor_assessments=CURRENT_AUDIT, page_flow_context=page_flow_context,
-            diagnostics_dir=diagnostics_dir,
+            diagnostics_dir=diagnostics_dir or (screenshot_dir / "text-only-diagnostics"),
         )
         result["evidence_mode"] = "text_only_ocr_cv_dom"
         result["image_payloads_sent_to_nim"] = False
