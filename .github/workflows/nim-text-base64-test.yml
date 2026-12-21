@@ -38,7 +38,7 @@ jobs:
           from PIL import Image, ImageDraw
 
           endpoint = "https://integrate.api.nvidia.com/v1/chat/completions"
-          model = "nvidia/nemotron-3.5-super-120b-a12b"
+          model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
           key = os.environ.get("NVIDIA_NIM_API_KEY", "").strip()
           if not key:
               raise SystemExit("NVIDIA_API_KEY repository secret is unavailable.")
