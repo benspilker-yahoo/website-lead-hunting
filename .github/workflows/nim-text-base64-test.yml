@@ -293,6 +293,7 @@ jobs:
               })
               report["first_http_status"] = status
               all_tool_calls = []
+              tool_results = []
               final_message = {}
               # Continue tool rounds until the model has inspected all images or stops requesting tools.
               for round_index in range(5):
