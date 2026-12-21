@@ -135,6 +135,9 @@ def _dom_snapshot(page) -> dict:
       const sections=[...document.querySelectorAll('main>*,main section,body>section,footer')].filter(visible).slice(0,60).map(e=>({
         tag:e.tagName,id:e.id||'',className:String(e.className||'').slice(0,100),
         text:text(e),box:box(e),background:getComputedStyle(e).backgroundColor}));
+      const videos=[...document.querySelectorAll('video')].filter(visible).slice(0,30).map(v=>({
+        poster:v.poster||'',box:box(v),width:v.clientWidth,height:v.clientHeight,
+        hasSource:!!(v.currentSrc||v.querySelector('source'))}));
       const allText=(document.body.innerText||'').replace(/\s+/g,' ').slice(0,9000);
       return {title:document.title,url:location.href,viewport:{width:innerWidth,height:innerHeight},
         document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
@@ -142,7 +145,7 @@ def _dom_snapshot(page) -> dict:
         headings,navs,links,images,image_count:images.length,
         loaded_image_count:images.filter(i=>i.complete&&i.naturalWidth>0).length,
         failed_image_count:images.filter(i=>i.complete&&i.naturalWidth===0).length,
-        css_background_images:backgrounds,sections};
+        css_background_images:backgrounds,sections,videos};
     }""")
 
 def _dom_evidence(url: str, captures: list[dict]) -> dict:
@@ -207,6 +210,14 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
             area = int(box.get("width") or 0) * int(box.get("height") or 0)
             if int(box.get("y") or 0) < viewport_height and area:
                 candidates.append({"type": "background_image", "visibleWidth": box.get("width", 0),
+                                   "visibleHeight": box.get("height", 0),
+                                   "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
+                                   "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
+        for video in snapshot.get("videos", []):
+            box = video.get("box") or {}
+            area = int(box.get("width") or 0) * int(box.get("height") or 0)
+            if int(box.get("y") or 0) < viewport_height and area:
+                candidates.append({"type": "video", "visibleWidth": box.get("width", 0),
                                    "visibleHeight": box.get("height", 0),
                                    "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
                                    "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
