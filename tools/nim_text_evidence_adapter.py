@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import date
 from collections import Counter
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -28,6 +29,7 @@ API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 # parts are ever included in requests from this module.
 TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 CURRENT_PACKET: dict = {}
+CURRENT_RAW_PACKET: dict = {}
 CURRENT_EVIDENCE_TEXT: str = ""
 CURRENT_AUDIT: dict = {}
 ORIGINAL_EVALUATE = None
@@ -141,9 +143,18 @@ def _dom_snapshot(page) -> dict:
         poster:v.poster||'',box:box(v),width:v.clientWidth,height:v.clientHeight,
         hasSource:!!(v.currentSrc||v.querySelector('source'))}));
       const allText=(document.body.innerText||'').replace(/\s+/g,' ').slice(0,9000);
+      const textBlocks=[...document.querySelectorAll('p,li,label,small,button,a')].filter(visible).slice(0,100).map(e=>{
+        const s=getComputedStyle(e),r=e.getBoundingClientRect();
+        return {tag:e.tagName,text:(e.innerText||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,180),
+          box:box(e),fontSize:s.fontSize,lineHeight:s.lineHeight,fontWeight:s.fontWeight,color:s.color,
+          background:s.backgroundColor,clientWidth:Math.round(r.width)};
+      }).filter(x=>x.text);
+      const footer=document.querySelector('footer');
+      const footerText=footer&&visible(footer)?(footer.innerText||'').replace(/\s+/g,' ').slice(0,2400):'';
       return {title:document.title,url:location.href,viewport:{width:innerWidth,height:innerHeight},
         document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
         body_background:getComputedStyle(document.body).backgroundColor,body_text:allText,
+        text_blocks:textBlocks,footer_text:footerText,
         headings,navs,links,images,image_count:images.length,
         loaded_image_count:images.filter(i=>i.complete&&i.naturalWidth>0).length,
         failed_image_count:images.filter(i=>i.complete&&i.naturalWidth===0).length,
@@ -239,8 +250,29 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         "evidence": (f"DOM load audit found {failed} failed visible image elements across desktop/mobile snapshots."
                      if failed else f"DOM load audit found {loaded} loaded visible image elements and no failed visible image elements."),
     }
+    footer_years = set()
+    footer_evidence = []
+    for viewport, snapshot in dom.items():
+        footer_text = str(snapshot.get("footer_text") or "")
+        matches = re.findall(r"(?:©|\bcopyright\b)\s*(?:©\s*)?((?:19|20)\d{2})", footer_text, flags=re.I)
+        for value in matches:
+            year = int(value)
+            if 1900 <= year <= date.today().year + 1:
+                footer_years.add(year)
+                footer_evidence.append(f"{viewport} footer visibly displays {value}")
+    current_year = date.today().year
+    copyright_signal = {
+        "status": "assessed" if footer_years else "not_found_in_footer",
+        "source": "dom_footer_text",
+        "current_year": current_year,
+        "displayed_years": sorted(footer_years),
+        "older_years": sorted(year for year in footer_years if current_year - year > 2),
+        "evidence": "; ".join(footer_evidence) if footer_evidence else
+                    "No explicit copyright year was found in the visible desktop/mobile footer text; this is not proof that no date exists outside the captured footer.",
+    }
     audit = {
         "broken_images": broken,
+        "copyright_footer_signal": copyright_signal,
         "interactions": {"state": "not_applicable", "severity": None, "source": "script_audit",
                          "evidence": "Production visual-only cohort excludes interaction execution."},
         "visual_page_flow": page_flow,
@@ -268,20 +300,38 @@ def compact_evidence_packet(packet: dict) -> dict:
     compact_views = {}
     for view_name, view in (packet.get("views") or {}).items():
         words = [item for item in (view.get("ocr_words") or []) if isinstance(item, dict)]
-        def word_key(item):
-            box = item.get("box_px") or [0, 0, 0, 0]
-            return (-int(box[3] if len(box) > 3 else 0),
-                    -float(item.get("confidence") or 0),
-                    int(box[1] if len(box) > 1 else 0),
-                    int(box[0] if box else 0))
-        selected = sorted(words, key=word_key)[:24]
+        # Stratify by vertical page region and word height so small body copy,
+        # not just large headings, survives prompt compaction.
+        bands = [[] for _ in range(4)]
+        dimensions = view.get("dimensions_px") or [1, 1]
+        page_height = max(1, int(dimensions[1] if len(dimensions) > 1 else 1))
+        for word in words:
+            box = word.get("box_px") or [0, 0, 0, 0]
+            y = int(box[1] if len(box) > 1 else 0)
+            bands[min(3, max(0, int(4 * y / page_height)))].append(word)
+        selected, seen = [], set()
+        for band in bands:
+            if not band:
+                continue
+            candidates = [
+                sorted(band, key=lambda x: -float(x.get("confidence") or 0))[:4],
+                sorted(band, key=lambda x: -int((x.get("box_px") or [0,0,0,0])[3] or 0))[:4],
+                sorted(band, key=lambda x: int((x.get("box_px") or [0,0,0,0])[3] or 0))[:4],
+            ]
+            for group in candidates:
+                for word in group:
+                    key = (str(word.get("text") or ""), tuple(word.get("box_px") or []))
+                    if key not in seen:
+                        selected.append(word)
+                        seen.add(key)
         selected.sort(key=lambda item: ((item.get("box_px") or [0, 0, 0, 0])[1],
                                         (item.get("box_px") or [0, 0, 0, 0])[0]))
+        selected = selected[:48]
         metrics = view.get("pixel_metrics") or {}
         typography = view.get("typography") or {}
         compact_views[view_name] = {
             "dimensions_px": view.get("dimensions_px"),
-            "ocr_text": str(view.get("ocr_text") or "")[:1800],
+            "ocr_text": str(view.get("ocr_text") or "")[:3600],
             "ocr_word_count": view.get("ocr_word_count"),
             "ocr_mean_confidence": view.get("ocr_mean_confidence"),
             "ocr_words": selected,
@@ -298,7 +348,11 @@ def compact_evidence_packet(packet: dict) -> dict:
     scalar_fields = ("title", "url", "viewport", "document", "http_status", "body_background")
     for viewport, snapshot in (packet.get("browser_dom_ground_truth") or {}).items():
         item = {key: snapshot.get(key) for key in scalar_fields if key in snapshot}
-        item["body_text"] = str(snapshot.get("body_text") or "")[:1800]
+        item["body_text"] = str(snapshot.get("body_text") or "")[:3000]
+        item["footer_text"] = str(snapshot.get("footer_text") or "")[:1800]
+        item["text_blocks"] = [
+            {key: block.get(key) for key in ("tag", "text", "box", "fontSize", "lineHeight", "fontWeight", "color", "background", "clientWidth")}
+            for block in (snapshot.get("text_blocks") or [])[:36] if isinstance(block, dict)]
         for key in ("image_count", "loaded_image_count", "failed_image_count"):
             item[key] = snapshot.get(key)
         item["headings"] = [
@@ -443,6 +497,16 @@ def _cue_prompt() -> str:
         "A no requires evidence that the relevant feature was measured/visible and absent. Use not_visible if OCR/DOM/CV "
         "cannot establish the requested visual fact. Do not infer photo subjects, blur, contrast, or design style from "
         "text alone; use the corresponding numeric/DOM evidence and state its limits. Human labels are excluded. "
+        "DESIGN FRESHNESS GUARDRAILS: a small logo, narrow content column, fixed-width appearance, default/system font, "
+        "or ordinary whitespace is not by itself a dated visual identity. Do not count image filenames or alt/src text "
+        "as proof of dated graphics. A dated-graphics YES requires a visible starburst, bevel, glossy/3D treatment, or "
+        "ornamental clip-art. A pervasive dated-pattern YES requires at least three distinct dated pattern families "
+        "across at least two named major page areas; cite them with the exact Dated patterns: ...; Major areas: ... tags. "
+        "Do not count duplicate descriptions, routine shadows, card layouts, bold headlines, or style preference. "
+        "READABILITY GUARDRAILS: OCR word-box height is not CSS font size. Use DOM-computed fontSize for small-text claims; "
+        "do not infer contrast from color names or adjacent background areas. Dense paragraphs count only when recurring "
+        "in at least two named sections and materially impair scanning. A long page or one long paragraph alone is not "
+        "a readability defect. The seven-view protocol has no bottom-detail crops; do not cite unavailable crop names. "
         "Return cue_answers and cue_evidence with every cue ID exactly once, plus design_freshness_justification, "
         "project_timing, mobile_overflow, image_text_obstruction, and large_blank_section_gap. "
         "Each yes or not_visible needs a concise evidence note naming the view and the specific OCR/DOM/CV fact. "
@@ -459,10 +523,85 @@ def _cue_prompt() -> str:
     )
 
 
+
+def _sanitize_cue_evidence(cue_answers: dict, cue_evidence: dict, review) -> tuple[dict, dict, list[str]]:
+    """Remove unsupported text-only positives before the production cue scorer runs."""
+    answers = dict(cue_answers or {})
+    evidence = dict(cue_evidence or {})
+    changed = []
+
+    def demote(cue_id: str, reason: str) -> None:
+        if answers.get(cue_id) == "yes":
+            answers[cue_id] = "not_visible"
+            evidence[cue_id] = "Unverified: " + reason + " The text-only packet does not establish this visual cue."
+            changed.append(cue_id)
+
+    # A logo's relative size, narrow column, fixed-width appearance, or default
+    # font choice is not independently evidence of a dated visual identity.
+    for cue_id in ("small_logo_desktop", "small_logo_mobile", "fixed_width_desktop",
+                   "fixed_width_mobile", "constrained_column_desktop", "default_fonts_desktop"):
+        demote(cue_id, "This characteristic alone is not a dated-design pattern or demonstrated user-impact defect.")
+
+    # Filenames and alt/src strings cannot establish that the image itself
+    # contains a dated graphic. Require an unmistakable visible graphic cue.
+    graphic_terms = re.compile(r"\b(starburst|beveled|bevelled|bevel|glossy|3d|three[- ]dimensional|clip[- ]art|ornamental)\b", re.I)
+    for cue_id in ("dated_graphics_desktop", "dated_graphics_mobile"):
+        if answers.get(cue_id) == "yes" and not graphic_terms.search(str(evidence.get(cue_id) or "")):
+            demote(cue_id, "No unmistakable starburst, bevel, glossy/3D treatment, or ornamental clip-art is identified; filenames do not count.")
+
+    # High-confidence freshness claims must identify three distinct pattern
+    # families across two named page areas, not duplicate descriptions.
+    pattern_re = re.compile(r"dated patterns\s*:\s*(.*?)\s*;\s*major areas\s*:\s*(.*?)(?:\.(?:\s|$)|$)", re.I)
+    allowed_areas = {"header", "navigation", "hero", "main content", "gallery", "portfolio", "services", "footer", "contact"}
+    for cue_id in ("dated_type_spacing_desktop", "multiple_areas_dated_desktop",
+                   "dated_type_spacing_mobile", "multiple_areas_dated_mobile"):
+        if answers.get(cue_id) != "yes":
+            continue
+        note = str(evidence.get(cue_id) or "")
+        match = pattern_re.search(note)
+        patterns = [x.strip().casefold() for x in re.split(r"[;,]", match.group(1)) if x.strip()] if match else []
+        areas_text = match.group(2).casefold() if match else ""
+        areas = [area for area in allowed_areas if area in areas_text]
+        if not match or len(set(patterns)) < 3 or len(set(areas)) < 2:
+            demote(cue_id, "The required three distinct dated pattern families across two named page areas were not documented.")
+
+    # CSS font size, not OCR glyph height, is required to call ordinary text
+    # genuinely small. Low contrast requires measured colors and a ratio.
+    small_text = str(evidence.get("small_body_text") or "")
+    px_sizes = [float(x) for x in re.findall(r"(?:font[- ]size|computed(?:\s+css)?(?:\s+font[- ]size)?)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*px", small_text, re.I)]
+    if answers.get("small_body_text") == "yes" and (not px_sizes or min(px_sizes) > 13):
+        demote("small_body_text", "No measured CSS body-font size of 13px or smaller was cited; OCR word-box height is not CSS font size.")
+
+    contrast_text = str(evidence.get("low_contrast_text") or "")
+    has_color_pair = bool(re.search(r"#[0-9a-f]{3,8}", contrast_text, re.I) and
+                          re.search(r"(?:contrast\s+ratio|ratio)\s*[:=]?\s*\d+(?:\.\d+)?", contrast_text, re.I))
+    if answers.get("low_contrast_text") == "yes" and not has_color_pair:
+        demote("low_contrast_text", "No measured foreground/background color pair and contrast ratio were supplied.")
+
+    # Dense copy must recur in more than one named section; one long paragraph
+    # or a long page alone is not a readability defect.
+    dense_text = str(evidence.get("dense_paragraphs") or "")
+    section_names = re.findall(r"(?:section|area)\s*[:=]\s*([A-Za-z][A-Za-z0-9 _-]{2,35})", dense_text, re.I)
+    if answers.get("dense_paragraphs") == "yes" and len(set(x.strip().casefold() for x in section_names)) < 2:
+        demote("dense_paragraphs", "The evidence did not identify recurring dense copy in at least two distinct sections with a scanning impact.")
+    recurring_text = str(evidence.get("recurring_readability_problem") or "")
+    recurring_sections = re.findall(r"(?:section|area)\s*[:=]\s*([A-Za-z][A-Za-z0-9 _-]{2,35})", recurring_text, re.I)
+    if answers.get("recurring_readability_problem") == "yes" and len(set(x.strip().casefold() for x in recurring_sections)) < 2:
+        demote("recurring_readability_problem", "The evidence did not identify two distinct affected sections.")
+
+    # No bottom-detail crop exists in this seven-view protocol.
+    demote("bottom_dark_text_legibility", "The required bottom-detail crop is not part of this seven-view packet.")
+
+    if changed:
+        print(json.dumps({"event": "text_only_cue_guardrails_applied",
+                          "count": len(changed), "cue_ids": changed}), flush=True)
+    return answers, evidence, changed
+
 def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     """Patch only NIM request transport; production scoring/evaluation remains intact."""
-    global CURRENT_PACKET, CURRENT_EVIDENCE_TEXT, CURRENT_AUDIT, ORIGINAL_EVALUATE
+    global CURRENT_PACKET, CURRENT_RAW_PACKET, CURRENT_EVIDENCE_TEXT, CURRENT_AUDIT, ORIGINAL_EVALUATE
     raw_packet_chars = len(json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
+    CURRENT_RAW_PACKET = packet
     CURRENT_PACKET = compact_evidence_packet(packet)
     CURRENT_EVIDENCE_TEXT = json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
     CURRENT_AUDIT = audit
@@ -498,6 +637,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         if recovered_cues:
             print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "primary_cues",
                               "count": len(recovered_cues), "cue_ids": recovered_cues[:30]}), flush=True)
+        cue_answers, cue_evidence, guarded_cues = _sanitize_cue_evidence(cue_answers, cue_evidence, review)
         factors, desktop, mobile = v9.cue_factor_severities(cue_answers)
         factor_cues = {
             "hero_imagery": [x[0] for x in review.CUE_QUESTIONS.get("hero_imagery", [])],
@@ -514,16 +654,15 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             unseen = [cid for cid in ids if cue_answers.get(cid) == "not_visible"]
             positives = [cid for cid in ids if cue_answers.get(cid) == "yes"]
             choice = factors.get(factor, "none")
+            if ids and all(cue_answers.get(cid) == "not_visible" for cid in ids):
+                choice = "uncertain"
             # Fully unobservable factors retain the production scorer's neutral result;
             # the evidence string below explicitly marks them as unverified.
             evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
                                  if cue_answers.get(cid) == "yes" and cue_evidence.get(cid))
             if ids and unseen and len(unseen) == len(ids) and not positives:
-                # No image pixels are sent to NIM. A factor with no observable cues contributes
-                # neutrally and is explicitly labelled unverified rather than guessed.
                 evidence = (f"Text-only limitation: all {factor} cues were not_visible or had "
-                            "unverifiable view citations. No positive defect was established; "
-                            "neutral zero retained and this factor remains unverified.")
+                            "unverifiable view citations. This factor is unverified and must not be treated as a clean zero-point assessment.")
             if not evidence:
                 evidence = "Evidence packet contained no positive cue; see per-cue visibility and structured evidence."
             answers[factor] = {"choice": choice, "confidence": None, "probabilities": {}, "evidence": evidence[:1800]}
@@ -641,8 +780,12 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         for key in ("visual_gap_severity", "text_legibility_severity",
                     "mobile_compression_severity", "placeholder_severity"):
             item = cue_object(parsed.get(key))
-            item["choice"] = norm_severity(item.get("choice"))
+            raw_choice = str(item.get("choice") or "").casefold().strip()
+            item["assessment_state"] = "uncertain" if raw_choice in {"", "unclear", "unknown", "not_visible", "not_assessed"} else "assessed"
+            item["choice"] = norm_severity(raw_choice)
             item["evidence"] = str(item.get("evidence") or "").strip()
+            if item["assessment_state"] == "uncertain":
+                item["evidence"] = (item["evidence"] + " Unverified: severity was not established; normalized none is a schema-compatible placeholder, not a clean finding.").strip()
             if not item["evidence"]:
                 item["evidence"] = "Unverified: NIM omitted severity evidence; no severity finding is asserted."
             parsed[key] = item

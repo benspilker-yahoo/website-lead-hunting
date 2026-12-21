@@ -230,7 +230,70 @@ def main() -> None:
 
         # Production implementation still owns v9 cue inventory, factor
         # scoring, supplemental calibration, replicate aggregation and floors.
-        nim_result = evaluate_candidate_with_service_retries(nim_input_dir, api_key)
+        try:
+            nim_result = evaluate_candidate_with_service_retries(nim_input_dir, api_key)
+        except ValueError as exc:
+            if "NIM scorecard is incomplete or uncertain" not in str(exc):
+                raise
+            # A genuinely unobservable factor must not be converted to a zero.
+            # Keep the site in the cohort as explicitly unscored and continue
+            # evaluating the remaining businesses.
+            diagnostic_dir = nim_input_dir / "text-only-diagnostics"
+            diagnostic_files = sorted(diagnostic_dir.glob("replicate-*.json"))
+            diagnostic_records = []
+            for diagnostic_file in diagnostic_files:
+                try:
+                    diagnostic_records.append(json.loads(diagnostic_file.read_text(encoding="utf-8")))
+                except (OSError, json.JSONDecodeError):
+                    continue
+            last_diagnostic = diagnostic_records[-1] if diagnostic_records else {}
+            uncertain_factors = (last_diagnostic.get("scoring") or {}).get("uncertain_factors") or []
+            site_results[site_id] = {
+                "business_name": nim_candidate["business_name"],
+                "website": nim_candidate["website"],
+                "status": "uncertain",
+                "score": None,
+                "verdict": "uncertain",
+                "replicate_scores": [],
+                "replicates_completed": len(diagnostic_records),
+                "replicates_required": 3,
+                "uncertain_factors": uncertain_factors,
+                "uncertainty_reason": str(exc),
+                "diagnostic_files": [str(path.relative_to(review_dir)) for path in diagnostic_files],
+                "method_version": PROTOCOL,
+                "views_used": list(NIM_VIEWS),
+                "evidence_mode": "text_only_ocr_cv_dom",
+                "image_payloads_sent_to_nim": False,
+            }
+            capture_audit[site_id] = {
+                "capture_coverage": capture_manifest.get("capture_coverage") or {},
+                "mobile_navigation_audit": capture_manifest.get("mobile_navigation_audit") or {},
+                "nim_input_views": {
+                    view: {
+                        "path": str(nim_input_dir / f"{view}.jpg"),
+                        "source_capture": capture_by_view.get(view),
+                    }
+                    for view in NIM_VIEWS
+                },
+                "source_images_untouched": True,
+                "evidence_mode": "text_only_ocr_cv_dom",
+                "ocr_views_processed": list(NIM_VIEWS),
+                "image_payloads_sent_to_nim": False,
+            }
+            human = source_candidate.get("human_review") or {}
+            human_reference[site_id] = {
+                "stored_decision": human.get("decision"),
+                "basis": human.get("basis"),
+                "note": "Post-hoc reference only; excluded from candidate.json, prompts and all NIM evaluator inputs.",
+            }
+            write_progress_checkpoint(site_id, site_results, started, "site_uncertain")
+            print(json.dumps({
+                "event": "site_uncertain_not_scored",
+                "site_id": site_id,
+                "uncertain_factors": uncertain_factors,
+                "diagnostics_written": len(diagnostic_records),
+            }), flush=True)
+            continue
         if nim_result.get("method_version") != PROTOCOL:
             raise SystemExit(f"{site_id}: unexpected NIM protocol {nim_result.get('method_version')!r}.")
         if nim_result.get("views_used") != list(NIM_VIEWS):
@@ -263,6 +326,7 @@ def main() -> None:
 
         site_results[site_id] = {
             "business_name": nim_candidate["business_name"],
+            "status": "scored",
             "website": nim_candidate["website"],
             "score": score,
             "verdict": nim_result["verdict"],
@@ -367,9 +431,11 @@ def main() -> None:
         "|---|---:|---|---|",
     ]
     for _, item in site_results.items():
+        display_score = item.get("score") if item.get("score") is not None else "Unscored"
+        display_replicates = ", ".join(map(str, item.get("replicate_scores") or [])) or "Incomplete evidence"
         lines.append(
-            f"| {item['business_name']} | {item['score']} | {item['verdict'].title()} | "
-            f"{', '.join(map(str, item['replicate_scores']))} |"
+            f"| {item['business_name']} | {display_score} | {item['verdict'].title()} | "
+            f"{display_replicates} |"
         )
     lines += [
         "",
