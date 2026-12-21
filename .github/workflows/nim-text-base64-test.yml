@@ -62,7 +62,7 @@ jobs:
               "model": model,
               "messages": [{"role": "user", "content": prompt}],
               "temperature": 0,
-              "max_tokens": 128,
+              "max_tokens": 32768,
               "stream": False,
           }
           encoded = json.dumps(body).encode("utf-8")
