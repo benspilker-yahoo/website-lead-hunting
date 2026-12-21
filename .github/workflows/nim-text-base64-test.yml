@@ -57,7 +57,7 @@ jobs:
           # Each capture also records DOM-derived ground truth for later comparison.
           targets = {
               "site_1": {"url": "https://spechtnovak.com/", "label": "Specht Novak Architects", "expected": ["specht", "novak"]},
-              "site_2": {"url": "https://www.danielnyc.com/", "label": "Restaurant Daniel", "expected": ["daniel"]},
+              "site_2": {"url": "https://silolondon.com/", "label": "Silo London", "expected": ["silo"]},
               "site_3": {"url": "https://cannbuild.com/", "label": "Cann Construction", "expected": ["cann", "construction"]}
           }
           image_store = {}
