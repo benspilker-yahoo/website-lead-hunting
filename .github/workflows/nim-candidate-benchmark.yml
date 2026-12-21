@@ -1,0 +1,429 @@
+name: NVIDIA NIM actual Forty Landed Story candidate benchmark
+
+on:
+  push:
+    branches:
+      - duckai-chatgpt
+    paths:
+      - .github/nim-candidate-benchmark-trigger
+
+permissions:
+  contents: read
+
+jobs:
+  candidate_benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Check out the exact private candidate source commit
+        uses: actions/checkout@v5
+        with:
+          repository: hometownredesignsites/git-content-private
+          ref: 026e7d8fa75ff16529e5452e143240d68ced5472
+          token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
+          path: private-candidates
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install local image-decoding tool dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr
+          python -m pip install --disable-pip-version-check pillow pytesseract playwright opencv-python-headless numpy
+          python -m playwright install --with-deps chromium
+
+      - name: Capture and independently analyze actual Forty, Landed, and Story candidates
+        env:
+          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          python - <<'PY'
+          import base64, hashlib, io, json, os, re, shutil, subprocess
+          from pathlib import Path
+          from collections import Counter
+          from datetime import datetime, timezone
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+          from PIL import Image, ImageStat, ImageDraw, ImageFont
+          import pytesseract
+          import cv2
+          import numpy as np
+          from pytesseract import Output
+          from playwright.sync_api import sync_playwright
+
+          endpoint = "https://integrate.api.nvidia.com/v1/chat/completions"
+          model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+          key = os.environ.get("NVIDIA_NIM_API_KEY", "").strip()
+          if not key:
+              raise SystemExit("NVIDIA_API_KEY repository secret is unavailable.")
+
+          # Exact source files from one verified three-candidate generation run.
+          source_root = Path("private-candidates")
+          targets = {
+              "forty": {
+                  "path": "results/turnerappliancerepair-com/run-76e7fd44-9199-5b54-ba5b-45168e10375a-lock-e47627a5-3799-4da0-8724-075bda6f0ab0/candidate-forty.html",
+                  "label": "Forty", "expected": ["forty"],
+                  "sha256": "b948df6960d6f4ca9fa7be972b949b8be3fd59275a239c1ee1e20b276bf147ef"
+              },
+              "landed": {
+                  "path": "results/turnerappliancerepair-com/run-76e7fd44-9199-5b54-ba5b-45168e10375a-lock-e47627a5-3799-4da0-8724-075bda6f0ab0/candidate-landed.html",
+                  "label": "Landed", "expected": ["landed"],
+                  "sha256": "6d53fb6899708c561de1276563b62f066ccd582776b06d2e26518415bc83c7d2"
+              },
+              "story": {
+                  "path": "results/turnerappliancerepair-com/run-76e7fd44-9199-5b54-ba5b-45168e10375a-lock-e47627a5-3799-4da0-8724-075bda6f0ab0/candidate-story.html",
+                  "label": "Story", "expected": ["story"],
+                  "sha256": "592ec51d825b4f8710c80ee1baf5d062a3f0305599cb7279f1bb1d6740c09280"
+              }
+          }
+          image_store = {}
+          ground_truth = {}
+          capture_errors = {}
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              for image_id, target in targets.items():
+                  page = browser.new_page(viewport={"width": 1440, "height": 1000}, device_scale_factor=1)
+                  page.set_default_navigation_timeout(45000)
+                  try:
+                      candidate_file = source_root / target["path"]
+                      if not candidate_file.is_file():
+                          raise FileNotFoundError("Candidate source file is missing: " + target["path"])
+                      candidate_bytes = candidate_file.read_bytes()
+                      candidate_sha256 = hashlib.sha256(candidate_bytes).hexdigest()
+                      if candidate_sha256 != target["sha256"]:
+                          raise ValueError("Candidate SHA-256 mismatch for " + target["label"] + ": " + candidate_sha256)
+                      response = page.goto(candidate_file.resolve().as_uri(), wait_until="load", timeout=45000)
+                      page.wait_for_timeout(4500)
+                      # Scroll to trigger lazy-loaded photography, then return to the top.
+                      page.evaluate("async () => { for (let y=0; y<document.body.scrollHeight; y+=700) { window.scrollTo(0,y); await new Promise(r=>setTimeout(r,180)); } window.scrollTo(0,0); }")
+                      page.wait_for_timeout(1200)
+                      page.screenshot(path=f"{image_id}.png", full_page=True, animations="disabled")
+                      # Preserve the full page while bounding the image sent to local CV.
+                      with Image.open(f"{image_id}.png") as captured:
+                          captured = captured.convert("RGB")
+                          captured.thumbnail((1440, 10000))
+                          buffer = io.BytesIO()
+                          captured.save(buffer, format="JPEG", quality=82, optimize=True)
+                          image_store[image_id] = base64.b64encode(buffer.getvalue()).decode("ascii")
+                      ground_truth[image_id] = page.evaluate("""() => {
+                        const box = el => { const r=el.getBoundingClientRect(); return {x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),width:Math.round(r.width),height:Math.round(r.height)}; };
+                        const visible = el => { const r=el.getBoundingClientRect(),s=getComputedStyle(el); return r.width>2&&r.height>2&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0; };
+                        const imgs=[...document.images].filter(visible).map(i=>({alt:i.alt||"",src:(i.currentSrc||i.src||"").split("?")[0].slice(0,220),naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight,rendered:box(i),objectFit:getComputedStyle(i).objectFit})).slice(0,80);
+                        const backgrounds=[...document.querySelectorAll("body *")].filter(visible).map(e=>({e,style:getComputedStyle(e)})).filter(x=>x.style.backgroundImage&&x.style.backgroundImage!=="none").map(x=>({tag:x.e.tagName,className:String(x.e.className||"").slice(0,120),backgroundImage:x.style.backgroundImage.slice(0,500),backgroundSize:x.style.backgroundSize,backgroundPosition:x.style.backgroundPosition,box:box(x.e)})).slice(0,100);
+                        const headings=[...document.querySelectorAll("h1,h2,h3")].filter(visible).map(e=>({tag:e.tagName,text:(e.innerText||"").trim().slice(0,180),box:box(e),fontSize:getComputedStyle(e).fontSize,fontWeight:getComputedStyle(e).fontWeight})).slice(0,80);
+                        const navs=[...document.querySelectorAll("header nav,nav,[role=navigation]")].filter(visible).map(e=>({text:(e.innerText||"").trim().slice(0,500),box:box(e)})).slice(0,12);
+                        const links=[...document.querySelectorAll("a,button")].filter(visible).map(e=>({tag:e.tagName,text:(e.innerText||e.getAttribute("aria-label")||"").trim().slice(0,90),box:box(e)})).slice(0,100);
+                        const sections=[...document.querySelectorAll("main>*,main section,body>section")].filter(visible).map(e=>({tag:e.tagName,id:e.id||"",className:String(e.className||"").slice(0,100),text:(e.innerText||"").trim().slice(0,160),box:box(e)})).slice(0,50);
+                        return {title:document.title,url:location.href,viewport:{width:innerWidth,height:innerHeight},document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},h1:[...document.querySelectorAll("h1")].filter(visible).map(e=>(e.innerText||"").trim()),headings,navs,images:imgs,image_count:imgs.length,loaded_image_count:imgs.filter(i=>i.naturalWidth>0).length,css_background_images:backgrounds,css_background_image_count:backgrounds.length,links,sections,body_background:getComputedStyle(document.body).backgroundColor};
+                      }""")
+                      bg_text = " ".join(item.get("backgroundImage", "") for item in ground_truth[image_id].get("css_background_images", []))
+                      photo_urls = list(dict.fromkeys(re.findall(r'url\(["\']?(.*?)["\']?\)', bg_text, flags=re.I)))
+                      ground_truth[image_id]["http_status"] = response.status if response else None
+                      ground_truth[image_id]["label"] = target["label"]
+                      ground_truth[image_id]["candidate_template"] = target["label"]
+                      ground_truth[image_id]["candidate_source_path"] = target["path"]
+                      ground_truth[image_id]["candidate_sha256"] = candidate_sha256
+                      ground_truth[image_id]["css_background_photo_urls"] = photo_urls
+                      ground_truth[image_id]["css_background_photo_count"] = len(photo_urls)
+                      ground_truth[image_id]["expected_brand_terms"] = target["expected"]
+                  except Exception as exc:
+                      capture_errors[image_id] = type(exc).__name__ + ": " + str(exc)[:500]
+                  finally:
+                      page.close()
+              browser.close()
+          if len(image_store) != 3:
+              raise SystemExit("Could not capture all three live websites: " + json.dumps(capture_errors))
+          image_b64 = image_store["site_1"]
+          image_bytes = sum(len(base64.b64decode(value)) for value in image_store.values())
+          for image_id, data in ground_truth.items():
+              if data.get("loaded_image_count", 0) < 1 and data.get("css_background_photo_count", 0) < 1:
+                  raise SystemExit(f"{image_id} has no loaded image elements or CSS photo backgrounds; refusing to treat it as a visual candidate test.")
+
+          def decode_and_analyze_image(image_id):
+              """Resolve an image handle, decode its Base64 bytes, and return OCR/pixel features."""
+              if image_id not in image_store:
+                  return {"error": "Unknown image_id. Available image handles: site_1, site_2, site_3."}
+              try:
+                  raw = base64.b64decode(image_store[image_id], validate=True)
+                  if len(raw) > 4_000_000:
+                      return {"error": "Decoded image exceeds the 4 MB safety limit."}
+                  with Image.open(io.BytesIO(raw)) as source:
+                      source.verify()
+                  with Image.open(io.BytesIO(raw)) as source:
+                      im = source.convert("RGB")
+                      width, height = im.size
+                      if width * height > 16_000_000:
+                          return {"error": "Image exceeds the 16-megapixel safety limit."}
+                      # OCR with word-level boxes, normalized coordinates, and confidence.
+                      data = pytesseract.image_to_data(im, output_type=Output.DICT, config="--psm 11")
+                      words = []
+                      for i, token in enumerate(data.get("text", [])):
+                          token = token.strip()
+                          try:
+                              confidence = float(data["conf"][i])
+                          except (ValueError, TypeError):
+                              confidence = -1
+                          if token and confidence >= 0:
+                              x, y = int(data["left"][i]), int(data["top"][i])
+                              w, h = int(data["width"][i]), int(data["height"][i])
+                              words.append({
+                                  "text": token,
+                                  "confidence": round(confidence, 1),
+                                  "box_px": [x, y, w, h],
+                                  "box_normalized": [
+                                      round(x / width, 4), round(y / height, 4),
+                                      round(w / width, 4), round(h / height, 4)
+                                  ]
+                              })
+                      rgb = im.resize((1, 1)).getpixel((0, 0))
+                      colors = Counter(im.resize((120, 60)).quantize(colors=6).convert("RGB").getdata())
+                      palette = [
+                          {"rgb": list(color), "approx_share": round(count / (120 * 60), 3)}
+                          for color, count in colors.most_common(6)
+                      ]
+                      # Computer-vision layout profile: coarse spatial structure, whitespace,
+                      # visual density, color distribution, and OCR-derived typography hierarchy.
+                      arr = np.asarray(im)
+                      cv_img = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+                      gray_cv = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
+                      edges = cv2.Canny(gray_cv, 70, 150)
+                      hsv = cv2.cvtColor(cv_img, cv2.COLOR_BGR2HSV)
+                      grid = []
+                      rows, cols = 4, 4
+                      for gy in range(rows):
+                          for gx in range(cols):
+                              x0, x1 = gx * width // cols, (gx + 1) * width // cols
+                              y0, y1 = gy * height // rows, (gy + 1) * height // rows
+                              tile = arr[y0:y1, x0:x1]
+                              tile_edges = edges[y0:y1, x0:x1]
+                              tile_hsv = hsv[y0:y1, x0:x1]
+                              grid.append({
+                                  "cell": [gy, gx],
+                                  "edge_density": round(float(np.mean(tile_edges > 0)), 4),
+                                  "mean_saturation": round(float(np.mean(tile_hsv[:, :, 1])), 1),
+                                  "brightness": round(float(np.mean(tile_hsv[:, :, 2])), 1),
+                                  "color_stddev": round(float(np.mean(np.std(tile.astype(np.float32), axis=(0, 1)))), 1)
+                              })
+                      bands = []
+                      for i in range(12):
+                          y0, y1 = i * height // 12, (i + 1) * height // 12
+                          bands.append({
+                              "vertical_band": i,
+                              "edge_density": round(float(np.mean(edges[y0:y1, :] > 0)), 4),
+                              "mean_saturation": round(float(np.mean(hsv[y0:y1, :, 1])), 1),
+                              "brightness": round(float(np.mean(hsv[y0:y1, :, 2])), 1)
+                          })
+                      # Detect large visually distinct blocks; these are candidate image/card/hero regions,
+                      # not semantic image labels.
+                      small = cv2.resize(gray_cv, (min(360, width), max(1, int(height * min(360, width) / width))))
+                      blur = cv2.GaussianBlur(small, (9, 9), 0)
+                      local_detail = cv2.absdiff(small, blur)
+                      _, mask = cv2.threshold(local_detail, 12, 255, cv2.THRESH_BINARY)
+                      contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                      candidate_regions = []
+                      scale_x = width / small.shape[1]
+                      scale_y = height / small.shape[0]
+                      for contour in sorted(contours, key=cv2.contourArea, reverse=True)[:18]:
+                          x, y, w, h = cv2.boundingRect(contour)
+                          if w * h >= (small.shape[0] * small.shape[1] * 0.008):
+                              candidate_regions.append({
+                                  "box_px": [round(x * scale_x), round(y * scale_y), round(w * scale_x), round(h * scale_y)],
+                                  "area_share": round((w * h) / (small.shape[0] * small.shape[1]), 3),
+                                  "aspect_ratio": round(w / max(h, 1), 2)
+                              })
+                      # Infer text hierarchy from OCR box heights and widths.
+                      text_heights = [w["box_px"][3] for w in words]
+                      typography = {
+                          "median_word_height_px": round(float(np.median(text_heights)), 1) if text_heights else 0,
+                          "largest_word_height_px": max(text_heights) if text_heights else 0,
+                          "large_text_word_count": sum(1 for h in text_heights if h >= max(18, (np.median(text_heights) * 1.7 if text_heights else 18))),
+                          "small_text_word_count": sum(1 for h in text_heights if h <= 12),
+                          "ocr_alignment_boxes": [w["box_px"] for w in words[:100]]
+                      }
+                      gray = im.convert("L")
+                      stats = ImageStat.Stat(gray)
+                      return {
+                          "ok": True,
+                          "format": "JPEG",
+                          "dimensions_px": [width, height],
+                          "aspect_ratio": round(width / height, 3),
+                          "file_bytes": len(raw),
+                          "ocr_text": " ".join(w["text"] for w in words),
+                          "ocr_words": words[:160],
+                          "ocr_word_count": len(words),
+                          "mean_brightness_0_255": round(stats.mean[0], 1),
+                          "brightness_stddev": round(stats.stddev[0], 1),
+                          "dominant_colors": palette,
+                          "layout_cv": {
+                              "grid_4x4": grid,
+                              "horizontal_bands_12": bands,
+                              "candidate_visual_regions": candidate_regions,
+                              "typography_hierarchy": typography,
+                              "overall_edge_density": round(float(np.mean(edges > 0)), 4),
+                              "overall_mean_saturation": round(float(np.mean(hsv[:, :, 1])), 1),
+                              "estimated_low_detail_share": round(float(np.mean(local_detail < 8)), 4)
+                          },
+                          "dom_ground_truth": ground_truth.get(image_id, {}),
+                          "analysis_limits": "Computer vision measures spatial density, color, edges, candidate visual blocks, and OCR text geometry. DOM ground truth supplies img elements, alt text, natural dimensions, CSS background-image URLs, headings, navigation, and layout boxes. CSS background images may have no alt text; pixel-based photo subject recognition remains unavailable."
+                      }
+              except Exception as exc:
+                  return {"error": type(exc).__name__ + ": " + str(exc)[:500]}
+
+          tool = {
+              "type": "function",
+              "function": {
+                  "name": "decode_and_analyze_image",
+                  "description": "Decode the host-held screenshot referenced by image_id and inspect its actual pixels locally. Returns OCR text with bounding boxes, image dimensions, brightness, and dominant colors. Call once for each candidate handle forty, landed, and story; image bytes are stored by the host and must not be sent as tool arguments.",
+                  "parameters": {
+                      "type": "object",
+                      "properties": {
+                          "image_id": {"type": "string", "enum": ["forty", "landed", "story"], "description": "Opaque handle for the actual candidate screenshot already held by the host. Pass forty, landed, or story; do not reproduce image bytes."}
+                      },
+                      "required": ["image_id"],
+                      "additionalProperties": False
+                  }
+              }
+          }
+
+          messages = [{
+              "role": "user",
+              "content": "You are evaluating three REAL website design candidates for the SAME business: Turner Appliance Repair & Parts in Indianapolis. You MUST call decode_and_analyze_image separately for forty, landed, and story, and inspect all three before ranking them. Each is a distinct actual candidate HTML file from the same verified generation run; do not substitute an original template or synthetic mockup. Use OCR, computer-vision metrics AND DOM ground truth (img elements, alt text, natural image dimensions, CSS background-image URLs and their element boxes, headings, navigation, links, and layout boxes). Count CSS photo backgrounds separately from img elements. Compare the three with one consistent rubric: visual hierarchy/readability, layout/spacing, brand fit/trust, photography placement, clarity of calls to action/conversion path, responsive behavior evidenced by CSS/DOM, and accessibility/basic structure. Give each candidate a 1–10 score for each dimension, an overall score, and rank strongest to weakest with confidence. For each candidate, state its strongest design decisions, its three most important improvements in priority order, and factual issues visible in DOM evidence. Explicitly distinguish measured facts from interpretation and say which findings are confirmed, contradicted, or uncertain against DOM evidence. Do not infer photo subjects from edge/color metrics alone; photo assets may be CSS backgrounds and may have no alt text. End with a comparative table and a short recommendation explaining what to keep, change, or combine. Be candid; do not force a ranking if the evidence is insufficient."
+          }]
+          report = {
+              "test": "nemotron_actual_forty_landed_story_candidate_benchmark",
+              "model": model,
+              "input_mode": "Three exact private candidate HTML files checked out at their verified source commit, rendered independently in Chromium, then analyzed through opaque local image handles",
+              "image_dimensions_expected": "Three full-page 1440px Chromium screenshots of the actual Forty, Landed, and Story candidate HTML files",
+              "screenshot_handles": list(image_store.keys()),
+              "image_bytes_total": image_bytes,
+              "base64_characters_total": sum(len(value) for value in image_store.values()),
+              "started_at": datetime.now(timezone.utc).isoformat(),
+              "tool_implementation": "Exact-source SHA-256 verification + three local Chromium candidate captures + DOM ground truth + Pillow + Tesseract OCR + OpenCV spatial layout/edge/texture/color analysis",
+              "target_sites": targets, "capture_ground_truth": ground_truth, "capture_errors": capture_errors,
+              "max_tokens": 32768
+          }
+
+          def post(payload):
+              request = Request(endpoint, data=json.dumps(payload).encode("utf-8"), headers={
+                  "Authorization": "Bearer " + key,
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+              }, method="POST")
+              with urlopen(request, timeout=240) as response:
+                  return response.status, json.loads(response.read().decode("utf-8", errors="replace"))
+
+          try:
+              status, response = post({
+                  "model": model,
+                  "messages": messages,
+                  "tools": [tool],
+                  "tool_choice": "auto",
+                  "temperature": 0,
+                  "max_tokens": 32768,
+                  "stream": False
+              })
+              report["first_http_status"] = status
+              all_tool_calls = []
+              tool_results = []
+              final_message = {}
+              # Continue tool rounds until the model has inspected all images or stops requesting tools.
+              for round_index in range(5):
+                  choices = response.get("choices") or []
+                  assistant = choices[0].get("message") or {} if choices else {}
+                  final_message = assistant
+                  calls = assistant.get("tool_calls") or []
+                  if not calls:
+                      break
+                  all_tool_calls.extend(calls)
+                  messages.append(assistant)
+                  for call in calls:
+                      function = call.get("function") or {}
+                      if function.get("name") != "decode_and_analyze_image":
+                          result = {"error": "Unknown tool requested."}
+                      else:
+                          try:
+                              args = json.loads(function.get("arguments") or "{}")
+                              result = decode_and_analyze_image(args.get("image_id", ""))
+                          except Exception as exc:
+                              result = {"error": "Tool argument error: " + str(exc)[:500]}
+                      tool_results.append(result)
+                      messages.append({
+                          "role": "tool",
+                          "tool_call_id": call.get("id"),
+                          "content": json.dumps(result, separators=(",", ":"))
+                      })
+                  # Ask Nemotron to continue with any remaining screenshot handles.
+                  status, response = post({
+                      "model": model,
+                      "messages": messages,
+                      "tools": [tool],
+                      "tool_choice": "auto",
+                      "temperature": 0,
+                      "max_tokens": 32768,
+                      "stream": False
+                  })
+                  report["last_http_status"] = status
+              report["tool_call_count"] = len(all_tool_calls)
+              report["tool_calls"] = [
+                  {"image_id": json.loads((call.get("function") or {}).get("arguments") or "{}").get("image_id"),
+                   "name": (call.get("function") or {}).get("name")}
+                  for call in all_tool_calls
+              ]
+              report["local_tool_results"] = tool_results
+              report["assistant_reply"] = final_message.get("content") or ""
+              report["final_usage"] = response.get("usage")
+              report["response_model"] = response.get("model")
+              # Verify OCR independently in the runner so model tool-call quality and OCR quality are separable.
+              report["runner_analysis_self_tests"] = {image_id: decode_and_analyze_image(image_id) for image_id in image_store}
+              report["tool_executed"] = bool(all_tool_calls) and any(r.get("ok") for r in tool_results)
+              report["expected_text_recovered_by_tool"] = all(
+                  (
+                      any(term in report["runner_analysis_self_tests"].get(image_id, {}).get("ocr_text", "").lower() for term in target["expected"])
+                      or any(term in report["runner_analysis_self_tests"].get(image_id, {}).get("dom_ground_truth", {}).get("title", "").lower() for term in target["expected"])
+                  )
+                  for image_id, target in targets.items()
+              )
+              report["all_three_tools_called"] = set(call.get("image_id") for call in report.get("tool_calls", [])) != set() and all(
+                  any(call.get("image_id") == image_id for call in report.get("tool_calls", []))
+                  for image_id in targets
+              )
+              reply_lower = report.get("assistant_reply", "").lower()
+              report["design_critique_sections_present"] = all(term in reply_lower for term in ["layout", "hierarchy", "spacing", "imagery"])
+              report["success"] = bool(report["tool_executed"] and report["expected_text_recovered_by_tool"] and report.get("all_three_tools_called") and report.get("assistant_reply", "").strip() and report["design_critique_sections_present"])
+          except HTTPError as exc:
+              report.update({"success": False, "http_status": exc.code,
+                             "response_body": exc.read().decode("utf-8", errors="replace")[:3000]})
+          except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+              report.update({"success": False, "error": type(exc).__name__ + ": " + str(exc)[:1000]})
+
+          os.makedirs("nim-candidate-benchmark-artifacts", exist_ok=True)
+          for image_id in image_store:
+              shutil.copyfile(f"{image_id}.png", f"nim-candidate-benchmark-artifacts/{image_id}.png")
+          with open("nim-candidate-benchmark-artifacts/report.json", "w", encoding="utf-8") as f:
+              json.dump(report, f, indent=2)
+              f.write("\n")
+          print(json.dumps(report, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("## Nemotron actual candidate benchmark: Forty vs Landed vs Story\n\n")
+              f.write("- Tool executed: **" + str(report.get("tool_executed", False)) + "**\n")
+              f.write("- Website brand text recovered: **" + str(report.get("expected_text_recovered_by_tool", False)) + "**\n")
+              f.write("- Final response: " + str(report.get("assistant_reply", report.get("error", "No response")))[:1200] + "\n")
+
+          if not report.get("success"):
+              raise SystemExit("Nemotron did not successfully use the local image-decoding tool.")
+          PY
+
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nvidia-nim-candidate-benchmark-${{ github.run_id }}
+          path: nim-candidate-benchmark-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
