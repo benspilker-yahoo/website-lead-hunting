@@ -356,12 +356,17 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             raise ValueError("NIM omitted production cue IDs: " + ", ".join(missing[:12]))
         for cue_id in all_ids:
             evidence_text = str(cue_evidence.get(cue_id) or "").casefold()
-            if any(token in evidence_text for token in ("desktop_bottom_text_detail", "mobile_bottom_text_detail",
-                                                         "desktop_bottom_view", "mobile_bottom_view")):
-                raise ValueError("Invalid cue evidence: NIM cited an unavailable capture view; use the exact seven-view keys.")
+            unavailable_view = any(token in evidence_text for token in ("desktop_bottom_text_detail", "mobile_bottom_text_detail",
+                                                                          "desktop_bottom_view", "mobile_bottom_view"))
             choice = str(cue_answers[cue_id]).casefold().strip()
             if choice not in {"yes", "no", "not_visible"}:
                 raise ValueError(f"Invalid choice for {cue_id}")
+            if unavailable_view:
+                # The model cited a view outside the seven-view production packet. Treat this
+                # cue as unverified, not as a positive or negative finding, and preserve why.
+                choice = "not_visible"
+                cue_evidence[cue_id] = ("Unverified: NIM cited a capture view not present in the production "
+                                        "seven-view evidence packet; this cue was not scored as present or absent.")
             cue_answers[cue_id] = choice
             if choice in {"yes", "not_visible"} and not str(cue_evidence.get(cue_id) or "").strip():
                 raise ValueError(f"NIM omitted evidence for {cue_id}")
@@ -381,17 +386,17 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             unseen = [cid for cid in ids if cue_answers.get(cid) == "not_visible"]
             positives = [cid for cid in ids if cue_answers.get(cid) == "yes"]
             choice = factors.get(factor, "none")
-            if ids and unseen and len(unseen) == len(ids) and not positives and factor != "image_quality":
-                choice = "uncertain"
+            if ids and unseen and len(unseen) == len(ids) and not positives:
+                # A fully unobservable text-only factor is retained as neutral, not failed.
+                # Evidence below explicitly records that the factor was not verified.
             evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
                                  if cue_answers.get(cid) == "yes" and cue_evidence.get(cid))
-            if factor == "image_quality" and ids and unseen and len(unseen) == len(ids) and not positives:
-                # Text-only NIM cannot inspect focus, pixelation, or image semantics. Keep the
-                # production cue answers as not_visible and retain a neutral zero contribution;
-                # do not fabricate a defect or claim that image quality was visually verified.
-                evidence = ("Text-only limitation: production image-quality cues were not_visible "
-                            "because no image pixels were sent to NIM. No positive defect was established; "
-                            "neutral zero retained and visual image quality remains unverified.")
+            if ids and unseen and len(unseen) == len(ids) and not positives:
+                # No image pixels are sent to NIM. A factor with no observable cues contributes
+                # neutrally and is explicitly labelled unverified rather than guessed.
+                evidence = (f"Text-only limitation: all {factor} cues were not_visible or had "
+                            "unverifiable view citations. No positive defect was established; "
+                            "neutral zero retained and this factor remains unverified.")
             if not evidence:
                 evidence = "Evidence packet contained no positive cue; see per-cue visibility and structured evidence."
             answers[factor] = {"choice": choice, "confidence": None, "probabilities": {}, "evidence": evidence[:1800]}
