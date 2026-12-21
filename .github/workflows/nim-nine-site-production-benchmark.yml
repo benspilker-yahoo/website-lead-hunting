@@ -35,7 +35,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install evaluator image dependency
-        run: python -m pip install --disable-pip-version-check pillow playwright
+        run: |
+          python -m pip install --disable-pip-version-check pillow playwright
           python -m playwright install --with-deps chromium
       - name: Run production NIM evaluator for all nine sites
         env:
