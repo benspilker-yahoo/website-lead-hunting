@@ -27,7 +27,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends tesseract-ocr
-          python -m pip install --disable-pip-version-check pillow pytesseract playwright
+          python -m pip install --disable-pip-version-check pillow pytesseract playwright opencv-python-headless numpy
           python -m playwright install --with-deps chromium
 
       - name: Let Nemotron call the local image-decoding tool
@@ -251,7 +251,7 @@ jobs:
               "image_bytes": len(image_bytes),
               "base64_characters": len(image_b64),
               "started_at": datetime.now(timezone.utc).isoformat(),
-              "tool_implementation": "Playwright Chromium screenshot + Pillow decode + Tesseract OCR + basic pixel statistics",
+              "tool_implementation": "Playwright Chromium screenshot + Pillow + Tesseract OCR + OpenCV spatial layout/edge/texture/color analysis",
               "max_tokens": 32768
           }
 
