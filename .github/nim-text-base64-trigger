@@ -1,1 +1,1 @@
-Run isolated text-only Nemotron Base64 image diagnostic.
+Retry text-only Nemotron Base64 image diagnostic after installing Pillow.
