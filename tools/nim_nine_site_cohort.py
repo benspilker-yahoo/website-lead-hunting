@@ -102,8 +102,8 @@ def main() -> None:
         review_dir.mkdir(parents=True, exist_ok=True)
 
         # Reuse production's live browser capture implementation, then expose
-        # only the exact seven images used by the production Lead Finder NIM
-        # calibration cohort to the NIM-only evaluator.
+        # only the exact seven production Lead Finder capture views. The image
+        # bytes remain local and are converted to text evidence before NIM.
         capture_dir, capture_manifest = production_capture.capture_nim_screenshots_fresh(
             ROOT, candidate_id, source_candidate, review_dir
         )
@@ -213,6 +213,8 @@ def main() -> None:
             "replicates_completed": len(replicates),
             "method_version": PROTOCOL,
             "views_used": list(NIM_VIEWS),
+            "evidence_mode": "text_only_ocr_cv_dom",
+            "image_payloads_sent_to_nim": False,
             "production_scorecard": nim_result,
         }
         capture_audit[site_id] = {
@@ -275,7 +277,6 @@ def main() -> None:
         "ocr_views_per_site": len(NIM_VIEWS),
         "replicate_assessments_per_site": 3,
         "text_evidence_packets_total": len(site_results),
-        "image_payloads_sent_to_nim": False,
         "supplemental_nim_calibration_calls": "Enabled by the unchanged production NIM evaluator, adapted to text-only evidence.",
         "evidence_mode": "text_only_ocr_cv_dom",
         "text_model_request_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -299,7 +300,7 @@ def main() -> None:
         "- Evaluator/scorer: tools/run_nim_calibration_experiment.py from git-chatgpt",
         "- Input adapter: local Tesseract OCR + OpenCV metrics + Chromium DOM ground truth; text-only Nemotron requests",
         f"- Views per replicate: {', '.join(NIM_VIEWS)}",
-        f"- Three replicates/site: {len(NIM_VIEWS) * 3} core image inputs/site; {len(NIM_VIEWS) * 3 * len(site_results)} total",
+        f"- Three replicates/site: {len(NIM_VIEWS)} OCR/CV/DOM views per site; no image payloads sent to NIM",
         "- ChatGPT scorecards/audit evidence sent to NIM: No",
         "- Human labels sent to NIM: No",
         "",
