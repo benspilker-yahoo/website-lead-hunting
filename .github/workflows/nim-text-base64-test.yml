@@ -210,7 +210,7 @@ jobs:
                   })
               report["local_tool_results"] = tool_results
           # Verify OCR independently in the runner so model tool-call quality and OCR quality are separable.
-          report["runner_ocr_self_test"] = decode_and_analyze_image("screenshot_1")
+              report["runner_ocr_self_test"] = decode_and_analyze_image("screenshot_1")
 
               if tool_calls:
                   status2, second = post({
