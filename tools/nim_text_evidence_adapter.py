@@ -28,6 +28,7 @@ API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 # parts are ever included in requests from this module.
 TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 CURRENT_PACKET: dict = {}
+CURRENT_EVIDENCE_TEXT: str = ""
 CURRENT_AUDIT: dict = {}
 ORIGINAL_EVALUATE = None
 
@@ -261,6 +262,105 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
     return packet, audit
 
 
+
+def compact_evidence_packet(packet: dict) -> dict:
+    """Build a compact prompt projection; retain the complete packet in artifacts."""
+    compact_views = {}
+    for view_name, view in (packet.get("views") or {}).items():
+        words = [item for item in (view.get("ocr_words") or []) if isinstance(item, dict)]
+        def word_key(item):
+            box = item.get("box_px") or [0, 0, 0, 0]
+            return (-int(box[3] if len(box) > 3 else 0),
+                    -float(item.get("confidence") or 0),
+                    int(box[1] if len(box) > 1 else 0),
+                    int(box[0] if box else 0))
+        selected = sorted(words, key=word_key)[:24]
+        selected.sort(key=lambda item: ((item.get("box_px") or [0, 0])[1],
+                                        (item.get("box_px") or [0, 0])[0]))
+        metrics = view.get("pixel_metrics") or {}
+        typography = view.get("typography") or {}
+        compact_views[view_name] = {
+            "dimensions_px": view.get("dimensions_px"),
+            "ocr_text": str(view.get("ocr_text") or "")[:1800],
+            "ocr_word_count": view.get("ocr_word_count"),
+            "ocr_mean_confidence": view.get("ocr_mean_confidence"),
+            "ocr_words": selected,
+            "typography": {key: typography.get(key) for key in (
+                "median_word_height_px", "largest_word_height_px",
+                "small_word_count_le_12px", "large_word_count_ge_18px")},
+            "pixel_metrics": {key: metrics.get(key) for key in (
+                "mean_brightness", "brightness_stddev", "laplacian_variance_sharpness_proxy",
+                "edge_density", "mean_saturation", "estimated_low_detail_share",
+                "dominant_colors", "horizontal_bands")},
+            "limits": view.get("limits"),
+        }
+    compact_dom = {}
+    scalar_fields = ("title", "url", "viewport", "document", "http_status", "body_background")
+    for viewport, snapshot in (packet.get("browser_dom_ground_truth") or {}).items():
+        item = {key: snapshot.get(key) for key in scalar_fields if key in snapshot}
+        item["body_text"] = str(snapshot.get("body_text") or "")[:1800]
+        for key in ("image_count", "loaded_image_count", "failed_image_count"):
+            item[key] = snapshot.get(key)
+        item["headings"] = [
+            {key: heading.get(key) for key in ("tag", "text", "box", "fontSize", "fontWeight", "color")}
+            for heading in (snapshot.get("headings") or [])[:16] if isinstance(heading, dict)]
+        item["navs"] = [
+            {"text": nav.get("text"), "box": nav.get("box"),
+             "links": [{"text": link.get("text"), "box": link.get("box")}
+                       for link in (nav.get("links") or [])[:8] if isinstance(link, dict)]}
+            for nav in (snapshot.get("navs") or [])[:4] if isinstance(nav, dict)]
+        item["links"] = [
+            {key: link.get(key) for key in ("tag", "text", "type", "box", "fontSize", "color", "background")}
+            for link in (snapshot.get("links") or [])[:20] if isinstance(link, dict)]
+        item["images"] = [
+            {key: image.get(key) for key in ("alt", "naturalWidth", "naturalHeight", "rendered", "objectFit", "loading", "complete")}
+            for image in (snapshot.get("images") or [])[:14] if isinstance(image, dict)]
+        item["css_background_images"] = [
+            {key: bg.get(key) for key in ("tag", "className", "backgroundSize", "box")}
+            for bg in (snapshot.get("css_background_images") or [])[:12] if isinstance(bg, dict)]
+        item["sections"] = [
+            {key: section.get(key) for key in ("tag", "id", "className", "text", "box", "background")}
+            for section in (snapshot.get("sections") or [])[:12] if isinstance(section, dict)]
+        item["videos"] = [
+            {key: video.get(key) for key in ("box", "width", "height", "hasSource")}
+            for video in (snapshot.get("videos") or [])[:6] if isinstance(video, dict)]
+        compact_dom[viewport] = item
+    return {
+        "evidence_mode": packet.get("evidence_mode"),
+        "screenshots_sent_to_nim": False,
+        "candidate_id": packet.get("candidate_id"),
+        "business_name": packet.get("business_name"),
+        "capture_metadata": packet.get("capture_metadata") or {},
+        "views": compact_views,
+        "browser_dom_ground_truth": compact_dom,
+        "interpretation_rules": packet.get("interpretation_rules") or [],
+    }
+
+
+def compact_card_evidence_text() -> str:
+    """Focused packet for the narrow service-card-density check."""
+    packet = CURRENT_PACKET
+    views = {}
+    for name in ("desktop_top", "desktop_mid", "desktop_lower", "mobile_top", "mobile_mid"):
+        view = (packet.get("views") or {}).get(name) or {}
+        views[name] = {"ocr_text": str(view.get("ocr_text") or "")[:1000],
+                       "ocr_word_count": view.get("ocr_word_count"),
+                       "ocr_words": (view.get("ocr_words") or [])[:12]}
+    dom = {}
+    for viewport, snapshot in (packet.get("browser_dom_ground_truth") or {}).items():
+        dom[viewport] = {
+            "body_text": str(snapshot.get("body_text") or "")[:1200],
+            "headings": (snapshot.get("headings") or [])[:10],
+            "sections": (snapshot.get("sections") or [])[:10],
+            "images": (snapshot.get("images") or [])[:12],
+            "css_background_images": (snapshot.get("css_background_images") or [])[:8],
+        }
+    return json.dumps({"candidate_id": packet.get("candidate_id"),
+                       "business_name": packet.get("business_name"),
+                       "views": views, "browser_dom_ground_truth": dom},
+                      ensure_ascii=False, separators=(",", ":"))
+
+
 def _post_text(api_key: str, prompt: str, max_tokens: int = 8192) -> tuple[dict, str]:
     body = {
         "model": TEXT_MODEL,
@@ -278,6 +378,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192) -> tuple[dict,
         "model": TEXT_MODEL,
         "timeout_seconds": 90,
         "prompt_chars": len(prompt),
+        "evidence_chars": len(CURRENT_EVIDENCE_TEXT),
     }), flush=True)
     try:
         with urlopen(req, timeout=90) as response:
@@ -290,10 +391,15 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192) -> tuple[dict,
             "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
         }), flush=True)
     except HTTPError as exc:
+        print(json.dumps({"event": "nim_text_request_failed", "elapsed_seconds": round(time.monotonic() - request_started, 1), "failure_type": "http", "status_code": exc.code}), flush=True)
         retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
         hint = f"; retry-after={retry_after}" if retry_after.isdigit() else ""
         raise RuntimeError(f"NVIDIA NIM text-only request returned HTTP {exc.code}{hint}; response body suppressed.") from None
+    except TimeoutError:
+        print(json.dumps({"event": "nim_text_request_failed", "elapsed_seconds": round(time.monotonic() - request_started, 1), "failure_type": "timeout", "timeout_seconds": 90}), flush=True)
+        raise RuntimeError("NVIDIA NIM text-only request timed out after 90 seconds.") from None
     except URLError as exc:
+        print(json.dumps({"event": "nim_text_request_failed", "elapsed_seconds": round(time.monotonic() - request_started, 1), "failure_type": "connection", "reason_type": type(exc.reason).__name__}), flush=True)
         raise RuntimeError(f"NVIDIA NIM text-only connection failed ({type(exc.reason).__name__}).") from None
     choices = payload.get("choices") or []
     if not choices:
@@ -320,7 +426,7 @@ def _parse_json(text: str, predicate) -> dict:
 
 
 def _evidence_text() -> str:
-    return json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
+    return CURRENT_EVIDENCE_TEXT or json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
 
 
 def _cue_prompt() -> str:
@@ -355,9 +461,15 @@ def _cue_prompt() -> str:
 
 def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     """Patch only NIM request transport; production scoring/evaluation remains intact."""
-    global CURRENT_PACKET, CURRENT_AUDIT, ORIGINAL_EVALUATE
-    CURRENT_PACKET = packet
+    global CURRENT_PACKET, CURRENT_EVIDENCE_TEXT, CURRENT_AUDIT, ORIGINAL_EVALUATE
+    raw_packet_chars = len(json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
+    CURRENT_PACKET = compact_evidence_packet(packet)
+    CURRENT_EVIDENCE_TEXT = json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
     CURRENT_AUDIT = audit
+    print(json.dumps({"event": "evidence_packet_compacted", "original_chars": raw_packet_chars,
+                      "prompt_packet_chars": len(CURRENT_EVIDENCE_TEXT),
+                      "reduction_percent": round(100 * (1 - len(CURRENT_EVIDENCE_TEXT) / max(1, raw_packet_chars)), 1),
+                      "views": len(CURRENT_PACKET.get("views") or {})}), flush=True)
     import nim_visual_review as review
     import nim_visual_cue_calibration_v9 as v9
 
