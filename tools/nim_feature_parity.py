@@ -49,6 +49,7 @@ CAPABILITY={
  "blank_logo_content_placeholders":"partial_needs_local_cv_and_ocr",
  "large_blank_placeholder_module":"partial_needs_local_cv_and_dom_geometry",
  "dominant_blank_hero_placeholder":"partial_needs_local_cv_and_dom_geometry",
+ "non_functional_buttons":"needs_browser_interaction_audit",
  "visible_broken_images":"available_dom_resource_audit",
  "multiple_visible_broken_images":"available_dom_resource_audit",
  "outdated_copyright_footer_visual":"available_footer_dom_and_lower_view_ocr",
