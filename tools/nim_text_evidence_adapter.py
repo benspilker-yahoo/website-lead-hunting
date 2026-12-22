@@ -19,11 +19,13 @@ from pytesseract import Output
 from playwright.sync_api import sync_playwright
 
 API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
-# NVIDIA Nemotron Super VL accepts image_url data URLs; the benchmark sends the seven
-# exact production screenshot views as image payloads alongside structured evidence.
-TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
-NIM_VIEW_ORDER = ("desktop_top", "desktop_mid", "desktop_lower", "mobile_top",
-                  "mobile_mid", "mobile_lower", "desktop_scroll")
+# Text-only NIM receives OCR/CV records for the exact twelve-view protocol.
+# Screenshot bytes remain local to the capture runner.
+TEXT_MODEL = "nvidia/nemotron-3.5-super-120b-a12b"
+NIM_VIEW_ORDER = ("desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
+                  "mobile_top", "mobile_mid", "mobile_lower", "mobile_bottom",
+                  "desktop_scroll_sequence", "mobile_scroll_sequence",
+                  "desktop_bottom_text_detail", "mobile_bottom_text_detail")
 CURRENT_PACKET: dict = {}
 CURRENT_RAW_PACKET: dict = {}
 CURRENT_EVIDENCE_TEXT: str = ""
@@ -271,7 +273,8 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
             footer_evidence.append(f"{viewport} footer visibly displays copyright year {year}")
     # Supplement semantic footer extraction with OCR from the lower/scroll views;
     # require an explicit copyright marker so ordinary project dates are ignored.
-    for view_name in ("desktop_lower", "mobile_lower", "desktop_scroll"):
+    for view_name in ("desktop_lower", "mobile_lower", "desktop_scroll_sequence", "mobile_scroll_sequence",
+                      "desktop_bottom_text_detail", "mobile_bottom_text_detail")
         view_text = str((per_view.get(view_name) or {}).get("ocr_text") or "")
         for year in _extract_copyright_years(view_text):
             footer_years.add(year)
@@ -408,7 +411,8 @@ def compact_evidence_packet(packet: dict) -> dict:
         compact_dom[viewport] = item
     return {
         "evidence_mode": packet.get("evidence_mode"),
-        "screenshots_sent_to_nim": True,
+        "screenshots_sent_to_nim": False,
+        "image_payloads_sent_to_nim": False,
         "candidate_id": packet.get("candidate_id"),
         "business_name": packet.get("business_name"),
         "capture_metadata": packet.get("capture_metadata") or {},
