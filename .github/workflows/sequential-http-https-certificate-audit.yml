@@ -1,4 +1,4 @@
-name: Sequential HTTP and HTTPS Certificate Audit # rerun with expanded TLS-failure classification
+name: Sequential HTTP and HTTPS Certificate Audit # repeat audit after TLS classification update
 
 on:
   workflow_dispatch:
