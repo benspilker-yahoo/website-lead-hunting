@@ -165,7 +165,7 @@ def _dom_snapshot(page) -> dict:
         .slice(0,60).map(x=>({tag:x.e.tagName,className:String(x.e.className||'').slice(0,100),
           backgroundImage:x.s.backgroundImage.slice(0,300),backgroundSize:x.s.backgroundSize,box:box(x.e)}));
       const headings=[...document.querySelectorAll('h1,h2,h3,h4')].filter(visible).slice(0,100).map(e=>({
-        tag:e.tagName,text:text(e),box:box(e),...style(e)}));
+        tag:e.tagName,text:text(e),box:box(e),...style(e),parentStyle:e.parentElement?style(e.parentElement):{}}));
       const navs=[...document.querySelectorAll('header nav,nav,[role=navigation]')].filter(visible).slice(0,20).map(e=>({
         text:text(e),box:box(e),...style(e),links:[...e.querySelectorAll('a,button')].filter(visible).slice(0,40).map(a=>({text:text(a),box:box(a),...style(a)}))}));
       const links=[...document.querySelectorAll('a,button,input,textarea,select')].filter(visible).slice(0,100).map(e=>({
@@ -428,7 +428,7 @@ def compact_evidence_packet(packet: dict) -> dict:
         for key in ("image_count", "loaded_image_count", "failed_image_count"):
             item[key] = snapshot.get(key)
         item["headings"] = [
-            {key: heading.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "fontWeight", "lineHeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow")}
+            {key: heading.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "fontWeight", "lineHeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "parentStyle")}
             for heading in (snapshot.get("headings") or [])[:40] if isinstance(heading, dict)]
         item["navs"] = [
             {"text": nav.get("text"), "box": nav.get("box"), "fontFamily":nav.get("fontFamily"), "fontSize":nav.get("fontSize"), "color":nav.get("color"), "background":nav.get("background"), "border":nav.get("border"), "borderRadius":nav.get("borderRadius"), "boxShadow":nav.get("boxShadow"),
