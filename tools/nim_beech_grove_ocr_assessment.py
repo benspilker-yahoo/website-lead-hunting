@@ -64,6 +64,53 @@ def derive_visual_signals(screenshot_dir,packet):
         "source_word_box_px":(source_word or {}).get("box_px"),"possible_left_edge_clipping":likely_clipped,
         "evidence":"Desktop DOM contains the complete hero heading, but desktop_top OCR detects the phrase beginning at 'Source' and misses the leading 'The'; this is consistent with left-edge clipping and is treated as a minor readability signal."
             if likely_clipped else "No OCR/DOM mismatch suggesting a clipped leading hero heading was detected."}
+    # Measure rendered image regions locally, then send only numeric descriptors.
+    # This supports blur/upscaling triage but cannot identify photo subjects.
+    image_regions=[]
+    manifest=packet.get("capture_metadata") or {}
+    for capture in manifest.get("images") or []:
+        view=str(capture.get("view") or "")
+        viewport=str(capture.get("viewport") or "")
+        if viewport not in {"desktop","mobile"} or view not in {
+            "desktop_top","desktop_mid","desktop_lower","desktop_bottom",
+            "mobile_top","mobile_mid","mobile_lower","mobile_bottom"}:
+            continue
+        shot=screenshot_dir/(view+".jpg")
+        if not shot.is_file():
+            continue
+        source_top=int(capture.get("source_top_px") or 0)
+        with Image.open(shot) as shot_image:
+            frame=np.asarray(shot_image.convert("RGB"))
+        fh,fw=frame.shape[:2]
+        snapshot=(packet.get("browser_dom_ground_truth") or {}).get(viewport) or {}
+        for index,item in enumerate(snapshot.get("images") or []):
+            box=item.get("rendered") or {}
+            x=int(box.get("x") or 0); y=int(box.get("y") or 0)
+            w=int(box.get("width") or 0); h=int(box.get("height") or 0)
+            left=max(0,x); right=min(fw,x+w)
+            top=max(0,y-source_top); bottom=min(fh,y-source_top+h)
+            if right-left<24 or bottom-top<24:
+                continue
+            crop=frame[top:bottom,left:right]
+            gray=cv2.cvtColor(crop,cv2.COLOR_RGB2GRAY)
+            lap=float(cv2.Laplacian(gray,cv2.CV_64F).var())
+            edges=float(np.mean(cv2.Canny(gray,70,150)>0))
+            hsv=cv2.cvtColor(crop,cv2.COLOR_RGB2HSV)
+            natural_w=int(item.get("naturalWidth") or 0); natural_h=int(item.get("naturalHeight") or 0)
+            image_regions.append({"view":view,"viewport":viewport,"image_index":index,
+                "alt":str(item.get("alt") or "")[:160],"src":str(item.get("src") or "")[:200],
+                "rendered_box_document_px":{"x":x,"y":y,"width":w,"height":h},
+                "visible_crop_px":{"x":left,"y":top,"width":right-left,"height":bottom-top},
+                "natural_dimensions_px":{"width":natural_w,"height":natural_h},
+                "upscale_ratio":{"width":round(w/max(1,natural_w),3) if natural_w else None,
+                                 "height":round(h/max(1,natural_h),3) if natural_h else None},
+                "cv":{"laplacian_variance_sharpness_proxy":round(lap,2),
+                      "edge_density":round(edges,4),"mean_brightness":round(float(np.mean(gray)),1),
+                      "mean_saturation":round(float(np.mean(hsv[:,:,1])),1)},
+                "limits":"Sharpness/edge/color metrics are proxies; they do not identify subject matter, relevance, or aesthetic quality."})
+    signals["image_region_metrics"]={"status":"measured" if image_regions else "no_regions_mapped",
+        "region_count":len(image_regions),"regions":image_regions[:80],
+        "limits":"Use low-resolution upscaling and unusually low sharpness only as review candidates; do not call a photo blurry from one proxy alone."}
     return signals
 
 def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
@@ -275,6 +322,8 @@ def main():
             cue_answers["bootstrap_integrity_failure"]="yes"; cue_evidence["bootstrap_integrity_failure"]=note
             response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
         response["ocr_structural_checks"]=structural_checks
+        response["mobile_layout_geometry"]=mobile_geometry
+        response["factor_severities"]={name:item.get("choice") for name,item in (response.get("answers") or {}).items()}
         return response
     review.request_nim=request_with_render_validation
     # Text-only fallback is an evidence diagnostic, not a visual score substitute.
