@@ -308,7 +308,7 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
     }
     packet = {
         "evidence_mode": "multimodal_screenshots_plus_ocr_cv_dom",
-        "screenshots_sent_to_nim": True,
+        "screenshots_sent_to_nim": False,
         "views": per_view,
         "browser_dom_ground_truth": dom,
         "interpretation_rules": [
@@ -415,6 +415,10 @@ def compact_evidence_packet(packet: dict) -> dict:
         "views": compact_views,
         "browser_dom_ground_truth": compact_dom,
         "interpretation_rules": packet.get("interpretation_rules") or [],
+        "derived_visual_signals": packet.get("derived_visual_signals") or {},
+        "ocr_structural_checks": packet.get("ocr_structural_checks") or {},
+        "mobile_layout_geometry": packet.get("mobile_layout_geometry") or {},
+        "capture_view_inventory": packet.get("capture_view_inventory") or list(compact_views),
     }
 
 
@@ -552,7 +556,7 @@ def _cue_prompt() -> str:
     }
     return (
         "Assess this local-business website using the production cue inventory below from OCR/DOM/CV text evidence only. "
-        "The packet represents seven locally captured views as OCR/CV text records; no screenshot image bytes are sent to NIM. Views: desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, and desktop_scroll, plus a structured OCR/CV/DOM evidence packet. Browser DOM snapshots are named desktop and mobile. Cite only exact supplied view keys in cue_evidence; never invent desktop_bottom_text_detail, mobile_bottom_text_detail, or any other view. Use only OCR/CV/DOM evidence; do not claim to inspect screenshots. The packet contains Tesseract OCR words "
+        "The packet represents twelve distinct locally captured views as OCR/CV text records; no screenshot image bytes are sent to NIM. Views: desktop_top, desktop_mid, desktop_lower, desktop_bottom, mobile_top, mobile_mid, mobile_lower, mobile_bottom, desktop_scroll_sequence, mobile_scroll_sequence, desktop_bottom_text_detail, and mobile_bottom_text_detail, plus structured OCR/CV/DOM evidence. Browser DOM snapshots are named desktop and mobile. Cite only exact supplied view keys in cue_evidence; never invent desktop_bottom_text_detail, mobile_bottom_text_detail, or any other view. Use only OCR/CV/DOM evidence; do not claim to inspect screenshots. The packet contains Tesseract OCR words "
         "with coordinates/confidence, local CV measurements, and browser DOM ground truth. "
         "Use the exact production cue IDs and question meanings. For each cue answer yes, no, or not_visible. "
         "A no requires evidence that the relevant feature was measured/visible and absent. Use not_visible if the screenshots and structured evidence "
@@ -567,7 +571,7 @@ def _cue_prompt() -> str:
         "READABILITY GUARDRAILS: OCR word-box height is not CSS font size. Use DOM-computed fontSize for small-text claims; "
         "do not infer contrast from color names or adjacent background areas. Dense paragraphs count only when recurring "
         "in at least two named sections and materially impair scanning. A long page or one long paragraph alone is not "
-        "a readability defect. The seven-view protocol has no bottom-detail crops; do not cite unavailable crop names. "
+        "a readability defect. All twelve named views are available as OCR/CV text records, including bottom-detail crops and staged-scroll contact sheets; do not claim to inspect image bytes. "
         "Return cue_answers and cue_evidence with every cue ID exactly once, plus design_freshness_justification, "
         "project_timing, mobile_overflow, image_text_obstruction, and large_blank_section_gap. "
         "Each yes or not_visible needs a concise evidence note naming the view and the specific OCR/DOM/CV fact. "
