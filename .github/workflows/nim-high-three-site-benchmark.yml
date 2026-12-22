@@ -56,11 +56,11 @@ jobs:
             --output nim-high-three-site-artifacts/report.json \
             --evaluator-root evaluator-v25
 
-      - name: Upload complete benchmark scorecards and screenshot evidence
+      - name: Upload inference report and screenshot evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: nim-high-three-site-benchmark-${{ github.run_id }}
+          name: nim-lawson-inference-smoke-${{ github.run_id }}
           path: nim-high-three-site-artifacts/
           if-no-files-found: warn
           retention-days: 7
