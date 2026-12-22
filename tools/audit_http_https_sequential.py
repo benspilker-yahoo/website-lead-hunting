@@ -86,6 +86,19 @@ def probe(url: str) -> dict[str, Any]:
             }
         except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
             reason = getattr(exc, "reason", exc)
+            # urllib commonly wraps TLS exceptions inside URLError.reason.
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                return {
+                    "url": url, "status": "", "final_url": "", "content_bytes_sampled": 0,
+                    "content_type": "", "error_type": "TLS_CERTIFICATE_VERIFICATION",
+                    "error": str(reason), "attempts": attempt, "serves_content": False,
+                }
+            if isinstance(reason, ssl.SSLError):
+                return {
+                    "url": url, "status": "", "final_url": "", "content_bytes_sampled": 0,
+                    "content_type": "", "error_type": "TLS_ERROR_NOT_CONFIRMED_CERTIFICATE",
+                    "error": str(reason), "attempts": attempt, "serves_content": False,
+                }
             if attempt < RETRIES:
                 time.sleep(1.5 * attempt)
                 continue
