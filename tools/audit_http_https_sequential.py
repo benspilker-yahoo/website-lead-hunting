@@ -35,7 +35,7 @@ def probe(url: str) -> dict[str, Any]:
     """Make one GET request and capture response or transport/certificate error."""
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": USER_AGENT, "Range": "bytes=0-4095"},
+        headers={"User-Agent": USER_AGENT},
         method="GET",
     )
     opener = urllib.request.build_opener()
@@ -112,9 +112,14 @@ def probe(url: str) -> dict[str, Any]:
 
 
 def classify(http: dict[str, Any], https: dict[str, Any]) -> tuple[str, str]:
-    # Only the exact combination below qualifies for the 100-point override.
-    if http["serves_content"] and https["error_type"] == "TLS_CERTIFICATE_VERIFICATION":
-        return "HTTP_ONLY_CERTIFICATE_FAILURE", "100"
+    # Any confirmed TLS-layer failure qualifies when HTTP serves real content.
+    # Connection refusal, timeout, DNS, and other transport failures do not.
+    tls_error = https["error_type"] in {
+        "TLS_CERTIFICATE_VERIFICATION",
+        "TLS_ERROR_NOT_CONFIRMED_CERTIFICATE",
+    }
+    if http["serves_content"] and tls_error:
+        return "HTTP_ONLY_TLS_PROBLEM", "100"
     if https["serves_content"]:
         return "HTTPS_WORKING", ""
     if http["serves_content"]:
@@ -149,6 +154,7 @@ def main() -> None:
             "http_status": http["status"],
             "http_final_url": http["final_url"],
             "http_serves_content": http["serves_content"],
+            "http_only": bool(http["serves_content"] and https["error_type"] in {"TLS_CERTIFICATE_VERIFICATION", "TLS_ERROR_NOT_CONFIRMED_CERTIFICATE"}),
             "http_error_type": http["error_type"],
             "http_error": http["error"],
             "https_status": https["status"],
@@ -175,7 +181,7 @@ def main() -> None:
 
     qualified = [r["domain"] for r in results if r["technical_problem_score_override"] == "100"]
     print(f"\nCompleted {len(results)} sites sequentially.")
-    print(f"HTTP-only + confirmed TLS certificate failure: {len(qualified)}")
+    print(f"HTTP content + confirmed TLS-layer failure: {len(qualified)}")
     print("Qualified domains:", ", ".join(qualified) if qualified else "(none)")
     print(f"CSV: {csv_path}")
     print(f"JSON: {json_path}")
