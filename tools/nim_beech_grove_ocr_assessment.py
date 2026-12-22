@@ -14,7 +14,7 @@ from PIL import Image
 TARGET={"business":"Beech Grove Garage Door","location":"Indiana","website":"http://beechgrovegaragedoorin.com/","human_label":"high","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","mobile_top","mobile_mid","mobile_lower","desktop_scroll")
 MODEL="nvidia/nemotron-3.5-super-120b-a12b"
-MODEL_ALIAS={MODEL:MODEL}
+MODEL_ALIAS={MODEL:MODEL,"private/"+MODEL:MODEL}
 REQUEST_LOG=[]
 def now(): return datetime.now(timezone.utc).isoformat()
 def write_json(path,data):
@@ -290,7 +290,7 @@ def main():
     uncertain_factors=sorted({name for item in replicates for name,value in item["factors"].items()
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
-    identity_ok=bool(returned_models) and all(model==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in replicates)
+    identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in replicates)
     # Coverage-adjusted diagnostic score. Uncertain factors are excluded from
     # both numerator and denominator; they are never silently treated as zero.
     factor_max={"hero_imagery":50,"image_quality":50,"design_freshness":60,"readability":50,
