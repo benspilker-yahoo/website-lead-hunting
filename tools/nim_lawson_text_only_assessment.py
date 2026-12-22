@@ -181,9 +181,20 @@ def main():
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
     adapter._post_text=text_only_post
     original_prompt=adapter._cue_prompt
-    adapter._cue_prompt=lambda: original_prompt().replace(
-        "The request includes actual screenshot image payloads for exactly these seven capture views:",
-        "The request includes OCR/DOM/CV text evidence for exactly these seven captured views; no screenshot images are sent:")
+    def v10_text_only_prompt():
+        prompt=original_prompt().replace(
+            "The request includes actual screenshot image payloads for exactly these seven capture views:",
+            "The request includes OCR/DOM/CV text evidence for exactly these seven captured views; no screenshot images are sent:")
+        return prompt + (
+            "\\n\\nEXPERIMENTAL V10 DESIGN-FRESHNESS RULES FOR TEXT-ONLY FALLBACK: "
+            "Assess holistic design freshness only from supported OCR, DOM geometry/style facts, and numeric CV signals. "
+            "Do not claim to see images, photos, graphics, colors, or visual polish that the text packet cannot establish. "
+            "Use NOT_VISIBLE when the requested visual property cannot be established from OCR/DOM/CV. "
+            "Evaluate overall visual age, typography/branding, navigation/controls, section presentation, color/surface treatment, "
+            "and consistency, but do not require three decorative legacy effects. A zero must be supported by observable current "
+            "design signals; lack of visual evidence is NOT_VISIBLE, not NO."
+        )
+    adapter._cue_prompt=v10_text_only_prompt
     adapter.install_text_only_nim(packet,audit,key)
     adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
     adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
