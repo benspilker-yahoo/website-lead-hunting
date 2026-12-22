@@ -93,7 +93,7 @@ def assess(key, evidence, replicate, seed):
       "confidence 0-1, strengths array, issues array with severity/finding/evidence, evidence_limits array, rationale string. "
       "Be concrete and distinguish evidence from uncertainty. Replicate " + str(replicate) + " of 3.\nEVIDENCE:\n" +
       json.dumps(evidence, ensure_ascii=False, separators=(",",":")))
-    body = {"model":MODEL,"messages":[{"role":"user","content":prompt}],"temperature":0.2,"top_p":0.95,"max_tokens":4096,"stream":False,"seed":seed,"reasoning_effort":"high","response_format":{"type":"json_object"}}
+    body = {"model":MODEL,"messages":[{"role":"user","content":prompt}],"temperature":0.2,"top_p":0.95,"max_tokens":8192,"stream":False,"seed":seed,"reasoning_effort":"high","response_format":{"type":"json_object"}}
     wire = json.dumps(body).encode("utf-8")
     assert isinstance(body["messages"][0]["content"], str)
     assert b"image_url" not in wire and b"data:image" not in wire
@@ -109,11 +109,17 @@ def assess(key, evidence, replicate, seed):
         result["usage"]=payload.get("usage",{})
         choices=payload.get("choices") or []
         if not choices: raise ValueError("No completion choices")
-        parsed=json.loads(choices[0]["message"]["content"])
+        content=choices[0]["message"]["content"]
+        result["raw_response_text"]=content[:40000] if isinstance(content,str) else str(content)[:40000]
+        parsed=json.loads(content)
         score=parsed.get("website_quality_score")
         if isinstance(score,bool) or not isinstance(score,int) or score<0 or score>100: raise ValueError("Invalid integer score")
         band="Low" if score<50 else "Medium" if score<75 else "High"
-        if parsed.get("band")!=band: raise ValueError("Score/band mismatch")
+        reported_band=parsed.get("band")
+        if reported_band!=band:
+            parsed["model_reported_band"]=reported_band
+            parsed["band_validation_warning"]="Model band disagreed with numeric score; normalized band from the defined thresholds."
+        parsed["band"]=band
         result.update({"status":"success","assessment":parsed,"finish_reason":choices[0].get("finish_reason")})
     except HTTPError as e:
         result.update({"http_status":e.code,"error":"HTTPError","response_body_suppressed":True})
@@ -148,7 +154,9 @@ def main():
     report.update({"api_status":"complete" if len(good)==3 else "incomplete","replicates":results,"successful_replicates":len(good),"failed_replicates":3-len(good),"scores":scores,"mean_score":round(statistics.mean(scores),2) if scores else None,"score_range":[min(scores),max(scores)] if scores else None,"returned_models":sorted({str(x.get("returned_model")) for x in results if x.get("returned_model")}),"total_requests_attempted":len(results),"image_payloads_sent":False,"finished_at":stamp()})
     save("report.json",report)
     lines=["# Lawson Flooring — Nemotron 3.5 Super text-only diagnostic","", "Requested model: "+MODEL,"Returned model(s): "+", ".join(report["returned_models"] or ["not returned"]),"Successful replicates: "+str(len(good))+"/3","Requests attempted: 3; no retries","Images sent to model: No","Scores: "+str(scores),"Mean: "+str(report["mean_score"]),"Range: "+str(report["score_range"]),"","Replicate results:"]
-    for x in results: lines.append("Replicate "+str(x["replicate"])+": "+x["status"]+"; HTTP "+str(x.get("http_status"))+"; score "+str((x.get("assessment") or {}).get("website_quality_score"))+"; "+str(x.get("error","no error")))
+    for x in results:
+        lines.append("Replicate "+str(x["replicate"])+": "+x["status"]+"; HTTP "+str(x.get("http_status"))+"; returned model "+str(x.get("returned_model"))+"; score "+str((x.get("assessment") or {}).get("website_quality_score"))+"; "+str(x.get("error","no error")))
+        print(json.dumps({"replicate":x["replicate"],"status":x["status"],"http_status":x.get("http_status"),"returned_model":x.get("returned_model"),"score":(x.get("assessment") or {}).get("website_quality_score"),"finish_reason":x.get("finish_reason"),"error":x.get("error")},ensure_ascii=False))
     (OUT/"summary.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
     print(json.dumps({"api_status":report["api_status"],"successful_replicates":len(good),"scores":scores,"requests":3,"images_sent":False},indent=2))
     if len(good)!=3: raise SystemExit("At least one replicate failed; inspect uploaded artifact")
