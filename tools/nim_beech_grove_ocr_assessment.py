@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 import numpy as np, cv2
 from PIL import Image
 TARGET={"business":"Beech Grove Garage Door","location":"Indiana","website":"http://beechgrovegaragedoorin.com/","human_label":"high","human_review_note":""}
-VIEWS=("desktop_top","desktop_mid","desktop_lower","mobile_top","mobile_mid","mobile_lower","desktop_scroll")
+VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 MODEL="nvidia/nemotron-3.5-super-120b-a12b"
 MODEL_ALIAS={MODEL:MODEL,"private/"+MODEL:MODEL}
 REQUEST_LOG=[]
@@ -177,6 +177,20 @@ def main():
     derived_signals=derive_visual_signals(screenshot_dir,packet)
     structural_checks=ocr_rubric.collect_structural_evidence(final_url)
     packet["ocr_structural_checks"]=structural_checks
+    mobile_dom=(packet.get("browser_dom_ground_truth") or {}).get("mobile") or {}
+    mobile_viewport=int((mobile_dom.get("viewport") or {}).get("width") or 0)
+    mobile_document=int((mobile_dom.get("document") or {}).get("width") or 0)
+    offending=[]
+    for group in ("headings","links","images"):
+        for element in mobile_dom.get(group) or []:
+            box=element.get("box") or element.get("rendered") or {}
+            x=int(box.get("x") or 0); width=int(box.get("width") or 0)
+            if width and (x < -2 or x+width > mobile_viewport+2):
+                offending.append({"group":group,"text":str(element.get("text") or element.get("alt") or "")[:100],
+                                  "x":x,"right":x+width,"width":width})
+    packet["mobile_layout_geometry"]={"viewport_width":mobile_viewport,"document_width":mobile_document,
+        "horizontal_overflow_px":max(0,mobile_document-mobile_viewport),"offending_elements":offending[:30],
+        "status":"overflow_confirmed" if mobile_document>mobile_viewport+2 and offending else "no_measured_overflow"}
     packet["views"]["desktop_top"]["ocr_text"] += "\nSTRUCTURED OCR RUBRIC CHECKS: " + json.dumps(structural_checks,ensure_ascii=False,separators=(",",":"))
     packet["derived_visual_signals"]=derived_signals
     audit["derived_visual_signals"]=derived_signals
@@ -208,7 +222,11 @@ def main():
     adapter.CURRENT_PACKET["image_payloads_sent_to_nim"]=False
     adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
     adapter.CURRENT_PACKET["derived_visual_signals"]=derived_signals
+    adapter.CURRENT_PACKET["ocr_structural_checks"]=structural_checks
+    adapter.CURRENT_PACKET["mobile_layout_geometry"]=packet["mobile_layout_geometry"]
+    adapter.CURRENT_PACKET["capture_view_inventory"]=list(VIEWS)
     adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
+    adapter._cue_prompt=v10_text_only_prompt
     screenshot_state=None
     screenshot_assets=None
     original_request=review.request_nim
@@ -227,6 +245,18 @@ def main():
             cue_evidence["desktop_hero_text_clipping"]=note
         mobile=structural_checks.get("mobile",{})
         clipped=mobile.get("mobile_headline_clipping_candidates") or []
+        mobile_geometry=packet.get("mobile_layout_geometry") or {}
+        overflow=mobile_geometry.get("horizontal_overflow_px",0)>2 and bool(mobile_geometry.get("offending_elements"))
+        if overflow:
+            note=("Measured mobile horizontal overflow: viewport="+str(mobile_geometry.get("viewport_width"))+
+                  "px, document="+str(mobile_geometry.get("document_width"))+
+                  "px, overflow="+str(mobile_geometry.get("horizontal_overflow_px"))+
+                  "px; offending elements="+json.dumps(mobile_geometry.get("offending_elements",[])[:8],ensure_ascii=False))
+            for cue_id in ("mobile_horizontal_clipping","horizontal_scroll_needed"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="yes"; cue_evidence[cue_id]=note
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,
+                "probabilities":{},"evidence":note}
         overlaps=mobile.get("accessibility_overlaps") or []
         bootstrap_failed=mobile.get("bootstrap_integrity_state")=="failed"
         if clipped:
