@@ -1,0 +1,59 @@
+name: Beech Grove Garage Door v25 OCR assessment
+on:
+  push:
+    branches: [duckai-chatgpt]
+    paths: [.github/beech-grove-ocr-trigger]
+permissions:
+  contents: read
+concurrency:
+  group: beech-grove-ocr-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  assess-beech-grove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+      options: --user root
+    steps:
+      - name: Checkout orchestration
+        uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+      - name: Checkout pinned v25 evaluator
+        uses: actions/checkout@v5
+        with:
+          ref: cfffb542507a760ae525ee70949b50b8bdbd96c9
+          path: evaluator-v25
+          persist-credentials: false
+      - name: Install OCR dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends tesseract-ocr
+          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy
+      - name: Compile OCR runner, rubric, and pinned evaluator
+        run: |
+          python -m py_compile tools/nim_beech_grove_ocr_assessment.py
+          python -m py_compile tools/nim_ocr_text_rubric_v1.py
+          python -m py_compile tools/nim_text_evidence_adapter.py
+          python -m py_compile evaluator-v25/tools/nim_visual_review.py
+          python -m py_compile evaluator-v25/tools/visual_factor_scoring.py
+          python -m py_compile evaluator-v25/tools/run_nim_visual_review.py
+      - name: Capture Beech Grove and run three OCR/DOM/CV replicates
+        env:
+          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          WEBSITE_CAPTURE_HEADLESS: 'true'
+        run: |
+          python tools/nim_beech_grove_ocr_assessment.py \
+            --run-dir nim-beech-grove-ocr-artifacts/capture \
+            --output nim-beech-grove-ocr-artifacts/report.json \
+            --evaluator-root evaluator-v25 \
+            --replicates 3
+      - name: Upload assessment and evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nim-beech-grove-v25-ocr-${{ github.run_id }}
+          path: nim-beech-grove-ocr-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
