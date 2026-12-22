@@ -29,14 +29,14 @@ def make_cue_prompt(business, website, page_flow_context):
         v10.CUE_QUESTIONS=old
     return prompt + """
 OCR/TEXT-ONLY RUBRIC v1 — EVIDENCE TRANSLATION RULES:
-You receive no screenshots or image payloads. Do not claim to see images, colors, photographic subjects, or visual polish.
-Use only OCR text, DOM facts, computed styles, measured geometry, resource results, and CV numbers.
-For every cue return yes/no/not_visible plus a specific evidence note. not_visible means the evidence cannot establish the cue; it is not a clean NO.
+You receive no screenshots or image payloads. Do not claim to see photographic subjects or aesthetic details that the measurements cannot establish. You MAY assess measured CSS colors, contrast ratios, typography, spacing, borders, backgrounds, and layout geometry.
+Use OCR text, DOM facts, computed styles, measured geometry, resource results, and local CV descriptors.
+For every cue return yes/no/not_visible plus a specific evidence note. not_visible means the required evidence is genuinely unavailable; it is not a clean NO. Do not use not_visible when a measured DOM/CV signal can answer the question.
 Do not penalize a site for not using Bootstrap. Bootstrap integrity is a failure only when dependency evidence is present and its resource or initialization fails.
 Do not infer image quality or hero subject from filenames, alt text, or OCR. Distinguish absence of meaningful hero media from quality of media that exists.
 Mobile headline clipping requires measured heading/container/viewport geometry; OCR omission alone is only a candidate clue.
 Accessibility obstruction requires intersecting widget and important-content rectangles; a floating widget at the edge is not automatically obstructive.
-Keep design freshness limited to structural/style cues that the text packet can substantiate. Visual-only judgments must be not_visible, never guessed.
+Assess design freshness using measured typography, navigation styling, component/section treatment, color surfaces, spacing and responsive geometry. A holistic overall-age YES needs two independent structural patterns across two named areas; a NO requires affirmative modern-style evidence. Use not_visible only when measurements are insufficient. Semantic photo subject/relevance and aesthetic judgments that cannot be grounded in measured evidence remain not_visible.
 """
 def collect_structural_evidence(url):
     result={"desktop":{},"mobile":{}}
