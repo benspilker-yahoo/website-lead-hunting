@@ -488,23 +488,41 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                       "timeout_seconds": 180, "prompt_chars": len(prompt),
                       "evidence_chars": len(CURRENT_EVIDENCE_TEXT), "image_views": image_names,
                       "image_count": len(image_names), "multimodal": bool(image_names)}), flush=True)
-    try:
-        with urlopen(req, timeout=180) as response:
-            payload = json.loads(response.read().decode("utf-8", errors="replace"))
-        print(json.dumps({"event": "nim_multimodal_request_completed",
-                          "elapsed_seconds": round(time.monotonic() - request_started, 1),
-                          "model": payload.get("model") or TEXT_MODEL,
-                          "prompt_tokens": (payload.get("usage") or {}).get("prompt_tokens"),
-                          "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
-                          "image_count": len(image_names)}), flush=True)
-    except HTTPError as exc:
-        retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
-        hint = f"; retry-after={retry_after}" if retry_after.isdigit() else ""
-        raise RuntimeError(f"NVIDIA NIM multimodal request returned HTTP {exc.code}{hint}; response body suppressed.") from None
-    except TimeoutError:
-        raise RuntimeError("NVIDIA NIM multimodal request timed out after 180 seconds.") from None
-    except URLError as exc:
-        raise RuntimeError(f"NVIDIA NIM multimodal connection failed ({type(exc.reason).__name__}).") from None
+    payload = None
+    last_error = None
+    for attempt in range(4):
+        try:
+            with urlopen(req, timeout=180) as response:
+                payload = json.loads(response.read().decode("utf-8", errors="replace"))
+            print(json.dumps({"event": "nim_multimodal_request_completed",
+                              "elapsed_seconds": round(time.monotonic() - request_started, 1),
+                              "model": payload.get("model") or TEXT_MODEL,
+                              "prompt_tokens": (payload.get("usage") or {}).get("prompt_tokens"),
+                              "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
+                              "image_count": len(image_names), "attempt": attempt + 1}), flush=True)
+            break
+        except HTTPError as exc:
+            retryable = exc.code in {429, 500, 502, 503, 504}
+            retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
+            if retryable and attempt < 3:
+                delay = min(int(retry_after), 45) if retry_after.isdigit() else min(8 * (2 ** attempt), 32)
+                print(json.dumps({"event": "nim_multimodal_retry", "http_status": exc.code,
+                                  "attempt": attempt + 1, "next_attempt": attempt + 2,
+                                  "delay_seconds": delay, "image_count": len(image_names)}), flush=True)
+                time.sleep(delay)
+                continue
+            raise RuntimeError(f"NVIDIA NIM multimodal request returned HTTP {exc.code}; retries={attempt}.") from None
+        except (TimeoutError, URLError) as exc:
+            if attempt < 3:
+                delay = min(8 * (2 ** attempt), 32)
+                print(json.dumps({"event": "nim_multimodal_retry", "error": type(exc).__name__,
+                                  "attempt": attempt + 1, "next_attempt": attempt + 2,
+                                  "delay_seconds": delay, "image_count": len(image_names)}), flush=True)
+                time.sleep(delay)
+                continue
+            raise RuntimeError(f"NVIDIA NIM multimodal connection failed after retries ({type(exc).__name__}).") from None
+    if payload is None:
+        raise RuntimeError("NVIDIA NIM multimodal request exhausted retries.")
     choices = payload.get("choices") or []
     if not choices:
         raise ValueError("NVIDIA NIM multimodal response contained no completion.")
