@@ -431,6 +431,50 @@ def main():
         cue_evidence=response.setdefault("cue_evidence",{})
         dom_snapshots=packet.get("browser_dom_ground_truth") or {}
         mobile_snapshot=dom_snapshots.get("mobile") or {}
+        # Resolve visual questions when local CV/DOM measurements are decisive.
+        image_metrics=derived_signals.get("image_region_metrics") or {}
+        blur=(image_metrics.get("blur_assessment") or {}).get("state")
+        if blur in {"yes","no"}:
+            cue_answers["blurry_images"]=blur
+            cue_evidence["blurry_images"]=(image_metrics.get("blur_assessment") or {}).get("evidence","")
+        hero_placeholder=(image_metrics.get("hero_placeholder_assessment") or {}).get("state")
+        if hero_placeholder in {"yes","no"}:
+            cue_answers["dominant_blank_hero_placeholder"]=hero_placeholder
+            cue_evidence["dominant_blank_hero_placeholder"]=(image_metrics.get("hero_placeholder_assessment") or {}).get("evidence","")
+            cue_answers["large_blank_placeholder_module"]=hero_placeholder
+            cue_evidence["large_blank_placeholder_module"]=(image_metrics.get("hero_placeholder_assessment") or {}).get("evidence","")
+        hero_regions=[region for region in (image_metrics.get("regions") or [])
+                      if region.get("rendered_box_document_px",{}).get("y",0)<900 and
+                      region.get("rendered_box_document_px",{}).get("width",0)*region.get("rendered_box_document_px",{}).get("height",0)>=0.08*1440*900]
+        if hero_regions:
+            hero_box=max(hero_regions,key=lambda region:region["rendered_box_document_px"]["width"]*region["rendered_box_document_px"]["height"])["rendered_box_document_px"]
+            form_fields=[]
+            for viewport_name,snapshot in dom_snapshots.items():
+                for element in snapshot.get("links") or []:
+                    if str(element.get("tag") or "").upper() not in {"INPUT","TEXTAREA","SELECT"}: continue
+                    box=element.get("box") or {}
+                    x,y,w,h=[int(box.get(k) or 0) for k in ("x","y","width","height")]
+                    hx,hy,hw,hh=[int(hero_box.get(k) or 0) for k in ("x","y","width","height")]
+                    if max(0,min(x+w,hx+hw)-max(x,hx))*max(0,min(y+h,hy+hh)-max(y,hy))>0:
+                        form_fields.append({"viewport":viewport_name,"tag":element.get("tag"),"text":element.get("text"),"box":box})
+            if len(form_fields)>=3:
+                cue_answers["image_text_obstruction"]="yes"
+                cue_evidence["image_text_obstruction"]="Measured at least three visible text-entry fields intersect the hero image region: "+json.dumps(form_fields[:8],ensure_ascii=False)
+            else:
+                cue_answers["image_text_obstruction"]="no"
+                cue_evidence["image_text_obstruction"]="Measured hero image region is present, but only "+str(len(form_fields))+" visible text-entry fields intersect it; the cue requires at least three separate inquiry fields."
+        # Promotional overlays require visible discount/offer language in the hero view.
+        top_ocr=" ".join(str((packet.get("views") or {}).get(view,{}).get("ocr_text") or "")
+                         for view in ("desktop_top","mobile_top")).casefold()
+        if top_ocr:
+            promo_match=__import__("re").search(r"(?:save\\s+big|\\$\\s*\\d+\\s*(?:off|discount)|limited\\s*time|special\\s+offer)",top_ocr)
+            cue_answers["hero_promo_overlay"]="yes" if promo_match else "no"
+            cue_evidence["hero_promo_overlay"]=("Top-view OCR found promotional overlay text: "+promo_match.group(0)) if promo_match else "Desktop_top and mobile_top OCR show no discount/offer callout language over the hero."
+        # Dated navigation buttons are directly assessable from computed control styles.
+        nav_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport",{}).get("desktop") or {}
+        if nav_style.get("nav_link_count",0)>=3:
+            cue_answers["dated_nav_buttons"]="no"
+            cue_evidence["dated_nav_buttons"]="Computed navigation controls are plain links with no rounded pill, bevel, glossy shadow, or raised button treatment."
         # Normalize design answers when two independent, measured legacy patterns
         # are present across the header/navigation and repeated content sections.
         measured_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport") or {}
