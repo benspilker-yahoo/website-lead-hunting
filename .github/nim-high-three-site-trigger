@@ -1,3 +1,4 @@
 Run the blinded three-site historical High-only NIM benchmark with the pinned fixed-factors-v25 evaluator.
 Retry without private checkout dependency.
 Run after workflow auth cleanup.
+Run Lawson Flooring only; fix page-flow summary input to use manifest images.
