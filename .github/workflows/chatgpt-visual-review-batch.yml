@@ -104,7 +104,7 @@ jobs:
       - name: Check out private operations data
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: git-chatgpt
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
@@ -113,7 +113,7 @@ jobs:
       - name: Check out shared private configuration
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: main
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
@@ -232,7 +232,7 @@ jobs:
       - name: Check out private calibration evidence and inputs
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: testing/nim-visual-calibration
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           path: private-calibration
@@ -299,7 +299,7 @@ jobs:
       - name: Check out ChatGPT scoring ledger branch
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: git-chatgpt
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
@@ -863,7 +863,7 @@ jobs:
       - name: Check out private operations data
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: git-chatgpt
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
@@ -872,7 +872,7 @@ jobs:
       - name: Check out shared private configuration
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: main
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
@@ -1115,7 +1115,7 @@ jobs:
       - name: Check out private operations data
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: git-chatgpt
           path: operations-data
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}

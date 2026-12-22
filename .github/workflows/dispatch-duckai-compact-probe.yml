@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   duckai_probe:
-    uses: hometownredesignsites/website-lead-hunting/.github/workflows/duckai-compact-xvfb-probe.yml@duckai-chatgpt
+    uses: benspilker-yahoo/website-lead-hunting/.github/workflows/duckai-compact-xvfb-probe.yml@duckai-chatgpt
     with:
       review_artifact_run_id: ${{ inputs.review_artifact_run_id }}
       review_artifact_name: ${{ inputs.review_artifact_name }}
