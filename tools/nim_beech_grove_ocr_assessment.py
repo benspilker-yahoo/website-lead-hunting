@@ -151,10 +151,32 @@ def derive_visual_signals(screenshot_dir,packet):
                 "aspect_distortion_candidate":distorted,"flat_placeholder_candidate":flat,
                 "sharpness_proxy":region["cv"]["laplacian_variance_sharpness_proxy"],
                 "site_median_sharpness_proxy":round(median_sharpness,2)})
+    blur_candidates=[region for region in image_regions
+                     if region["cv"]["laplacian_variance_sharpness_proxy"] < max(8.0,median_sharpness*0.30)]
+    upscale_values=[max([v for v in region["upscale_ratio"].values() if isinstance(v,(int,float))],default=1)
+                    for region in image_regions]
+    severe_upscale=sum(value>1.8 for value in upscale_values)
+    blur_state="no" if len(image_regions)>=5 and not blur_candidates and severe_upscale==0 else (
+        "yes" if len(image_regions)>=5 and len(blur_candidates)>=max(2,int(len(image_regions)*0.35)) else "not_visible")
+    hero_regions=[region for region in image_regions
+                  if region["rendered_box_document_px"]["y"]<900 and
+                  region["rendered_box_document_px"]["width"]*region["rendered_box_document_px"]["height"]>=0.08*1440*900]
+    hero_flat=any(region["cv"]["dominant_quantized_color_share"]>=0.94 and region["cv"]["edge_density"]<0.01
+                  for region in hero_regions)
+    hero_placeholder_state="no" if hero_regions and not hero_flat else "yes" if hero_flat else "not_visible"
     signals["image_region_metrics"]={"status":"measured" if image_regions else "no_regions_mapped",
         "region_count":len(image_regions),"regions":image_regions[:80],
         "site_median_sharpness_proxy":round(median_sharpness,2),
         "quality_review_candidates":quality_candidates,
+        "blur_assessment":{"state":blur_state,"region_count":len(image_regions),
+            "low_sharpness_region_count":len(blur_candidates),"severely_upscaled_region_count":severe_upscale,
+            "evidence":"Local image-region measurements show no significant upscaling or low-sharpness outliers." if blur_state=="no" else
+                       "Local image-region measurements identify repeated low-sharpness candidates." if blur_state=="yes" else
+                       "Insufficient calibrated image-region measurements to decide blur."},
+        "hero_placeholder_assessment":{"state":hero_placeholder_state,"hero_region_count":len(hero_regions),
+            "evidence":"A loaded, textured hero image region is present; no flat placeholder signature was measured." if hero_placeholder_state=="no" else
+                       "A large hero image region is unusually flat and low-edge; possible placeholder." if hero_placeholder_state=="yes" else
+                       "No measurable hero image region was available."},
         "semantic_subject_analysis":"not_available_in_text_only_pipeline",
         "limits":"Upscaling, relative sharpness, distortion and flatness are screening signals, not standalone proof of poor image quality. Semantic relevance and photographic subject cannot be inferred from OCR/CV geometry."}
     # Translate computed styles and layout into auditable design evidence. These are
