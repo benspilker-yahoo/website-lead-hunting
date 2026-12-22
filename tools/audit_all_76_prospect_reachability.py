@@ -37,9 +37,13 @@ def probe(url):
                     content_type=e.headers.get("Content-Type","") if e.headers else "",
                     error_type="HTTP_STATUS",error=str(e),serves_content=False,parked_suspected=parked)
     except ssl.SSLCertVerificationError as e:
-        kind="TLS_CERTIFICATE_VERIFICATION"
+        return dict(url=url,status="",final_url="",bytes=0,content_type="",
+                    error_type="TLS_CERTIFICATE_VERIFICATION",error=str(e),
+                    serves_content=False,parked_suspected=False)
     except ssl.SSLError as e:
-        kind="TLS_ERROR"
+        return dict(url=url,status="",final_url="",bytes=0,content_type="",
+                    error_type="TLS_ERROR",error=str(e),serves_content=False,
+                    parked_suspected=False)
     except (urllib.error.URLError,TimeoutError,socket.timeout,OSError) as e:
         reason=getattr(e,"reason",e)
         if isinstance(reason,ssl.SSLCertVerificationError): kind="TLS_CERTIFICATE_VERIFICATION"
@@ -47,9 +51,6 @@ def probe(url):
         else: kind=type(reason).__name__
         return dict(url=url,status="",final_url="",bytes=0,content_type="",error_type=kind,
                     error=str(reason),serves_content=False,parked_suspected=False)
-    return dict(url=url,status="",final_url="",bytes=0,content_type="",error_type=kind,
-                error=str(e),serves_content=False,parked_suspected=False)
-
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
     with SOURCE.open(encoding="utf-8",newline="") as f: prospects=list(csv.DictReader(f))
