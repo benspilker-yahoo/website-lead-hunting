@@ -1,0 +1,41 @@
+name: Audit all 76 prospect websites
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - duckai-chatgpt
+    paths:
+      - .github/workflows/audit-all-76-prospect-websites.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: all-76-prospect-reachability-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Sequentially validate all 76 prospect domains
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out prospect data and audit script
+        uses: actions/checkout@v4
+        with:
+          ref: experiment/website-quality-report-import
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit all 76 domains sequentially
+        run: python tools/audit_all_76_prospect_reachability.py
+      - name: Upload reachability results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-76-prospect-reachability-audit
+          path: artifacts/prospect-reachability/
+          if-no-files-found: warn
+          retention-days: 30
