@@ -3,7 +3,7 @@
 This is the automatic 5xx fallback; image bytes are never included in NIM requests.
 """
 from __future__ import annotations
-import argparse, asyncio, csv, json, os, sys, time
+import argparse, asyncio, base64, csv, json, os, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -14,7 +14,7 @@ from PIL import Image
 TARGET={"business":"Beech Grove Garage Door","location":"Indiana","website":"http://beechgrovegaragedoorin.com/","human_label":"high","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","mobile_top","mobile_mid","mobile_lower","desktop_scroll")
 MODEL="nvidia/nemotron-3.5-super-vl-120b-a12b"
-MODEL_ALIAS={"private/nvidia/nemotron-3.5-super-120b-a12b":MODEL}
+MODEL_ALIAS={MODEL:MODEL}
 REQUEST_LOG=[]
 def now(): return datetime.now(timezone.utc).isoformat()
 def write_json(path,data):
@@ -189,7 +189,6 @@ def main():
     audit["interactions"]={"state":"not_applicable","severity":None,"source":"script_audit",
         "evidence":"No separate interaction test was run; no interaction finding is inferred."}
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
-    adapter._post_text=text_only_post
     original_prompt=adapter._cue_prompt
     def v10_text_only_prompt():
         prompt=original_prompt().replace(
@@ -204,12 +203,15 @@ def main():
             "and consistency, but do not require three decorative legacy effects. A zero must be supported by observable current "
             "design signals; lack of visual evidence is NOT_VISIBLE, not NO."
         )
-    adapter._cue_prompt=v10_text_only_prompt
     adapter.install_text_only_nim(packet,audit,key)
-    adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
-    adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
+    adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=True
+    adapter.CURRENT_PACKET["evidence_mode"]="multimodal_screenshots_plus_ocr_cv_dom"
     adapter.CURRENT_PACKET["derived_visual_signals"]=derived_signals
     adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
+    screenshot_state={"screenshots":{name:name for name in VIEWS}}
+    screenshot_assets={name:{"data_base64":base64.b64encode((screenshot_dir/(name+".jpg")).read_bytes()).decode("ascii")} for name in VIEWS}
+    if any(not asset["data_base64"] for asset in screenshot_assets.values()):
+        raise RuntimeError("A required screenshot could not be encoded for NIM.")
     original_request=review.request_nim
     def request_with_render_validation(request_key,state,assets):
         response=original_request(request_key,state,assets)
@@ -257,7 +259,7 @@ def main():
     diagnostics_dir=review_dir/"text-only-diagnostics"
     diagnostics_dir.mkdir(parents=True,exist_ok=True)
     for replicate in range(1,args.replicates+1):
-        response=review.request_nim(key,{}, {})
+        response=review.request_nim(key,screenshot_state,screenshot_assets)
         factor_assessments={}
         for factor,answer in (response.get("answers") or {}).items():
             choice=answer.get("choice")
@@ -278,7 +280,7 @@ def main():
             "cue_answers":response.get("cue_answers") or {},"cue_evidence":response.get("cue_evidence") or {},
             "design_freshness_justification":response.get("design_freshness_justification") or "",
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
-            "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
+            "evidence_mode":"multimodal_screenshots_plus_ocr_cv_dom","image_payloads_sent_to_nim":True,
         }
         replicates.append(item)
         write_json(diagnostics_dir/("replicate-"+str(replicate)+".json"),item)
@@ -289,7 +291,7 @@ def main():
     uncertain_factors=sorted({name for item in replicates for name,value in item["factors"].items()
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
-    identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models)
+    identity_ok=bool(returned_models) and all(model==MODEL for model in returned_models) and all(item.get("image_payloads_sent") is True for item in REQUEST_LOG)
     report={
         "benchmark":"beech-grove-fixed-factors-v25-ocr-dom-cv-text-only-v10",
         "site":"Beech Grove Garage Door","website":final_url,"capture_status":"loaded",
@@ -297,11 +299,11 @@ def main():
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
         "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),"replicate_scores":[],
         "score":None,"verdict":None,"mean_score":None,
-        "assessment_status":"text_only_diagnostic_completed_unscored",
+        "assessment_status":"multimodal_vision_diagnostic_completed_unscored",
         "unscored_reason":"OCR/DOM/CV evidence cannot establish all required visual factors; uncertain factors are preserved rather than converted to zero.",
         "uncertain_factors":uncertain_factors,"replicates":replicates,
-        "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
-        "text_only_request_count":len(REQUEST_LOG),"text_only_requests":REQUEST_LOG,
+        "evidence_mode":"multimodal_screenshots_plus_ocr_cv_dom","image_payloads_sent_to_nim":True,
+        "nim_request_count":len(REQUEST_LOG),"nim_requests":REQUEST_LOG,
         "derived_visual_signals":derived_signals,"ocr_structural_checks":structural_checks,"captured_views":list(VIEWS),
         "capture_coverage":manifest.get("capture_coverage"),"finished_at":now(),
     }
