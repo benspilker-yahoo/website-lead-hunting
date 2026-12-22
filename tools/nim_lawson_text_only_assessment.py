@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lawson fixed-factors-v25 assessment using OCR/DOM/CV evidence and text-only NIM transport."""
 from __future__ import annotations
-import argparse, asyncio, csv, json, os, sys
+import argparse, asyncio, csv, json, os, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -81,30 +81,53 @@ def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
     wire=json.dumps(body,ensure_ascii=False).encode("utf-8")
     if b"image_url" in wire or b"data:image" in wire or not isinstance(body["messages"][1]["content"],str):
         raise RuntimeError("Text-only transport invariant violated.")
-    req=Request("https://integrate.api.nvidia.com/v1/chat/completions",data=wire,headers={
-        "Authorization":"Bearer "+api_key,"Content-Type":"application/json","Accept":"application/json"},method="POST")
-    entry={"request_number":len(REQUEST_LOG)+1,"request_bytes":len(wire),"image_payloads_sent":False,
-           "content_type":"plain_text_string","started_at":now()}
-    try:
-        with urlopen(req,timeout=240) as response:
-            payload=json.loads(response.read().decode("utf-8",errors="replace"))
-            entry.update({"http_status":response.status,"returned_model":payload.get("model"),
-                          "usage":payload.get("usage") or {},"status":"success"})
-        choices=payload.get("choices") or []
-        if not choices: raise ValueError("NIM text-only response contained no completion choices.")
-        content=(choices[0].get("message") or {}).get("content") or ""
-        if isinstance(content,list): content="".join(x.get("text","") for x in content if isinstance(x,dict))
-        if not isinstance(content,str) or not content.strip(): raise ValueError("NIM text-only response contained empty message content.")
-        entry["response_chars"]=len(content); REQUEST_LOG.append(entry)
-        print(json.dumps({"event":"text_only_nim_request","request_number":entry["request_number"],
-            "http_status":entry["http_status"],"response_chars":len(content),"image_payloads_sent":False}),flush=True)
-        return payload,content
-    except HTTPError as exc:
-        entry.update({"status":"failed","http_status":exc.code,"error":"HTTPError"}); REQUEST_LOG.append(entry)
-        raise RuntimeError("NVIDIA NIM text-only request returned HTTP "+str(exc.code)+"; body suppressed.") from None
-    except (URLError,TimeoutError) as exc:
-        entry.update({"status":"failed","error":type(exc).__name__}); REQUEST_LOG.append(entry)
-        raise RuntimeError("NVIDIA NIM text-only request failed ("+type(exc).__name__+").") from None
+    headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json","Accept":"application/json"}
+    last_error=None
+    for attempt in range(4):
+        entry={"request_number":len(REQUEST_LOG)+1,"attempt":attempt+1,"request_bytes":len(wire),
+               "image_payloads_sent":False,"content_type":"plain_text_string","started_at":now()}
+        req=Request("https://integrate.api.nvidia.com/v1/chat/completions",data=wire,headers=headers,method="POST")
+        try:
+            with urlopen(req,timeout=240) as response:
+                payload=json.loads(response.read().decode("utf-8",errors="replace"))
+                entry.update({"http_status":response.status,"returned_model":payload.get("model"),
+                              "usage":payload.get("usage") or {},"status":"success"})
+            choices=payload.get("choices") or []
+            if not choices: raise ValueError("NIM text-only response contained no completion choices.")
+            content=(choices[0].get("message") or {}).get("content") or ""
+            if isinstance(content,list): content="".join(x.get("text","") for x in content if isinstance(x,dict))
+            if not isinstance(content,str) or not content.strip():
+                raise ValueError("NIM text-only response contained empty message content.")
+            entry["response_chars"]=len(content); REQUEST_LOG.append(entry)
+            print(json.dumps({"event":"text_only_nim_request","request_number":entry["request_number"],
+                "attempt":attempt+1,"http_status":entry["http_status"],"response_chars":len(content),
+                "image_payloads_sent":False}),flush=True)
+            return payload,content
+        except HTTPError as exc:
+            retryable=exc.code in {429,500,502,503,504}
+            entry.update({"status":"retrying" if retryable and attempt<3 else "failed",
+                          "http_status":exc.code,"error":"HTTPError"})
+            REQUEST_LOG.append(entry)
+            last_error=RuntimeError("NVIDIA NIM text-only request returned HTTP "+str(exc.code)+"; response body suppressed.")
+            if not retryable or attempt==3: raise last_error from None
+            try: retry_after=int(str(exc.headers.get("Retry-After") or "0").strip())
+            except (ValueError,AttributeError): retry_after=0
+            delay=max(retry_after,min(8*(2**attempt),32))
+            print(json.dumps({"event":"text_only_nim_retry","http_status":exc.code,
+                "attempt":attempt+1,"next_attempt":attempt+2,"delay_seconds":delay,
+                "image_payloads_sent":False}),flush=True)
+            time.sleep(delay)
+        except (URLError,TimeoutError) as exc:
+            entry.update({"status":"retrying" if attempt<3 else "failed","error":type(exc).__name__})
+            REQUEST_LOG.append(entry)
+            last_error=RuntimeError("NVIDIA NIM text-only request failed ("+type(exc).__name__+").")
+            if attempt==3: raise last_error from None
+            delay=min(8*(2**attempt),32)
+            print(json.dumps({"event":"text_only_nim_retry","error":type(exc).__name__,
+                "attempt":attempt+1,"next_attempt":attempt+2,"delay_seconds":delay,
+                "image_payloads_sent":False}),flush=True)
+            time.sleep(delay)
+    raise last_error or RuntimeError("NVIDIA NIM text-only request exhausted retries.")
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--run-dir",type=Path,required=True); p.add_argument("--output",type=Path,required=True)
@@ -114,7 +137,7 @@ def main():
     sys.path.insert(0,str(tools_dir)); sys.path.insert(1,str(Path(__file__).resolve().parent))
     import capture_human_high_calibration as capture
     import nim_visual_review as review
-    import nim_visual_cue_calibration_v9 as v9
+    import nim_visual_cue_calibration_v9 as v9\n    import nim_visual_cue_calibration_v10 as v10
     import run_nim_visual_review as runner
     import nim_text_evidence_adapter as adapter
     from visual_factor_scoring import ASSESSMENT_VERSION
@@ -181,7 +204,7 @@ def main():
         return response
     review.request_nim=request_with_render_validation
     original_evaluate=adapter.ORIGINAL_EVALUATE
-    def evaluate_text_only(record,shot_dir,request_key,replicate_count=1,audit_factor_assessments=None,
+    def evaluate_text_only(record,shot_dir,request_key,replicate_count=3,audit_factor_assessments=None,
         page_flow_context="not available",diagnostics_dir=None):
         record["visual_page_flow"]=audit.get("visual_page_flow") or {}; record["hero_media"]=audit.get("hero_media") or {}
         record["signals"]=audit.get("signals") or {}; record["site_checks"]=dict(record.get("site_checks") or {})
@@ -200,11 +223,11 @@ def main():
         return result
     review.evaluate=evaluate_text_only
     record={k:v for k,v in candidate.items() if k!="human_review"}
-    result=review.evaluate(record,screenshot_dir,key,replicate_count=1,audit_factor_assessments=audit,
+    result=review.evaluate(record,screenshot_dir,key,replicate_count=3,audit_factor_assessments=audit,
         page_flow_context=json.dumps(audit.get("visual_page_flow") or {},separators=(",",":")),
         diagnostics_dir=review_dir/"text-only-diagnostics")
     scores=result.get("replicate_scores") or []
-    if result.get("status")!="passed" or len(scores)!=1 or result.get("score") is None:
+    if result.get("status")!="passed" or len(scores)!=3 or result.get("score") is None:
         raise RuntimeError("v25 scorer did not produce one complete score: "+json.dumps({
             "status":result.get("status"),"score":result.get("score"),
             "errors":result.get("errors"),"uncertain_factors":result.get("uncertain_factors")}))
@@ -213,7 +236,7 @@ def main():
         "capture_status":"loaded","scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
         "requested_model":review.REQUESTED_MODEL,"returned_model":returned,
         "model_identity_verified":MODEL_ALIAS.get(str(returned),str(returned))==review.REQUESTED_MODEL,
-        "replicates_required":1,"replicates_completed":1,"replicate_scores":scores,"score":result.get("score"),
+        "replicates_required":3,"replicates_completed":len(scores),"replicate_scores":scores,"score":result.get("score"),
         "verdict":result.get("verdict"),"mean_score":result.get("mean_score"),"result":result,
         "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
         "text_only_request_count":len(REQUEST_LOG),"text_only_requests":REQUEST_LOG,"derived_visual_signals":derived_signals,
