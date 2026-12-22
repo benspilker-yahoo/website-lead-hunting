@@ -458,6 +458,12 @@ def main():
     reference_report=json.loads(args.reference_report.read_text(encoding="utf-8")) if args.reference_report else None
     question_parity=build_question_parity({"replicates":replicates},original_visual_questions,
         reference_report=reference_report)
+    question_parity["historical_vision_score_baseline"]={
+        "site":"Beech Grove Garage Door","replicate_scores":[100,100,100],
+        "lead_run_id":"47982479758","review_run_id":"47982619897",
+        "question_level_answers_available":False,
+        "limitation":"Historical aggregate scores are known, but the original per-cue YES/NO answer report was not preserved in the accessible repository history. Do not infer question-level agreement from aggregate scores."
+    }
     write_json(args.output.parent/"question-parity.json",question_parity)
     report={
         "benchmark":"beech-grove-ocr-dom-cv-text-only-coverage-adjusted-v1",
@@ -499,7 +505,8 @@ def main():
         f"- OCR/CV capture views: **{len(VIEWS)} distinct views**",
         f"- Original cue inventory: **{question_parity['original_question_count']} questions**",
         f"- Answer coverage: **{question_parity['candidate_answer_coverage_percent']}%**",
-        "- Image-model agreement: **Awaiting successful image-based reference answers**",
+        "- Historical image-based score: **100 / 100 / 100**",
+        "- Image-model question agreement: **Not measurable; historical per-cue answers unavailable**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
         "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
     first_factors=replicates[0]["factors"] if replicates else {}
