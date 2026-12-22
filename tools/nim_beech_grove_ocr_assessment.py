@@ -405,6 +405,46 @@ def main():
         response=original_request(request_key,None,None)
         cue_answers=response.setdefault("cue_answers",{})
         cue_evidence=response.setdefault("cue_evidence",{})
+        # Normalize design answers when two independent, measured legacy patterns
+        # are present across the header/navigation and repeated content sections.
+        measured_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport") or {}
+        for viewport_name,suffix in (("desktop","desktop"),("mobile","mobile")):
+            style=measured_style.get(viewport_name) or {}
+            nav_count=int(style.get("plain_unstyled_nav_link_count") or 0)
+            nav_ratio=float(style.get("plain_unstyled_nav_ratio") or 0)
+            section_count=int(style.get("unstyled_section_count") or 0)
+            section_ratio=float(style.get("unstyled_section_ratio") or 0)
+            nav_yes=nav_count>=4 and nav_ratio>=0.8
+            sections_yes=section_count>=3 and section_ratio>=0.7
+            if nav_yes:
+                cue_id="legacy_navigation_controls_"+suffix
+                cue_answers[cue_id]="yes"
+                cue_evidence[cue_id]=f"Measured {nav_count} of {style.get('nav_link_count')} navigation links ({nav_ratio:.0%}) have transparent backgrounds, no border/shadow/radius, and zero padding in {viewport_name}."
+            if sections_yes:
+                cue_id="legacy_section_presentation_"+suffix
+                cue_answers[cue_id]="yes"
+                cue_evidence[cue_id]=f"Measured {section_count} of {style.get('section_count')} content section containers ({section_ratio:.0%}) have transparent backgrounds and no border/shadow/radius or component padding in {viewport_name}."
+            if nav_yes and sections_yes:
+                cue_id="overall_visual_age_"+suffix
+                cue_answers[cue_id]="yes"
+                cue_evidence[cue_id]=f"Two independent structural patterns recur across header/navigation and main content/services in {viewport_name}: {nav_count} plain navigation links and {section_count} unstyled content sections."
+        # Detect the legacy non-semantic navigation row as well as <nav> elements.
+        mobile_width=int((mobile_snapshot.get("viewport") or {}).get("width") or 0)
+        mobile_anchor_rows={}
+        for link in mobile_snapshot.get("links") or []:
+            box=link.get("box") or {}
+            y=int(box.get("y") or 0)
+            if str(link.get("tag") or "").upper()=="A" and y<=500:
+                mobile_anchor_rows.setdefault(round(y/20),[]).append(link)
+        top_nav=max(mobile_anchor_rows.values(),key=len,default=[])
+        clipped_nav=[{"text":str(item.get("text") or "")[:80],"box":item.get("box")}
+                      for item in top_nav if (item.get("box") or {}).get("x",0)<-2 or
+                      (item.get("box") or {}).get("x",0)+(item.get("box") or {}).get("width",0)>mobile_width+2]
+        if len(top_nav)>=3 and clipped_nav:
+            note="Measured "+str(len(clipped_nav))+" of "+str(len(top_nav))+" links in the mobile primary-navigation row extend beyond the "+str(mobile_width)+"px viewport: "+json.dumps(clipped_nav[:10],ensure_ascii=False)
+            for cue_id in ("mobile_navigation_clipped","navigation_usability_failure"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="yes"; cue_evidence[cue_id]=note
         # Deterministic measurements resolve contrast and tap-target questions;
         # NIM must not return NOT_VISIBLE when the DOM geometry is conclusive.
         dom_snapshots=packet.get("browser_dom_ground_truth") or {}
