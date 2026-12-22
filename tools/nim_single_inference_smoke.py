@@ -2,6 +2,8 @@
 """Single-call Lawson visual inference smoke test; intentionally skips multi-call scoring extras."""
 from __future__ import annotations
 import argparse, asyncio, base64, csv, json, os, sys, uuid
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -84,31 +86,50 @@ def main() -> int:
         "page_flow_context":str(runner.summarize_page_flow(manifest.get("images") or [])),
         "responsive_navigation_audit":(record.get("site_checks") or {}).get("responsive_navigation_audit") or ((record.get("evidence") or {}).get("site_checks") or {}).get("responsive_navigation_audit") or {},
     }
-    # Exactly one primary visual-model judgment. No supplemental calibration or card-density batches.
-    response=nim_visual_review.request_nim(key,state,assets)
-    if not isinstance(response,dict) or not response.get("model") or not isinstance(response.get("answers"),dict) or not response.get("cue_answers"):
-        raise RuntimeError("NIM returned an incomplete visual inference response.")
     requested=nim_visual_review.REQUESTED_MODEL
+    # First verify the same API key and model with a tiny text-only request.
+    text_body={"model":requested,"messages":[{"role":"user","content":"Reply with exactly OK."}],"temperature":0.0,"max_tokens":8,"stream":False}
+    text_request=Request(nim_visual_review.API_URL,data=json.dumps(text_body).encode("utf-8"),headers={"Authorization":f"Bearer {key}","Content-Type":"application/json","Accept":"application/json"},method="POST")
+    text_probe={}
+    try:
+        with urlopen(text_request,timeout=60) as http_response:
+            text_payload=json.loads(http_response.read().decode("utf-8"))
+            text_probe={"status":"success","http_status":http_response.status,"returned_model":text_payload.get("model"),"response_text":str(((text_payload.get("choices") or [{}])[0].get("message") or {}).get("content") or "")[:200]}
+    except HTTPError as exc:
+        body=exc.read(2048).decode("utf-8","replace")
+        text_probe={"status":"failed","http_status":exc.code,"response_body":body[:1000]}
+    write_json(args.output.parent/"text-only-probe.json",text_probe)
+    base_report={"benchmark":"lawson-single-inference-smoke-test","created_at":datetime.now(timezone.utc).isoformat(),
+        "site":"Lawson Flooring","website":state["website"],"capture_status":"loaded","capture_failures":0,
+        "scoring_contract_reference":ASSESSMENT_VERSION,"requested_model":requested,
+        "text_only_probe":text_probe,"capture_coverage":manifest.get("capture_coverage"),
+        "screenshots_sent":list(SCREENS),
+        "note":"This diagnostic distinguishes basic API/key access from image-input inference. It is not a final historical site score."}
+    if text_probe.get("status")!="success":
+        base_report.update({"inference_status":"text_probe_failed","inference_success":False})
+        write_json(args.output,base_report)
+        raise RuntimeError(f"Text-only NIM probe failed with HTTP {text_probe.get('http_status')}.")
+    # Exactly one primary visual-model judgment. No supplemental calibration or card-density batches.
+    try:
+        response=nim_visual_review.request_nim(key,state,assets)
+    except Exception as exc:
+        base_report.update({"inference_status":"visual_inference_failed","inference_success":False,
+            "visual_inference_error":f"{type(exc).__name__}: {str(exc)[:1000]}"})
+        write_json(args.output,base_report)
+        raise
+    if not isinstance(response,dict) or not response.get("model") or not isinstance(response.get("answers"),dict) or not response.get("cue_answers"):
+        base_report.update({"inference_status":"incomplete_response","inference_success":False})
+        write_json(args.output,base_report)
+        raise RuntimeError("NIM returned an incomplete visual inference response.")
     aliases={"private/nvidia/nemotron-3.5-super-120b-a12b":requested}
     returned=str(response.get("model") or "").strip()
     normalized=aliases.get(returned,returned)
-    report={
-        "benchmark":"lawson-single-inference-smoke-test",
-        "created_at":datetime.now(timezone.utc).isoformat(),
-        "site":"Lawson Flooring","website":state["website"],
-        "capture_status":"loaded","capture_failures":0,
-        "scoring_contract_reference":ASSESSMENT_VERSION,
-        "requested_model":requested,"returned_model":returned,
-        "model_identity_verified":normalized==requested,
+    report={**base_report,
+        "returned_model":returned,"model_identity_verified":normalized==requested,
         "inference_status":"success","inference_success":True,
-        "primary_visual_judgments":response["answers"],
-        "cue_answers":response["cue_answers"],
-        "cue_evidence":response.get("cue_evidence") or {},
-        "focused_recheck":response.get("focused_recheck"),
+        "primary_visual_judgments":response["answers"],"cue_answers":response["cue_answers"],
+        "cue_evidence":response.get("cue_evidence") or {},"focused_recheck":response.get("focused_recheck"),
         "usage":response.get("usage") or {},
-        "capture_coverage":manifest.get("capture_coverage"),
-        "screenshots_sent":list(SCREENS),
-        "note":"This is a one-replicate inference smoke test, not a final historical site score. Supplemental calibration and service-card density batches were intentionally skipped.",
     }
     write_json(args.output,report)
     args.output.parent.mkdir(parents=True,exist_ok=True)
