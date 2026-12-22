@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Lawson fixed-factors-v25 assessment using OCR/DOM/CV evidence and text-only NIM transport.
-This is the automatic 5xx fallback; image bytes are never included in NIM requests.
-"""
+"""Beech Grove v25 diagnostic using twelve-view OCR/DOM/CV evidence and text-only NIM transport."""
 from __future__ import annotations
 import argparse, asyncio, csv, json, os, sys, time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
