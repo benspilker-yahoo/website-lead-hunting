@@ -60,7 +60,6 @@ jobs:
           WEBSITE_CAPTURE_HEADLESS: 'true'
         run: |
           python tools/nim_high_three_site_benchmark.py \
-            --targets-csv private-results/config/duckai_verified_9site_calibration.csv \
             --run-dir nim-high-three-site-artifacts/capture \
             --output nim-high-three-site-artifacts/report.json \
             --evaluator-root evaluator-v25
