@@ -19,7 +19,7 @@ TARGET = {
     "human_label": "high",
     "human_review_note": "Controlled comparison with historical Duck.ai factor breakdown; no score-weight changes.",
 }
-VIEWS = ("desktop_top", "desktop_mid", "desktop_lower", "mobile_top", "mobile_mid", "mobile_lower", "desktop_scroll")
+VIEWS = ("desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom", "mobile_top", "mobile_mid", "mobile_lower", "mobile_bottom", "desktop_scroll", "desktop_scroll_sequence", "mobile_scroll_sequence", "desktop_bottom_text_detail", "mobile_bottom_text_detail")
 EXPECTED_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 MODEL_ALIASES = {"private/nvidia/nemotron-3.5-super-120b-a12b": EXPECTED_MODEL}
 
