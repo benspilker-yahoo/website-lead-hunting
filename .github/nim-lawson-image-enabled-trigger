@@ -5,3 +5,5 @@ Validation trigger updated after workflow installation.
 Run request: launch the merged three-replicate image-enabled Lawson calibration.
 
 Retry request after workflow concurrency cleanup.
+
+Trigger OCR-only fallback validation after transient NIM image-request failure.
