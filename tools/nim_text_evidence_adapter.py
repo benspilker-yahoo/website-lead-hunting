@@ -274,7 +274,7 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
     # Supplement semantic footer extraction with OCR from the lower/scroll views;
     # require an explicit copyright marker so ordinary project dates are ignored.
     for view_name in ("desktop_lower", "mobile_lower", "desktop_scroll_sequence", "mobile_scroll_sequence",
-                      "desktop_bottom_text_detail", "mobile_bottom_text_detail")
+                      "desktop_bottom_text_detail", "mobile_bottom_text_detail"):
         view_text = str((per_view.get(view_name) or {}).get("ocr_text") or "")
         for year in _extract_copyright_years(view_text):
             footer_years.add(year)
