@@ -391,6 +391,63 @@ def main():
         response=original_request(request_key,None,None)
         cue_answers=response.setdefault("cue_answers",{})
         cue_evidence=response.setdefault("cue_evidence",{})
+        # Deterministic measurements resolve contrast and tap-target questions;
+        # NIM must not return NOT_VISIBLE when the DOM geometry is conclusive.
+        dom_snapshots=packet.get("browser_dom_ground_truth") or {}
+        contrast_blocks=[]
+        for viewport_name,snapshot in dom_snapshots.items():
+            for block in snapshot.get("text_blocks") or []:
+                ratio=block.get("contrastRatio")
+                if isinstance(ratio,(int,float)) and str(block.get("text") or "").strip():
+                    contrast_blocks.append({"viewport":viewport_name,"text":str(block.get("text") or "")[:100],
+                        "box":block.get("box") or {},"contrast_ratio":float(ratio)})
+        low_contrast=[item for item in contrast_blocks if item["contrast_ratio"]<4.5]
+        if low_contrast:
+            cue_answers["low_contrast_text"]="yes"
+            cue_evidence["low_contrast_text"]="Measured computed foreground/background contrast below 4.5:1: "+json.dumps(low_contrast[:8],ensure_ascii=False)
+        elif len(contrast_blocks)>=10:
+            cue_answers["low_contrast_text"]="no"
+            cue_evidence["low_contrast_text"]="Measured "+str(len(contrast_blocks))+" visible text blocks; all computed foreground/background contrast ratios are at least 4.5:1."
+        bottom_blocks=[]
+        for item in contrast_blocks:
+            snapshot=dom_snapshots.get(item["viewport"]) or {}
+            page_height=int((snapshot.get("document") or {}).get("height") or 0)
+            y=int((item.get("box") or {}).get("y") or 0)
+            if page_height and y>=page_height*0.72:
+                bottom_blocks.append(item)
+        bottom_low=[item for item in bottom_blocks if item["contrast_ratio"]<4.5]
+        if bottom_low:
+            cue_answers["bottom_dark_text_legibility"]="yes"
+            cue_evidence["bottom_dark_text_legibility"]="Measured lower-page text contrast below 4.5:1: "+json.dumps(bottom_low[:8],ensure_ascii=False)
+        elif len(bottom_blocks)>=2:
+            cue_answers["bottom_dark_text_legibility"]="no"
+            cue_evidence["bottom_dark_text_legibility"]="Measured "+str(len(bottom_blocks))+" lower-page text blocks; all computed foreground/background contrast ratios are at least 4.5:1."
+        mobile_snapshot=dom_snapshots.get("mobile") or {}
+        mobile_width=int((mobile_snapshot.get("viewport") or {}).get("width") or 0)
+        tap_targets=[item for item in (mobile_snapshot.get("links") or [])
+                     if str(item.get("tag") or "").upper() in {"A","BUTTON","INPUT","TEXTAREA","SELECT"}]
+        undersized=[{"tag":item.get("tag"),"text":str(item.get("text") or "")[:80],
+                     "box":item.get("box")} for item in tap_targets
+                    if (item.get("box") or {}).get("width",0)<44 or (item.get("box") or {}).get("height",0)<44]
+        if undersized:
+            note="Measured mobile interactive targets smaller than 44x44 CSS px: "+json.dumps(undersized[:12],ensure_ascii=False)
+            for cue_id in ("small_tap_targets","small_controls_mobile"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="yes"; cue_evidence[cue_id]=note
+        elif len(tap_targets)>=4:
+            note="Measured "+str(len(tap_targets))+" visible mobile interactive targets; all are at least 44x44 CSS px."
+            for cue_id in ("small_tap_targets","small_controls_mobile"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="no"; cue_evidence[cue_id]=note
+        nav_links=[link for nav in (mobile_snapshot.get("navs") or []) for link in (nav.get("links") or [])]
+        nav_overflow=[{"text":str(item.get("text") or "")[:80],"box":item.get("box")}
+                      for item in nav_links if (item.get("box") or {}).get("x",0)<-2 or
+                      (item.get("box") or {}).get("x",0)+(item.get("box") or {}).get("width",0)>mobile_width+2]
+        if nav_overflow:
+            note="Measured mobile navigation links outside the "+str(mobile_width)+"px viewport: "+json.dumps(nav_overflow[:10],ensure_ascii=False)
+            for cue_id in ("mobile_navigation_clipped","navigation_usability_failure"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="yes"; cue_evidence[cue_id]=note
         if (derived_signals.get("hero_render") or {}).get("visually_flat_color_panel"):
             cue_answers["no_hero_image"]="yes"
             cue_evidence["no_hero_image"]="desktop_top CV validation: the large CSS background renders as a nearly uniform brown color panel; no meaningful hero photography is discernible."
