@@ -39,7 +39,7 @@ jobs:
           python -m py_compile tools/nim_visual_cue_calibration_v10.py
           python -m py_compile evaluator-v25/tools/nim_visual_review.py
           python -m py_compile evaluator-v25/tools/visual_factor_scoring.py
-      - name: Capture Lawson and run three image-enabled NIM replicates
+      - name: Capture Lawson; try three image-enabled replicates, then use OCR-only text fallback on NIM 5xx
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           WEBSITE_CAPTURE_HEADLESS: 'true'
@@ -48,7 +48,7 @@ jobs:
             --run-dir nim-lawson-image-enabled-artifacts/capture \
             --output nim-lawson-image-enabled-artifacts/report.json \
             --evaluator-root evaluator-v25
-      - name: Upload complete image-enabled assessment and evidence
+      - name: Upload image-enabled attempt, OCR-only fallback report, and complete evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
