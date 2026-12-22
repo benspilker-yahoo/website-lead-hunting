@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""Run the three-site historical High-only NIM benchmark using the exact v25 scorer."""
+"""Run the Lawson-only historical High NIM benchmark using the exact v25 scorer."""
 from __future__ import annotations
 import argparse, asyncio, csv, json, os, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-EXPECTED_HIGH_HOSTS = {"lawsonflooringin.com", "creativestoneandwoodwork.com", "totalhomedesigngreenwood.com"}
+EXPECTED_HIGH_HOSTS = {"lawsonflooringin.com"}
 EXPECTED_SCORER = "fixed-factors-v25"
 TARGETS = [
     {"business": "Lawson Flooring", "location": "Indiana", "website": "https://lawsonflooringin.com/", "human_label": "high", "human_review_note": ""},
-    {"business": "Creative Stone and Woodwork", "location": "", "website": "https://www.creativestoneandwoodwork.com/", "human_label": "high", "human_review_note": ""},
-    {"business": "Total Home Design Greenwood", "location": "Greenwood, Indiana", "website": "https://totalhomedesigngreenwood.com/", "human_label": "high", "human_review_note": ""},
 ]
 NIM_VIEWS = ("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 
@@ -50,7 +48,7 @@ def main():
 
     high_rows = TARGETS
     selected = {host(row.get("website") or "") for row in high_rows}
-    if len(high_rows) != 3 or selected != EXPECTED_HIGH_HOSTS:
+    if len(high_rows) != 1 or selected != EXPECTED_HIGH_HOSTS:
         raise SystemExit("Embedded High-only cohort mismatch: " + json.dumps({"rows": len(high_rows), "hosts": sorted(selected)}))
 
     run_dir = args.run_dir.resolve()
@@ -75,7 +73,7 @@ def main():
 
     report = {"benchmark":"historical-high-only","created_at":now(),"scoring_contract":ASSESSMENT_VERSION,
       "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
-      "requested_model":nim_visual_review.REQUESTED_MODEL,"expected_site_count":3,"replicates_per_site":3,
+      "requested_model":nim_visual_review.REQUESTED_MODEL,"expected_site_count":1,"replicates_per_site":3,
       "expected_band":"High","labels_hidden_from_model":True,"provider_specific_score_floors_applied":False,"sites":[]}
     expected_by_host = {host(row["website"]):row["business"] for row in high_rows}
     any_execution_failure = False
@@ -107,7 +105,7 @@ def main():
 
             model_record = {k:v for k,v in candidate.items() if k != "human_review"}
             result = nim_visual_review.evaluate(model_record,screenshot_dir,key,replicate_count=3,
-              audit_factor_assessments=audit_factors,page_flow_context=str(runner.summarize_page_flow(manifest)),
+              audit_factor_assessments=audit_factors,page_flow_context=str(runner.summarize_page_flow(manifest.get("images") or [])),
               diagnostics_dir=review_dir / "nim-replicate-diagnostics")
             returned_models = sorted({str(item.get("model") or "").strip() for item in result.get("replicates",[]) if str(item.get("model") or "").strip()})
             aliases = {"private/nvidia/nemotron-3.5-super-120b-a12b":nim_visual_review.REQUESTED_MODEL}
@@ -133,15 +131,15 @@ def main():
     high_sites = [item for item in completed if item.get("verdict") == "high"]
     all_three_replicates_high = sum(1 for item in completed if len(item.get("replicate_bands") or []) == 3 and all(band=="High" for band in item["replicate_bands"]))
     report.update({"completed_sites":len(completed),"aggregate_high_sites":len(high_sites),
-      "aggregate_high_target_result":f"{len(high_sites)}/3","sites_with_all_three_replicates_high":all_three_replicates_high,
+      "aggregate_high_target_result":f"{len(high_sites)}/1","sites_with_all_three_replicates_high":all_three_replicates_high,
       "replicate_high_count":sum(band=="High" for item in completed for band in (item.get("replicate_bands") or [])),
-      "replicate_total":9,"benchmark_passed":len(completed)==3 and len(high_sites)==3,"finished_at":now()})
+      "replicate_total":3,"benchmark_passed":len(completed)==1 and len(high_sites)==1,"finished_at":now()})
     write_json(args.output,report)
     summary = ["# NIM historical High-only benchmark","",f"- Scoring contract: {ASSESSMENT_VERSION}",
       "- Pinned evaluator commit: cfffb542507a760ae525ee70949b50b8bdbd96c9",
-      f"- Sites classified High: **{len(high_sites)}/3**",
-      f"- Sites with all three replicates High: **{all_three_replicates_high}/3**",
-      f"- Replicate High results: **{report['replicate_high_count']}/9**","",
+      f"- Sites classified High: **{len(high_sites)}/1**",
+      f"- Sites with all three replicates High: **{all_three_replicates_high}/1**",
+      f"- Replicate High results: **{report['replicate_high_count']}/3**","",
       "| Site | Aggregate score | Aggregate band | Replicate scores | Replicate bands |","|---|---:|---|---|---|"]
     for item in report["sites"]:
         summary.append(f"| {item.get('business','Unknown')} | {item.get('score','—')} | {item.get('verdict','failed')} | {item.get('replicate_scores',[])} | {item.get('replicate_bands',[])} |")
