@@ -1,0 +1,60 @@
+name: Lawson v25 image-enabled design freshness calibration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [duckai-chatgpt]
+    paths:
+      - .github/nim-lawson-image-enabled-trigger
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nim-lawson-image-enabled-design-freshness
+  cancel-in-progress: false
+
+jobs:
+  assess-lawson:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+      options: --user root
+    steps:
+      - name: Checkout orchestration
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref }}
+      - name: Checkout pinned v25 evaluator
+        uses: actions/checkout@v5
+        with:
+          ref: cfffb542507a760ae525ee70949b50b8bdbd96c9
+          path: evaluator-v25
+          persist-credentials: false
+      - name: Install browser and image dependencies
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy
+      - name: Compile experiment and pinned evaluator
+        run: |
+          python -m py_compile tools/nim_lawson_image_enabled_assessment.py
+          python -m py_compile tools/nim_visual_cue_calibration_v10.py
+          python -m py_compile evaluator-v25/tools/nim_visual_review.py
+          python -m py_compile evaluator-v25/tools/visual_factor_scoring.py
+      - name: Capture Lawson and run three image-enabled NIM replicates
+        env:
+          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          WEBSITE_CAPTURE_HEADLESS: 'true'
+        run: |
+          python tools/nim_lawson_image_enabled_assessment.py \
+            --run-dir nim-lawson-image-enabled-artifacts/capture \
+            --output nim-lawson-image-enabled-artifacts/report.json \
+            --evaluator-root evaluator-v25
+      - name: Upload complete image-enabled assessment and evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nim-lawson-v25-image-enabled-${{ github.run_id }}
+          path: nim-lawson-image-enabled-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
