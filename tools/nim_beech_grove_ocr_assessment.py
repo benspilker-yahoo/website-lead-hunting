@@ -160,6 +160,16 @@ def derive_visual_signals(screenshot_dir,packet):
     style_summary={}
     for viewport,snapshot in ((packet.get("browser_dom_ground_truth") or {}).items()):
         nav_links=[link for nav in (snapshot.get("navs") or []) for link in (nav.get("links") or [])]
+        if not nav_links:
+            # Older sites often implement navigation as a styled div of anchors,
+            # not a semantic <nav>. Recover the most populated top-page anchor row.
+            rows={}
+            for link in snapshot.get("links") or []:
+                box=link.get("box") or {}
+                y=int(box.get("y") or 0)
+                if str(link.get("tag") or "").upper()=="A" and y<=int((snapshot.get("viewport") or {}).get("height",900)*0.7):
+                    rows.setdefault(round(y/20),[]).append(link)
+            nav_links=max(rows.values(),key=len,default=[])
         def plain_control(item):
             bg=str(item.get("background") or "").replace(" ","").casefold()
             border=str(item.get("border") or "").casefold()
@@ -175,7 +185,12 @@ def derive_visual_signals(screenshot_dir,packet):
                     shadow=="none" and radius_zero and padding_zero)
         plain_count=sum(1 for item in nav_links if plain_control(item))
         sections=snapshot.get("sections") or []
-        unstyled_sections=sum(1 for item in sections if plain_control(item))
+        if not sections:
+            section_styles=[item.get("parentStyle") or {} for item in snapshot.get("headings") or []
+                            if str(item.get("tag") or "").upper() in {"H2","H3"}]
+        else:
+            section_styles=sections
+        unstyled_sections=sum(1 for item in section_styles if plain_control(item))
         blocks=snapshot.get("text_blocks") or []
         ratios=[float(item["contrastRatio"]) for item in blocks
                 if isinstance(item.get("contrastRatio"),(int,float))]
@@ -185,8 +200,8 @@ def derive_visual_signals(screenshot_dir,packet):
         style_summary[viewport]={
             "nav_link_count":len(nav_links),"plain_unstyled_nav_link_count":plain_count,
             "plain_unstyled_nav_ratio":round(plain_count/max(1,len(nav_links)),3),
-            "section_count":len(sections),"unstyled_section_count":unstyled_sections,
-            "unstyled_section_ratio":round(unstyled_sections/max(1,len(sections)),3),
+            "section_count":len(section_styles),"unstyled_section_count":unstyled_sections,
+            "unstyled_section_ratio":round(unstyled_sections/max(1,len(section_styles)),3),
             "font_family_distribution":dict(families.most_common(6)),
             "measured_text_contrast_ratio_min":round(min(ratios),2) if ratios else None,
             "measured_text_contrast_ratio_below_4_5_count":sum(1 for value in ratios if value<4.5),
