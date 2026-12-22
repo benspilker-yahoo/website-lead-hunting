@@ -1,0 +1,10 @@
+lead_website,lead_city,reachability_status,tls_problem_observed,technical_problem_score,review_note
+http://www.cblamansion.com,"Brownsville, TX",NO_WORKING_HOMEPAGE_OR_INCONCLUSIVE,false,75,"HTTP 403 on all four probes; server responds but blocks access. Not confirmed dead."
+http://cubanailbardayton.com,"Dayton, OH",NO_WORKING_HOMEPAGE_OR_INCONCLUSIVE,false,79,"HTTP root returned 404; HTTPS reset and www DNS failed. No homepage content."
+http://www.davisaccountingfirm.com,"Beaumont, TX",INCONCLUSIVE_NETWORK,false,78,"All four probes failed DNS resolution; no response or content."
+http://www.doctorpplumbingheatingandair.com,"Burbank, CA",INCONCLUSIVE_NETWORK,false,76,"All four probes timed out; no response or content."
+http://www.jrccement.com,"Chico, CA",NO_WORKING_HOMEPAGE_OR_INCONCLUSIVE,true,100,"HTTP redirect loop and HTTPS certificate verification failures; no homepage content."
+http://kerncarpets.com,"Bakersfield, CA",NO_WORKING_HOMEPAGE_OR_INCONCLUSIVE,false,77,"All four probes were remotely disconnected without response."
+http://www.liveindenton.com,"Denton, TX",NO_WORKING_HOMEPAGE_OR_INCONCLUSIVE,true,100,"All four probes encountered expired TLS certificate verification errors; no homepage content."
+http://www.wbmservices.com,"Columbia, MO",INCONCLUSIVE_NETWORK,false,76,"All four probes timed out; no response or content."
+http://www.wesleysdrywall.com,"Athens, GA",NO_WORKING_HOMEPAGE_OR_INCONCLUSIVE,true,100,"HTTP-side TLS verification errors and HTTPS connection refused; no homepage content."
