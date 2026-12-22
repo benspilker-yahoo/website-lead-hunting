@@ -2,3 +2,5 @@ Run the blinded three-site historical High-only NIM benchmark with the pinned fi
 Retry without private checkout dependency.
 Run after workflow auth cleanup.
 Run Lawson Flooring only; fix page-flow summary input to use manifest images.
+Correct ledger validation: one Lawson site candidate with three model replicates.
+Rerun after single-site candidate-count fix.
