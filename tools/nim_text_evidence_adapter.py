@@ -556,7 +556,7 @@ def _cue_prompt() -> str:
     }
     return (
         "Assess this local-business website using the production cue inventory below from OCR/DOM/CV text evidence only. "
-        "The packet represents twelve distinct locally captured views as OCR/CV text records; no screenshot image bytes are sent to NIM. Views: desktop_top, desktop_mid, desktop_lower, desktop_bottom, mobile_top, mobile_mid, mobile_lower, mobile_bottom, desktop_scroll_sequence, mobile_scroll_sequence, desktop_bottom_text_detail, and mobile_bottom_text_detail, plus structured OCR/CV/DOM evidence. Browser DOM snapshots are named desktop and mobile. Cite only exact supplied view keys in cue_evidence; never invent desktop_bottom_text_detail, mobile_bottom_text_detail, or any other view. Use only OCR/CV/DOM evidence; do not claim to inspect screenshots. The packet contains Tesseract OCR words "
+        "The packet represents twelve distinct locally captured views as OCR/CV text records; no screenshot image bytes are sent to NIM. Views: desktop_top, desktop_mid, desktop_lower, desktop_bottom, mobile_top, mobile_mid, mobile_lower, mobile_bottom, desktop_scroll_sequence, mobile_scroll_sequence, desktop_bottom_text_detail, and mobile_bottom_text_detail, plus structured OCR/CV/DOM evidence. Browser DOM snapshots are named desktop and mobile. Cite only exact supplied view keys in cue_evidence. The twelve valid keys are desktop_top, desktop_mid, desktop_lower, desktop_bottom, mobile_top, mobile_mid, mobile_lower, mobile_bottom, desktop_scroll_sequence, mobile_scroll_sequence, desktop_bottom_text_detail, and mobile_bottom_text_detail. Use only OCR/CV/DOM evidence; do not claim to inspect screenshots. The packet contains Tesseract OCR words "
         "with coordinates/confidence, local CV measurements, and browser DOM ground truth. "
         "Use the exact production cue IDs and question meanings. For each cue answer yes, no, or not_visible. "
         "A no requires evidence that the relevant feature was measured/visible and absent. Use not_visible if the screenshots and structured evidence "
@@ -654,8 +654,6 @@ def _sanitize_cue_evidence(cue_answers: dict, cue_evidence: dict, review) -> tup
     if answers.get("recurring_readability_problem") == "yes" and len(set(x.strip().casefold() for x in recurring_sections)) < 2:
         demote("recurring_readability_problem", "The evidence did not identify two distinct affected sections.")
 
-    # No bottom-detail crop exists in this seven-view protocol.
-    demote("bottom_dark_text_legibility", "The required bottom-detail crop is not part of this seven-view packet.")
 
     if changed:
         print(json.dumps({"event": "text_only_cue_guardrails_applied",
@@ -691,9 +689,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 reason = "NIM omitted or returned an invalid cue choice."
             elif not str(cue_evidence.get(cue_id) or "").strip():
                 reason = "NIM omitted the supporting evidence note."
-            elif any(token in evidence_text for token in ("desktop_bottom_text_detail", "mobile_bottom_text_detail",
-                                                          "desktop_bottom_view", "mobile_bottom_view")):
-                reason = "NIM cited a capture view outside the seven-view evidence packet."
+            elif any(token in evidence_text for token in ("desktop_bottom_view", "mobile_bottom_view")):
+                reason = "NIM cited a capture view name that is not in the twelve-view evidence packet."
             if reason:
                 choice = "not_visible"
                 cue_evidence[cue_id] = "Unverified: " + reason + " This cue is not scored as present or absent."
