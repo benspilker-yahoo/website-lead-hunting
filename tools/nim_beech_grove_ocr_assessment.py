@@ -167,9 +167,13 @@ def derive_visual_signals(screenshot_dir,packet):
             shadow=str(item.get("boxShadow") or "").casefold()
             radius=str(item.get("borderRadius") or "").strip()
             padding=str(item.get("padding") or "").strip()
+            radius_values=[float(value) for value in __import__("re").findall(r"-?[0-9.]+",radius)]
+            padding_values=[float(value) for value in __import__("re").findall(r"-?[0-9.]+",padding)]
+            radius_zero=not radius_values or all(value==0 for value in radius_values)
+            padding_zero=not padding_values or all(value==0 for value in padding_values)
             return (bg in {"transparent","rgba(0,0,0,0)"} and
                     ("none" in border or border.startswith("0px")) and
-                    shadow=="none" and radius in {"0px","0",""} and padding in {"0px","0",""})
+                    shadow=="none" and radius_zero and padding_zero)
         plain_count=sum(1 for item in nav_links if plain_control(item))
         sections=snapshot.get("sections") or []
         unstyled_sections=sum(1 for item in sections if plain_control(item))
