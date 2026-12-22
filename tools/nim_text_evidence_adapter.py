@@ -138,7 +138,7 @@ def _dom_snapshot(page) -> dict:
         x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),
         width:Math.round(r.width),height:Math.round(r.height) }; };
       const text = el => (el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,240);
-      const parseRgb = value => { const m=String(value||'').match(/[\\d.]+/g); return m&&m.length>=3?m.slice(0,3).map(Number):null; };
+      const parseRgb = value => { const m=String(value||'').match(/[\d.]+/g); return m&&m.length>=3?m.slice(0,3).map(Number):null; };
       const luminance = value => { const rgb=parseRgb(value); if(!rgb)return null;
         const c=rgb.map(v=>{v/=255;return v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4)});
         return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2]; };
