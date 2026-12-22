@@ -291,7 +291,7 @@ def main():
     uncertain_factors=sorted({name for item in replicates for name,value in item["factors"].items()
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
-    identity_ok=bool(returned_models) and all(model==MODEL for model in returned_models) and all(item.get("image_payloads_sent") is True for item in REQUEST_LOG)
+    identity_ok=bool(returned_models) and all(model==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is True for item in replicates)
     report={
         "benchmark":"beech-grove-fixed-factors-v25-ocr-dom-cv-text-only-v10",
         "site":"Beech Grove Garage Door","website":final_url,"capture_status":"loaded",
