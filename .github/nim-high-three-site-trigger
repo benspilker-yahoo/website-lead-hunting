@@ -8,3 +8,5 @@ Rerun after single-site candidate-count fix.
 Run Lawson Flooring single-replicate NIM inference smoke test with transient 429/5xx retry handling.
 
 Run isolated one-call Lawson visual inference smoke test; skip supplemental evaluator requests.
+
+Run text-only API control probe followed by one Lawson visual inference request.
