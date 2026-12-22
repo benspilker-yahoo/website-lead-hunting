@@ -7,3 +7,5 @@ Run request: launch the merged three-replicate image-enabled Lawson calibration.
 Retry request after workflow concurrency cleanup.
 
 Trigger OCR-only fallback validation after transient NIM image-request failure.
+
+Payload compression validation: b3b14ea9c8c4eb0cfbb989f176cd237496243da4; transport diagnostics: 504d1019be38890b72054f2ab7b24ce5953e5020.
