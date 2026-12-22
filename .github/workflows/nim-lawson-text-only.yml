@@ -35,6 +35,7 @@ jobs:
       - name: Compile workaround and pinned evaluator
         run: |
           python -m py_compile tools/nim_lawson_text_only_assessment.py
+          python -m py_compile tools/nim_ocr_text_rubric_v1.py
           python -m py_compile tools/nim_text_evidence_adapter.py
           python -m py_compile evaluator-v25/tools/nim_visual_review.py
           python -m py_compile evaluator-v25/tools/visual_factor_scoring.py
@@ -47,7 +48,8 @@ jobs:
           python tools/nim_lawson_text_only_assessment.py \
             --run-dir nim-lawson-text-only-artifacts/capture \
             --output nim-lawson-text-only-artifacts/report.json \
-            --evaluator-root evaluator-v25
+            --evaluator-root evaluator-v25 \
+            --replicates 1
       - name: Upload complete assessment and evidence
         if: always()
         uses: actions/upload-artifact@v6
