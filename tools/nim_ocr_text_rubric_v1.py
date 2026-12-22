@@ -4,7 +4,7 @@ import json
 from playwright.sync_api import sync_playwright
 import nim_visual_cue_calibration_v10 as v10
 
-CUE_QUESTIONS = {key:list(value) for key,value in v10.CUE_QUESTIONS.items()}
+BASE_FACTOR_SEVERITIES = v10.cue_factor_severities\nBASE_MAKE_CUE_PROMPT = v10.make_cue_prompt\nCUE_QUESTIONS = {key:list(value) for key,value in v10.CUE_QUESTIONS.items()}
 CUE_QUESTIONS.setdefault("readability",[]).extend([
  ("mobile_headline_clipping","Using the structured mobile heading_geometry and OCR/DOM comparison, is a primary heading clipped by its container or viewport? YES only with measured intersection/clipping evidence; cite heading text, viewport, and dimensions. If geometry is absent, NOT_VISIBLE."),
  ("accessibility_widget_obstruction","Does a fixed/floating accessibility widget overlap important text, navigation, or a primary control? YES only when the supplied overlap audit identifies both the widget and covered content with intersecting rectangles. A widget merely present at an edge is NO."),
@@ -16,13 +16,13 @@ CUE_QUESTIONS.setdefault("layout_mobile",[]).extend([
 ])
 # Alias cue IDs to the same factor question inventory so parser/scorer counts them.
 def cue_factor_severities(answers):
-    return v10.cue_factor_severities(answers)
+    return BASE_FACTOR_SEVERITIES(answers)
 
 def make_cue_prompt(business, website, page_flow_context):
     old=v10.CUE_QUESTIONS
     v10.CUE_QUESTIONS=CUE_QUESTIONS
     try:
-        prompt=v10.make_cue_prompt(business,website,page_flow_context)
+        prompt=BASE_MAKE_CUE_PROMPT(business,website,page_flow_context)
     finally:
         v10.CUE_QUESTIONS=old
     return prompt + """
