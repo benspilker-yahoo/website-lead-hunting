@@ -1,4 +1,4 @@
-name: NIM Lawson single-replicate inference smoke test
+name: NIM Lawson isolated single-inference smoke test
 
 on:
   push:
@@ -44,8 +44,9 @@ jobs:
           python -m py_compile evaluator-v25/tools/nim_visual_review.py
           python -m py_compile evaluator-v25/tools/run_nim_visual_review.py
           python -m py_compile tools/nim_high_three_site_benchmark.py
+          python -m py_compile tools/nim_single_inference_smoke.py
 
-      - name: Capture and score Lawson Flooring (one replicate)
+      - name: Capture Lawson and run one primary visual inference
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           WEBSITE_CAPTURE_HEADLESS: 'true'
