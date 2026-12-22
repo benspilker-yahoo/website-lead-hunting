@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import numpy as np, cv2
 from PIL import Image
-TARGET={"business":"Beech Grove Garage Door","location":"Indiana","website":"https://beechgrovegaragedoorin.com/","human_label":"high","human_review_note":""}
+TARGET={"business":"Beech Grove Garage Door","location":"Indiana","website":"http://beechgrovegaragedoorin.com/","human_label":"high","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","mobile_top","mobile_mid","mobile_lower","desktop_scroll")
 MODEL="nvidia/nemotron-3.5-super-vl-120b-a12b"
 MODEL_ALIAS={"private/nvidia/nemotron-3.5-super-120b-a12b":MODEL}
@@ -167,7 +167,7 @@ def main():
     candidate=candidates[0]; final_url=candidate.get("final_url") or candidate.get("canonical_url") or TARGET["website"]
     host=(urlsplit(final_url).hostname or "").casefold().removeprefix("www.")
     if host!="beechgrovegaragedoorin.com" or candidate.get("site_check_status")!="loaded":
-        raise RuntimeError("Lawson capture failed host/load validation: "+json.dumps({
+        raise RuntimeError("Beech Grove capture failed host/load validation: "+json.dumps({
             "host":host,"capture_status":candidate.get("site_check_status"),"capture_error":candidate.get("capture_error")}))
     review_dir=run_dir/"reviews"/candidate["candidate_id"]
     screenshot_dir,manifest=runner.capture_nim_screenshots_fresh(run_dir,candidate["candidate_id"],candidate,review_dir)
