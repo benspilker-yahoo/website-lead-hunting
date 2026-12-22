@@ -137,15 +137,17 @@ def main():
     sys.path.insert(0,str(tools_dir)); sys.path.insert(1,str(Path(__file__).resolve().parent))
     import capture_human_high_calibration as capture
     import nim_visual_review as review
-    import nim_visual_cue_calibration_v9 as v9\n    import nim_visual_cue_calibration_v10 as v10
+    import nim_visual_cue_calibration_v9 as v9
+    import nim_visual_cue_calibration_v10 as v10
     import run_nim_visual_review as runner
     import nim_text_evidence_adapter as adapter
     from visual_factor_scoring import ASSESSMENT_VERSION
     if ASSESSMENT_VERSION!="fixed-factors-v25": raise SystemExit("Unexpected scoring contract: "+ASSESSMENT_VERSION)
     key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
     if not key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
-    review.CUE_QUESTIONS=v9.CUE_QUESTIONS; review.cue_factor_severities=v9.cue_factor_severities
-    review.make_cue_prompt=v9.make_cue_prompt; review.SCREEN_NAMES=VIEWS
+    v9.CUE_QUESTIONS=v10.CUE_QUESTIONS; v9.cue_factor_severities=v10.cue_factor_severities; v9.make_cue_prompt=v10.make_cue_prompt
+    review.CUE_QUESTIONS=v10.CUE_QUESTIONS; review.cue_factor_severities=v10.cue_factor_severities
+    review.make_cue_prompt=v10.make_cue_prompt; review.SCREEN_NAMES=VIEWS
     run_dir=args.run_dir.resolve(); run_dir.mkdir(parents=True,exist_ok=True)
     target_csv=run_dir/"lawson-target.csv"
     with target_csv.open("w",encoding="utf-8",newline="") as h:
