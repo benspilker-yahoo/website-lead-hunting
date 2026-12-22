@@ -1,0 +1,40 @@
+name: Sequential HTTP and HTTPS Certificate Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Prevent overlapping audit runs. The Python runner itself probes one site at a time.
+concurrency:
+  group: sequential-http-https-certificate-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Probe eight confirmed domains sequentially
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the audit implementation from the experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: experiment/website-quality-report-import
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run sequential HTTP and HTTPS checks
+        run: python tools/audit_http_https_sequential.py
+
+      - name: Upload audit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sequential-http-https-audit-results
+          path: artifacts/http-https-audit/
+          if-no-files-found: warn
+          retention-days: 30
