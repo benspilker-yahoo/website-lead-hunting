@@ -1,0 +1,37 @@
+name: Nemotron 3.5 Super one-site text-only diagnostic
+on:
+  push:
+    branches: [duckai-chatgpt]
+    paths: [.github/nim-one-site-text-only-trigger]
+permissions:
+  contents: read
+jobs:
+  one-site-text-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install OCR and browser dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr
+          python -m pip install --disable-pip-version-check pillow pytesseract playwright opencv-python-headless numpy
+          python -m playwright install --with-deps chromium
+      - name: Compile diagnostic
+        run: python -m py_compile tools/nim_one_site_text_only_test.py
+      - name: Capture Lawson and make exactly three text-only NIM calls
+        env:
+          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          TARGET_URL: https://lawsonflooringin.com/
+        run: python tools/nim_one_site_text_only_test.py
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nim-one-site-text-only-${{ github.run_id }}
+          path: nim-one-site-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
