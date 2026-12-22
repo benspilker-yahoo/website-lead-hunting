@@ -54,7 +54,7 @@ jobs:
       - name: Check out private queue and assessment records
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: git-chatgpt
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false

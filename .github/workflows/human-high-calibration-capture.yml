@@ -45,7 +45,7 @@ jobs:
       - name: Check out isolated paired-provider results branch
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: duckai-chatgpt
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false
@@ -54,7 +54,7 @@ jobs:
       - name: Check out shared private calibration configuration
         uses: actions/checkout@v5
         with:
-          repository: hometownredesignsites/website-lead-hunting-operations
+          repository: benspilker-yahoo/website-lead-hunting-operations
           ref: main
           token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
           persist-credentials: false

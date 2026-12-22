@@ -27,7 +27,7 @@ jobs:
         with:
           name: lead-hunt-chatgpt-chunk-trial-20261219-nine-site-r1-50563107733
           run-id: 50563107733
-          repository: hometownredesignsites/website-lead-hunting
+          repository: benspilker-yahoo/website-lead-hunting
           github-token: ${{ github.token }}
           path: cohort-artifact
       - name: Set up Python

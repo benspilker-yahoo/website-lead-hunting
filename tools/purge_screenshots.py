@@ -86,7 +86,7 @@ def run_cleanup(run_key: str, apply: bool) -> int:
 
 
 def rewrite_history(run_key: str, confirmation: str) -> int:
-    expected = f"hometownredesignsites/website-lead-hunting:{run_key}"
+    expected = f"benspilker-yahoo/website-lead-hunting:{run_key}"
     if confirmation != expected:
         raise ValueError(f"For history rewrite, --confirm must exactly equal: {expected}")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", run_key):
@@ -127,7 +127,7 @@ def main() -> int:
     parser.add_argument("--run-key", required=True)
     parser.add_argument("--apply", action="store_true", help="Delete screenshots after the review gate passes")
     parser.add_argument("--rewrite-history", action="store_true", help="Rewrite/push the current branch after image deletion has been committed")
-    parser.add_argument("--confirm", default="", help="Exact confirmation: hometownredesignsites/website-lead-hunting:<run-key>")
+    parser.add_argument("--confirm", default="", help="Exact confirmation: benspilker-yahoo/website-lead-hunting:<run-key>")
     args = parser.parse_args()
     try:
         if args.rewrite_history:
