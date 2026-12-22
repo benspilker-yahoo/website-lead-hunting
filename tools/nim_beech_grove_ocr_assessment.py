@@ -259,6 +259,9 @@ def main():
     diagnostics_dir.mkdir(parents=True,exist_ok=True)
     for replicate in range(1,args.replicates+1):
         response=review.request_nim(key,None,None)
+        REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
+            "image_payloads_sent":False,"content_type":"plain_text_string",
+            "usage":response.get("usage") or {},"replicate":replicate})
         factor_assessments={}
         for factor,answer in (response.get("answers") or {}).items():
             choice=answer.get("choice")
@@ -339,12 +342,14 @@ def main():
     }
     write_json(args.output,report)
     factor_names=sorted({name for item in replicates for name in item["factors"]})
-    lines=["# Beech Grove Garage Door — OCR/DOM/CV text-only fallback diagnostic","",
-        "- Status: **Completed; unscored**",
-        "- Reason: text-only evidence does not establish every required visual factor.",
-        f"- Replicates: **{len(replicates)}/3**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
+    lines=["# Beech Grove Garage Door — OCR/DOM/CV text-only assessment","",
+        f"- Status: **{report['assessment_status']}**",
+        f"- Coverage-adjusted diagnostic score: **{mean_score if mean_score is not None else 'unavailable'} / 100**",
+        f"- Verdict: **{score_verdict or 'unavailable'}**",
+        f"- Scoring method: **{report['score_type']}**",
+        f"- Replicates: **{len(replicates)}/{args.replicates}**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
         "- Image payloads sent to NIM: **No**",
-        f"- Text-only NIM request attempts: **{len(REQUEST_LOG)}**",
+        f"- Successful text-only NIM requests: **{len(REQUEST_LOG)}**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
         "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
     first_factors=replicates[0]["factors"] if replicates else {}
