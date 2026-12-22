@@ -21,7 +21,7 @@ from playwright.sync_api import sync_playwright
 API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 # Text-only NIM receives OCR/CV records for the exact twelve-view protocol.
 # Screenshot bytes remain local to the capture runner.
-TEXT_MODEL = "nvidia/nemotron-3.5-super-120b-a12b"
+TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NIM_VIEW_ORDER = ("desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
                   "mobile_top", "mobile_mid", "mobile_lower", "mobile_bottom",
                   "desktop_scroll_sequence", "mobile_scroll_sequence",
