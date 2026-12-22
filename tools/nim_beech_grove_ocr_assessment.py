@@ -156,6 +156,54 @@ def derive_visual_signals(screenshot_dir,packet):
         "quality_review_candidates":quality_candidates,
         "semantic_subject_analysis":"not_available_in_text_only_pipeline",
         "limits":"Upscaling, relative sharpness, distortion and flatness are screening signals, not standalone proof of poor image quality. Semantic relevance and photographic subject cannot be inferred from OCR/CV geometry."}
+    # Translate computed styles and layout into auditable design evidence. These are
+    # measurable structural signals, not a subjective visual-age classifier.
+    style_summary={}
+    for viewport,snapshot in ((packet.get("browser_dom_ground_truth") or {}).items()):
+        nav_links=[link for nav in (snapshot.get("navs") or []) for link in (nav.get("links") or [])]
+        def plain_control(item):
+            bg=str(item.get("background") or "").replace(" ","").casefold()
+            border=str(item.get("border") or "").casefold()
+            shadow=str(item.get("boxShadow") or "").casefold()
+            radius=str(item.get("borderRadius") or "").strip()
+            padding=str(item.get("padding") or "").strip()
+            return (bg in {"transparent","rgba(0,0,0,0)"} and
+                    ("none" in border or border.startswith("0px")) and
+                    shadow=="none" and radius in {"0px","0",""} and padding in {"0px","0",""})
+        plain_count=sum(1 for item in nav_links if plain_control(item))
+        sections=snapshot.get("sections") or []
+        unstyled_sections=sum(1 for item in sections if plain_control(item))
+        blocks=snapshot.get("text_blocks") or []
+        ratios=[float(item["contrastRatio"]) for item in blocks
+                if isinstance(item.get("contrastRatio"),(int,float))]
+        families=Counter(str(item.get("fontFamily") or "") for item in
+                         (snapshot.get("headings") or [])+(snapshot.get("text_blocks") or [])
+                         if item.get("fontFamily"))
+        style_summary[viewport]={
+            "nav_link_count":len(nav_links),"plain_unstyled_nav_link_count":plain_count,
+            "plain_unstyled_nav_ratio":round(plain_count/max(1,len(nav_links)),3),
+            "section_count":len(sections),"unstyled_section_count":unstyled_sections,
+            "unstyled_section_ratio":round(unstyled_sections/max(1,len(sections)),3),
+            "font_family_distribution":dict(families.most_common(6)),
+            "measured_text_contrast_ratio_min":round(min(ratios),2) if ratios else None,
+            "measured_text_contrast_ratio_below_4_5_count":sum(1 for value in ratios if value<4.5),
+            "measured_text_block_count":len(ratios),
+            "viewport_width":(snapshot.get("viewport") or {}).get("width"),
+            "document_width":(snapshot.get("document") or {}).get("width"),
+        }
+    desktop_style=style_summary.get("desktop") or {}
+    mobile_style=style_summary.get("mobile") or {}
+    dated_candidates=[]
+    if desktop_style.get("plain_unstyled_nav_link_count",0)>=4 and desktop_style.get("plain_unstyled_nav_ratio",0)>=0.8:
+        dated_candidates.append({"area":"header/navigation","pattern":"plain unstyled text navigation","source":"computed link backgrounds, borders, shadows, radii and padding"})
+    if desktop_style.get("unstyled_section_count",0)>=3 and desktop_style.get("unstyled_section_ratio",0)>=0.7:
+        dated_candidates.append({"area":"main content/services","pattern":"repeated unstyled section presentation","source":"computed section backgrounds, borders, shadows, radii and padding"})
+    if mobile_style.get("document_width",0)>mobile_style.get("viewport_width",0)+8:
+        dated_candidates.append({"area":"mobile layout","pattern":"fixed-width horizontal overflow","source":"document scrollWidth exceeds mobile viewport width"})
+    signals["measured_design_style"]={"by_viewport":style_summary,
+        "structural_legacy_candidates":dated_candidates,
+        "independent_candidate_count":len(dated_candidates),
+        "limits":"Structural candidates support specific design cues but do not by themselves prove an overall dated aesthetic. They are grounded in computed styles and geometry."}
     return signals
 
 def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
