@@ -45,6 +45,39 @@ def main() -> None:
     import nim_visual_review as review
     import nim_visual_cue_calibration_v10 as v10
     import run_nim_visual_review as runner
+
+    # Keep genuine visual evidence while reducing image transport pressure on NIM.
+    # The pinned evaluator still performs the same visual prompts and v25 scoring;
+    # only the JPEG encoding/resolution of the four transmitted screenshots changes.
+    import base64
+    from io import BytesIO
+    from PIL import Image
+
+    original_request_nim = review.request_nim
+    image_transport_log = []
+    def request_nim_with_bounded_images(api_key, state, assets):
+        bounded_assets = {}
+        for asset_key, asset in assets.items():
+            item = dict(asset)
+            encoded = item.get("data_base64")
+            if encoded:
+                raw = base64.b64decode(encoded)
+                with Image.open(BytesIO(raw)) as source:
+                    original_size = source.size
+                    image = source.convert("RGB")
+                    image.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+                    output = BytesIO()
+                    image.save(output, format="JPEG", quality=78, optimize=True)
+                    compressed = output.getvalue()
+                item["data_base64"] = base64.b64encode(compressed).decode("ascii")
+                image_transport_log.append({
+                    "asset": str(asset_key), "original_dimensions": list(original_size),
+                    "sent_dimensions": list(image.size), "original_bytes": len(raw),
+                    "sent_bytes": len(compressed),
+                })
+            bounded_assets[asset_key] = item
+        return original_request_nim(api_key, state, bounded_assets)
+    review.request_nim = request_nim_with_bounded_images
     from visual_factor_scoring import ASSESSMENT_VERSION
 
     if ASSESSMENT_VERSION != "fixed-factors-v25":
