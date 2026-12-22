@@ -63,8 +63,9 @@ def main():
     asyncio.run(capture.capture_run(argparse.Namespace(targets_csv=private_targets, labels_csv=None, run_dir=run_dir, target_url=None, blind_identifiers=True)))
     ledger_path = run_dir / "CANDIDATE_LEDGER.jsonl"
     candidates = [json.loads(line) for line in ledger_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if len(candidates) != 3:
-        raise SystemExit(f"Capture ledger contains {len(candidates)} candidates; expected exactly 3.")
+    expected_candidate_count = len(high_rows)
+    if len(candidates) != expected_candidate_count:
+        raise SystemExit(f"Capture ledger contains {len(candidates)} site candidates; expected exactly {expected_candidate_count}.")
 
     nim_visual_review.CUE_QUESTIONS = v9_cues.CUE_QUESTIONS
     nim_visual_review.cue_factor_severities = v9_cues.cue_factor_severities
@@ -151,7 +152,7 @@ def main():
     print(json.dumps({"scoring_contract":ASSESSMENT_VERSION,"completed_sites":len(completed),
       "aggregate_high_sites":len(high_sites),"aggregate_high_target_result":report["aggregate_high_target_result"],
       "sites_with_all_three_replicates_high":all_three_replicates_high,"replicate_high_count":report["replicate_high_count"],
-      "replicate_total":9},indent=2))
+      "replicate_total":3},indent=2))
     return 1 if any_execution_failure else 0
 
 if __name__ == "__main__":
