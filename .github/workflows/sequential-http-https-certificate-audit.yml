@@ -2,6 +2,11 @@ name: Sequential HTTP and HTTPS Certificate Audit
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - duckai-chatgpt
+    paths:
+      - .github/workflows/sequential-http-https-certificate-audit.yml
 
 permissions:
   contents: read
