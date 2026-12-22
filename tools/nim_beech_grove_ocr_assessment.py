@@ -226,7 +226,10 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--run-dir",type=Path,required=True); p.add_argument("--output",type=Path,required=True)
     p.add_argument("--evaluator-root",type=Path,default=Path("evaluator-v25"))
-    p.add_argument("--replicates",type=int,default=3); args=p.parse_args()
+    p.add_argument("--replicates",type=int,default=3)
+    p.add_argument("--reference-report",type=Path,default=None,
+                   help="Successful image-based NIM report used as the question-level parity reference.")
+    args=p.parse_args()
     if args.replicates < 1 or args.replicates > 3: raise SystemExit("--replicates must be 1, 2, or 3.")
     tools_dir=args.evaluator_root.resolve()/"tools"
     if not tools_dir.is_dir(): raise SystemExit("Pinned v25 evaluator tools are missing.")
@@ -452,7 +455,9 @@ def main():
     mean_score=round(sum(valid_scores)/len(valid_scores),1) if valid_scores else None
     score_verdict=("high" if mean_score>=75 else "medium" if mean_score>=50 else "pass") if mean_score is not None else None
     from nim_feature_parity import build_question_parity
-    question_parity=build_question_parity({"replicates":replicates},original_visual_questions)
+    reference_report=json.loads(args.reference_report.read_text(encoding="utf-8")) if args.reference_report else None
+    question_parity=build_question_parity({"replicates":replicates},original_visual_questions,
+        reference_report=reference_report)
     write_json(args.output.parent/"question-parity.json",question_parity)
     report={
         "benchmark":"beech-grove-ocr-dom-cv-text-only-coverage-adjusted-v1",
@@ -477,7 +482,8 @@ def main():
         "question_parity":{"status":question_parity["comparison_status"],
             "original_question_count":question_parity["original_question_count"],
             "candidate_answer_coverage_percent":question_parity["candidate_answer_coverage_percent"],
-            "reference_comparison":"awaiting_successful_image_based_reference_report"},
+            "reference_comparison":question_parity["comparison_status"],
+            "agreement_percent":question_parity["agreement_percent"]},
         "mobile_layout_geometry":packet.get("mobile_layout_geometry") or {},"finished_at":now(),
     }
     write_json(args.output,report)
