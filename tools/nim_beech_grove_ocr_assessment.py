@@ -416,8 +416,10 @@ def main():
         "uncertain_factors":uncertain_factors,"replicates":replicates,
         "evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
         "nim_request_count":len(REQUEST_LOG),"nim_requests":REQUEST_LOG,
-        "derived_visual_signals":derived_signals,"ocr_structural_checks":structural_checks,"captured_views":list(VIEWS),
-        "capture_coverage":manifest.get("capture_coverage"),"finished_at":now(),
+        "derived_visual_signals":derived_signals,"ocr_structural_checks":structural_checks,
+        "captured_views":list(VIEWS),"capture_view_count":len(VIEWS),
+        "capture_coverage":manifest.get("capture_coverage"),
+        "mobile_layout_geometry":packet.get("mobile_layout_geometry") or {},"finished_at":now(),
     }
     write_json(args.output,report)
     factor_names=sorted({name for item in replicates for name in item["factors"]})
@@ -429,6 +431,7 @@ def main():
         f"- Replicates: **{len(replicates)}/{args.replicates}**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
         "- Image payloads sent to NIM: **No**",
         f"- Successful text-only NIM requests: **{len(REQUEST_LOG)}**",
+        f"- OCR/CV capture views: **{len(VIEWS)} distinct views**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
         "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
     first_factors=replicates[0]["factors"] if replicates else {}
