@@ -31,13 +31,6 @@ DELAY_BETWEEN_REQUESTS_SECONDS = 2
 USER_AGENT = "HometownRedesign-HTTP-HTTPS-Audit/1.0 (+sequential diagnostic check)"
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Expose redirects rather than silently changing HTTP to HTTPS."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 def probe(url: str) -> dict[str, Any]:
     """Make one GET request and capture response or transport/certificate error."""
     request = urllib.request.Request(
@@ -45,7 +38,7 @@ def probe(url: str) -> dict[str, Any]:
         headers={"User-Agent": USER_AGENT, "Range": "bytes=0-4095"},
         method="GET",
     )
-    opener = urllib.request.build_opener(NoRedirect)
+    opener = urllib.request.build_opener()
 
     for attempt in range(1, RETRIES + 1):
         try:
@@ -60,7 +53,7 @@ def probe(url: str) -> dict[str, Any]:
                     "error_type": "",
                     "error": "",
                     "attempts": attempt,
-                    "serves_content": 200 <= response.status < 300 and len(body) > 0,
+                    "serves_content": 200 <= response.status < 300 and len(body) > 0 and response.geturl().lower().startswith(url.split(":", 1)[0] + "://"),
                 }
         except urllib.error.HTTPError as exc:
             # An HTTP status (including 404/500) is not a TLS certificate failure.
@@ -77,7 +70,7 @@ def probe(url: str) -> dict[str, Any]:
                 "error_type": "HTTP_STATUS",
                 "error": str(exc),
                 "attempts": attempt,
-                "serves_content": 200 <= exc.code < 300 and len(body) > 0,
+                "serves_content": 200 <= exc.code < 300 and len(body) > 0 and exc.geturl().lower().startswith(url.split(":", 1)[0] + "://"),
             }
         except ssl.SSLCertVerificationError as exc:
             return {
@@ -113,8 +106,6 @@ def classify(http: dict[str, Any], https: dict[str, Any]) -> tuple[str, str]:
         return "HTTPS_WORKING", ""
     if http["serves_content"]:
         return "HTTP_WORKING_HTTPS_UNAVAILABLE_OR_OTHER_ERROR", ""
-    if http["error_type"] == "HTTP_REDIRECT":
-        return "HTTP_REDIRECT_OR_UNAVAILABLE", ""
     return "INCONCLUSIVE_OR_BOTH_UNAVAILABLE", ""
 
 
