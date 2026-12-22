@@ -197,6 +197,7 @@ def main():
     if ASSESSMENT_VERSION!="fixed-factors-v25": raise SystemExit("Unexpected scoring contract: "+ASSESSMENT_VERSION)
     key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
     if not key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
+    original_visual_questions={key:list(value) for key,value in v10.CUE_QUESTIONS.items()}
     v9.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v9.cue_factor_severities=ocr_rubric.cue_factor_severities; v9.make_cue_prompt=ocr_rubric.make_cue_prompt
     v10.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v10.cue_factor_severities=ocr_rubric.cue_factor_severities; v10.make_cue_prompt=ocr_rubric.make_cue_prompt
     review.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; review.cue_factor_severities=ocr_rubric.cue_factor_severities
@@ -219,6 +220,8 @@ def main():
     review_dir=run_dir/"reviews"/candidate["candidate_id"]
     screenshot_dir,manifest=runner.capture_nim_screenshots_fresh(run_dir,candidate["candidate_id"],candidate,review_dir)
     packet,audit=adapter.build_text_evidence(screenshot_dir,VIEWS,final_url)
+    if set(packet.get("views") or {}) != set(VIEWS):
+        raise RuntimeError("Twelve-view evidence coverage failed: "+json.dumps({"expected":list(VIEWS),"actual":sorted((packet.get("views") or {}).keys())}))
     packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name") or TARGET["business"],
         "capture_metadata":manifest,"evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False})
     derived_signals=derive_visual_signals(screenshot_dir,packet)
@@ -235,9 +238,11 @@ def main():
             if width and (x < -2 or x+width > mobile_viewport+2):
                 offending.append({"group":group,"text":str(element.get("text") or element.get("alt") or "")[:100],
                                   "x":x,"right":x+width,"width":width})
+    overflow_px=max(0,mobile_document-mobile_viewport)
     packet["mobile_layout_geometry"]={"viewport_width":mobile_viewport,"document_width":mobile_document,
-        "horizontal_overflow_px":max(0,mobile_document-mobile_viewport),"offending_elements":offending[:30],
-        "status":"overflow_confirmed" if mobile_document>mobile_viewport+2 and offending else "no_measured_overflow"}
+        "horizontal_overflow_px":overflow_px,"offending_elements":offending[:30],
+        "status":"overflow_confirmed" if overflow_px>8 else "no_measured_overflow",
+        "measurement":"documentElement.scrollWidth minus innerWidth; element bounds are attribution, not required to establish document overflow"}
     packet["views"]["desktop_top"]["ocr_text"] += "\nSTRUCTURED OCR RUBRIC CHECKS: " + json.dumps(structural_checks,ensure_ascii=False,separators=(",",":"))
     packet["derived_visual_signals"]=derived_signals
     audit["derived_visual_signals"]=derived_signals
@@ -252,9 +257,7 @@ def main():
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
     original_prompt=adapter._cue_prompt
     def v10_text_only_prompt():
-        prompt=original_prompt().replace(
-            "The request includes actual screenshot image payloads for exactly these seven capture views:",
-            "The request includes OCR/DOM/CV text evidence for exactly these seven captured views; no screenshot images are sent:")
+        prompt=original_prompt()
         return prompt + (
             "\\n\\nEXPERIMENTAL V10 DESIGN-FRESHNESS RULES FOR TEXT-ONLY FALLBACK: "
             "Assess holistic design freshness only from supported OCR, DOM geometry/style facts, and numeric CV signals. "
@@ -262,7 +265,11 @@ def main():
             "Use NOT_VISIBLE when the requested visual property cannot be established from OCR/DOM/CV. "
             "Evaluate overall visual age, typography/branding, navigation/controls, section presentation, color/surface treatment, "
             "and consistency, but do not require three decorative legacy effects. A zero must be supported by observable current "
-            "design signals; lack of visual evidence is NOT_VISIBLE, not NO."
+            "design signals; lack of visual evidence is NOT_VISIBLE, not NO. "
+            "Answer every original v10 cue ID exactly once; cite only the twelve exact view keys. "
+            "Use measured DOM scrollWidth to answer horizontal overflow; if document width exceeds viewport width by more than 8px, "
+            "answer mobile_horizontal_clipping and horizontal_scroll_needed YES with measured widths. "
+            "Do not claim a cue is NO if its corresponding view or measurement is absent."
         )
     adapter.install_text_only_nim(packet,audit,key)
     adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
@@ -293,7 +300,7 @@ def main():
         mobile=structural_checks.get("mobile",{})
         clipped=mobile.get("mobile_headline_clipping_candidates") or []
         mobile_geometry=packet.get("mobile_layout_geometry") or {}
-        overflow=mobile_geometry.get("horizontal_overflow_px",0)>2 and bool(mobile_geometry.get("offending_elements"))
+        overflow=mobile_geometry.get("horizontal_overflow_px",0)>8
         if overflow:
             note=("Measured mobile horizontal overflow: viewport="+str(mobile_geometry.get("viewport_width"))+
                   "px, document="+str(mobile_geometry.get("document_width"))+
@@ -399,6 +406,9 @@ def main():
     valid_scores=[row["score"] for row in replicate_scores if row["score"] is not None]
     mean_score=round(sum(valid_scores)/len(valid_scores),1) if valid_scores else None
     score_verdict=("high" if mean_score>=75 else "medium" if mean_score>=50 else "pass") if mean_score is not None else None
+    from nim_feature_parity import build_question_parity
+    question_parity=build_question_parity({"replicates":replicates},original_visual_questions)
+    write_json(args.output.parent/"question-parity.json",question_parity)
     report={
         "benchmark":"beech-grove-ocr-dom-cv-text-only-coverage-adjusted-v1",
         "site":"Beech Grove Garage Door","website":final_url,"capture_status":"loaded",
@@ -419,6 +429,10 @@ def main():
         "derived_visual_signals":derived_signals,"ocr_structural_checks":structural_checks,
         "captured_views":list(VIEWS),"capture_view_count":len(VIEWS),
         "capture_coverage":manifest.get("capture_coverage"),
+        "question_parity":{"status":question_parity["comparison_status"],
+            "original_question_count":question_parity["original_question_count"],
+            "candidate_answer_coverage_percent":question_parity["candidate_answer_coverage_percent"],
+            "reference_comparison":"awaiting_successful_image_based_reference_report"},
         "mobile_layout_geometry":packet.get("mobile_layout_geometry") or {},"finished_at":now(),
     }
     write_json(args.output,report)
@@ -432,6 +446,9 @@ def main():
         "- Image payloads sent to NIM: **No**",
         f"- Successful text-only NIM requests: **{len(REQUEST_LOG)}**",
         f"- OCR/CV capture views: **{len(VIEWS)} distinct views**",
+        f"- Original cue inventory: **{question_parity['original_question_count']} questions**",
+        f"- Answer coverage: **{question_parity['candidate_answer_coverage_percent']}%**",
+        "- Image-model agreement: **Awaiting successful image-based reference answers**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
         "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
     first_factors=replicates[0]["factors"] if replicates else {}
