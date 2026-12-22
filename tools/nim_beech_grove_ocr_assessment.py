@@ -75,11 +75,13 @@ def derive_visual_signals(screenshot_dir,packet):
     image_regions=[]
     manifest=packet.get("capture_metadata") or {}
     for capture in manifest.get("images") or []:
-        view=str(capture.get("view") or "")
+        raw_view=str(capture.get("view") or "")
         viewport=str(capture.get("viewport") or "")
-        if viewport not in {"desktop","mobile"} or view not in {
-            "desktop_top","desktop_mid","desktop_lower","desktop_bottom",
-            "mobile_top","mobile_mid","mobile_lower","mobile_bottom"}:
+        if viewport not in {"desktop","mobile"}:
+            continue
+        view=raw_view if raw_view.startswith(viewport+"_") else viewport+"_"+raw_view
+        if view not in {"desktop_top","desktop_mid","desktop_lower","desktop_bottom",
+                        "mobile_top","mobile_mid","mobile_lower","mobile_bottom"}:
             continue
         shot=screenshot_dir/(view+".jpg")
         if not shot.is_file():
