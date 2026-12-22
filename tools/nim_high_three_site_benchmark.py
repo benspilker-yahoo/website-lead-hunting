@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the three-site historical High-only NIM benchmark using the exact v25 scorer."""
 from __future__ import annotations
-import argparse, csv, json, os, sys
+import argparse, asyncio, csv, json, os, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -60,7 +60,7 @@ def main():
         for row in high_rows:
             writer.writerow({"business":row.get("business",""),"location":row.get("location",""),"website":row.get("website",""),"human_label":"high","human_review_note":""})
 
-    capture.capture_run(argparse.Namespace(targets_csv=private_targets, labels_csv=None, run_dir=run_dir, target_url=None, blind_identifiers=True))
+    asyncio.run(capture.capture_run(argparse.Namespace(targets_csv=private_targets, labels_csv=None, run_dir=run_dir, target_url=None, blind_identifiers=True)))
     ledger_path = run_dir / "CANDIDATE_LEDGER.jsonl"
     candidates = [json.loads(line) for line in ledger_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     if len(candidates) != 3:
