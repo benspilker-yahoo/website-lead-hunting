@@ -26,11 +26,17 @@ class ImageEnabledFreshnessRubricTests(unittest.TestCase):
         answers["multiple_areas_dated_desktop"] = "yes"
         self.assertEqual(v10.freshness_severity(answers)[1], "severe")
 
-    def test_unseen_evidence_is_not_counted_as_clean(self):
-        answers = {key: "not_visible" for group in v10.CUE_QUESTIONS.values() for key, _ in group}
-        self.assertEqual(v10.freshness_severity(answers)[0], "none")
-        self.assertTrue(all(value == "not_visible" for key, value in answers.items()
-                            if key.startswith("overall_visual_age_")))
+    def test_multi_area_corroboration_does_not_count_as_a_second_dated_cue(self):
+        answers = {key: "no" for group in v10.CUE_QUESTIONS.values() for key, _ in group}
+        answers["overall_visual_age_desktop"] = "yes"
+        answers["multiple_areas_dated_desktop"] = "yes"
+        self.assertEqual(v10.freshness_severity(answers)[1], "minor")
+
+    def test_prompt_requires_visual_evidence_and_preserves_not_visible(self):
+        prompt = v10.make_cue_prompt("Lawson Flooring", "https://lawsonflooringin.com/", "not available")
+        self.assertIn("actual desktop and mobile screenshot images", prompt)
+        self.assertIn("NOT_VISIBLE", prompt)
+        self.assertIn("overall_visual_age_desktop", prompt)
 
 
 if __name__ == "__main__":
