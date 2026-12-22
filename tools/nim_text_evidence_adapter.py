@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Multimodal NIM adapter for the production Lead Finder rubric.
-
-Actual seven-view screenshots are sent to NVIDIA Nemotron Super VL as image
-payloads. OCR, computer-vision measurements and browser DOM facts remain
-attached as supporting structured evidence. Production cue inventory, factor
-scoring and replicate aggregation remain imported from the production checkout.
-"""
+"""Text-only NIM adapter. Screenshot bytes remain local; only OCR/DOM/CV text is sent."""
 from __future__ import annotations
 
 import json
@@ -468,14 +462,13 @@ def _vision_content(prompt: str, state: dict, assets: dict) -> tuple[list[dict],
 
 def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                state: dict | None = None, assets: dict | None = None) -> tuple[dict, str]:
+    # Hard text-only transport: ignore legacy state/assets arguments.
     image_names = []
-    if state is not None and assets is not None:
-        user_content, image_names = _vision_content(prompt, state, assets)
-        system_content = ("You are a careful multimodal website assessment model. Inspect the actual website screenshots. "
-                          "Use OCR, browser DOM facts and numeric CV measurements as supporting evidence. Cite exact supplied view names and visible details. Never invent details.")
-    else:
-        user_content = prompt
-        system_content = "Use only the evidence supplied in the user message and do not invent visual details."
+    user_content = str(prompt)
+    system_content = ("Assess only supplied OCR text, browser DOM facts, measured geometry, "
+                      "resource checks and numeric CV descriptors. No screenshots or image payloads "
+                      "are supplied. Do not claim to see image subjects or visual polish; use not_visible "
+                      "when unsupported.")
     body = {"model": TEXT_MODEL,
             "messages": [{"role": "system", "content": system_content}, {"role": "user", "content": user_content}],
             "temperature": 0, "top_p": 1, "max_tokens": max_tokens,
@@ -484,7 +477,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
         "Authorization": "Bearer " + api_key, "Content-Type": "application/json", "Accept": "application/json",
     }, method="POST")
     request_started = time.monotonic()
-    print(json.dumps({"event": "nim_multimodal_request_started", "model": TEXT_MODEL,
+    print(json.dumps({"event": "nim_text_only_request_started", "model": TEXT_MODEL,
                       "timeout_seconds": 180, "prompt_chars": len(prompt),
                       "evidence_chars": len(CURRENT_EVIDENCE_TEXT), "image_views": image_names,
                       "image_count": len(image_names), "multimodal": bool(image_names)}), flush=True)
@@ -494,7 +487,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
         try:
             with urlopen(req, timeout=180) as response:
                 payload = json.loads(response.read().decode("utf-8", errors="replace"))
-            print(json.dumps({"event": "nim_multimodal_request_completed",
+            print(json.dumps({"event": "nim_text_only_request_completed",
                               "elapsed_seconds": round(time.monotonic() - request_started, 1),
                               "model": payload.get("model") or TEXT_MODEL,
                               "prompt_tokens": (payload.get("usage") or {}).get("prompt_tokens"),
@@ -506,31 +499,31 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
             retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
             if retryable and attempt < 3:
                 delay = min(int(retry_after), 45) if retry_after.isdigit() else min(8 * (2 ** attempt), 32)
-                print(json.dumps({"event": "nim_multimodal_retry", "http_status": exc.code,
+                print(json.dumps({"event": "nim_text_only_retry", "http_status": exc.code,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,
                                   "delay_seconds": delay, "image_count": len(image_names)}), flush=True)
                 time.sleep(delay)
                 continue
-            raise RuntimeError(f"NVIDIA NIM multimodal request returned HTTP {exc.code}; retries={attempt}.") from None
+            raise RuntimeError(f"NVIDIA NIM text-only request returned HTTP {exc.code}; retries={attempt}.") from None
         except (TimeoutError, URLError) as exc:
             if attempt < 3:
                 delay = min(8 * (2 ** attempt), 32)
-                print(json.dumps({"event": "nim_multimodal_retry", "error": type(exc).__name__,
+                print(json.dumps({"event": "nim_text_only_retry", "error": type(exc).__name__,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,
                                   "delay_seconds": delay, "image_count": len(image_names)}), flush=True)
                 time.sleep(delay)
                 continue
-            raise RuntimeError(f"NVIDIA NIM multimodal connection failed after retries ({type(exc).__name__}).") from None
+            raise RuntimeError(f"NVIDIA NIM text-only connection failed after retries ({type(exc).__name__}).") from None
     if payload is None:
-        raise RuntimeError("NVIDIA NIM multimodal request exhausted retries.")
+        raise RuntimeError("NVIDIA NIM text-only request exhausted retries.")
     choices = payload.get("choices") or []
     if not choices:
-        raise ValueError("NVIDIA NIM multimodal response contained no completion.")
+        raise ValueError("NVIDIA NIM text-only response contained no completion.")
     response_text = (choices[0].get("message") or {}).get("content") or ""
     if isinstance(response_text, list):
         response_text = "".join(part.get("text", "") for part in response_text if isinstance(part, dict))
     if not isinstance(response_text, str):
-        raise ValueError("NVIDIA NIM multimodal response content was not text.")
+        raise ValueError("NVIDIA NIM text-only response content was not text.")
     return payload, response_text
 
 
@@ -544,7 +537,7 @@ def _parse_json(text: str, predicate) -> dict:
                 continue
             if isinstance(obj, dict) and predicate(obj):
                 return obj
-    raise ValueError("NVIDIA NIM multimodal response did not contain the required JSON object.")
+    raise ValueError("NVIDIA NIM text-only response did not contain the required JSON object.")
 
 
 def _evidence_text() -> str:
@@ -558,12 +551,12 @@ def _cue_prompt() -> str:
         for group, entries in review.CUE_QUESTIONS.items()
     }
     return (
-        "Assess this local-business website using the production Lead Finder visual-only-v9.25 multimodal cue inventory below. "
-        "The request includes actual screenshot image payloads for exactly these seven capture views: desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, and desktop_scroll, plus a structured OCR/CV/DOM evidence packet. Browser DOM snapshots are named desktop and mobile. Cite only exact supplied view keys in cue_evidence; never invent desktop_bottom_text_detail, mobile_bottom_text_detail, or any other view. Inspect screenshots directly and use OCR/CV/DOM as supporting measurements. The packet contains Tesseract OCR words "
+        "Assess this local-business website using the production cue inventory below from OCR/DOM/CV text evidence only. "
+        "The packet represents seven locally captured views as OCR/CV text records; no screenshot image bytes are sent to NIM. Views: desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, and desktop_scroll, plus a structured OCR/CV/DOM evidence packet. Browser DOM snapshots are named desktop and mobile. Cite only exact supplied view keys in cue_evidence; never invent desktop_bottom_text_detail, mobile_bottom_text_detail, or any other view. Use only OCR/CV/DOM evidence; do not claim to inspect screenshots. The packet contains Tesseract OCR words "
         "with coordinates/confidence, local CV measurements, and browser DOM ground truth. "
         "Use the exact production cue IDs and question meanings. For each cue answer yes, no, or not_visible. "
         "A no requires evidence that the relevant feature was measured/visible and absent. Use not_visible if the screenshots and structured evidence "
-        "cannot establish the requested visual fact. Assess photo relevance, sharpness, cropping, contrast, typography, spacing, and design style directly from screenshots; use DOM/CV measurements to corroborate measurable properties. Do not infer details beyond visible evidence. "
+        "cannot establish the requested visual fact. Photo relevance, subject matter, visual polish and semantic image quality are not assessable from text evidence; use not_visible rather than guessing. Assess measurable typography, geometry, spacing and CV descriptors only. Do not infer details beyond visible evidence. "
         "text alone; use the corresponding numeric/DOM evidence and state its limits. Human labels are excluded. "
         "DESIGN FRESHNESS GUARDRAILS: a small logo, narrow content column, fixed-width appearance, default/system font, "
         "or ordinary whitespace is not by itself a dated visual identity. Do not count image filenames or alt/src text "
