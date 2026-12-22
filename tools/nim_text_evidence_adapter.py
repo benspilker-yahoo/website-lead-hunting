@@ -138,6 +138,22 @@ def _dom_snapshot(page) -> dict:
         x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),
         width:Math.round(r.width),height:Math.round(r.height) }; };
       const text = el => (el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,240);
+      const parseRgb = value => { const m=String(value||'').match(/[\\d.]+/g); return m&&m.length>=3?m.slice(0,3).map(Number):null; };
+      const luminance = value => { const rgb=parseRgb(value); if(!rgb)return null;
+        const c=rgb.map(v=>{v/=255;return v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4)});
+        return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2]; };
+      const effectiveBackground = el => { let node=el, found=null;
+        while(node&&node!==document.documentElement){const bg=getComputedStyle(node).backgroundColor;
+          if(bg&&!bg.includes('rgba(0, 0, 0, 0)')&&!bg.includes('transparent')){found=bg;break;} node=node.parentElement;}
+        return found||'rgb(255, 255, 255)'; };
+      const contrastRatio = (fg,bg) => {const a=luminance(fg),b=luminance(bg);if(a===null||b===null)return null;
+        return Math.round(((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05))*100)/100; };
+      const style = el => {const s=getComputedStyle(el);const bg=effectiveBackground(el);return {
+        fontSize:s.fontSize,fontFamily:s.fontFamily,fontWeight:s.fontWeight,lineHeight:s.lineHeight,
+        letterSpacing:s.letterSpacing,textTransform:s.textTransform,textDecoration:s.textDecorationLine,
+        color:s.color,background:s.backgroundColor,effectiveBackground:bg,contrastRatio:contrastRatio(s.color,bg),
+        border:s.border,borderRadius:s.borderRadius,boxShadow:s.boxShadow,padding:s.padding,margin:s.margin,
+        cursor:s.cursor,display:s.display}; };
       const images=[...document.images].filter(visible).slice(0,80).map(i=>({
         alt:i.alt||'',src:(i.currentSrc||i.src||'').split('?')[0].slice(0,240),
         naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight,
@@ -149,17 +165,16 @@ def _dom_snapshot(page) -> dict:
         .slice(0,60).map(x=>({tag:x.e.tagName,className:String(x.e.className||'').slice(0,100),
           backgroundImage:x.s.backgroundImage.slice(0,300),backgroundSize:x.s.backgroundSize,box:box(x.e)}));
       const headings=[...document.querySelectorAll('h1,h2,h3,h4')].filter(visible).slice(0,100).map(e=>({
-        tag:e.tagName,text:text(e),box:box(e),fontSize:getComputedStyle(e).fontSize,
-        fontWeight:getComputedStyle(e).fontWeight,color:getComputedStyle(e).color}));
+        tag:e.tagName,text:text(e),box:box(e),...style(e)}));
       const navs=[...document.querySelectorAll('header nav,nav,[role=navigation]')].filter(visible).slice(0,20).map(e=>({
-        text:text(e),box:box(e),links:[...e.querySelectorAll('a,button')].filter(visible).slice(0,40).map(a=>({text:text(a),box:box(a)}))}));
+        text:text(e),box:box(e),...style(e),links:[...e.querySelectorAll('a,button')].filter(visible).slice(0,40).map(a=>({text:text(a),box:box(a),...style(a)}))}));
       const links=[...document.querySelectorAll('a,button,input,textarea,select')].filter(visible).slice(0,100).map(e=>({
         tag:e.tagName,text:text(e),href:e.href||'',type:e.type||'',box:box(e),
-        fontSize:getComputedStyle(e).fontSize,color:getComputedStyle(e).color,
-        background:getComputedStyle(e).backgroundColor}));
+        ...style(e),disabled:!!e.disabled,ariaExpanded:e.getAttribute('aria-expanded'),
+        ariaLabel:e.getAttribute('aria-label'),target:e.target||''}));
       const sections=[...document.querySelectorAll('main>*,main section,body>section,footer')].filter(visible).slice(0,60).map(e=>({
         tag:e.tagName,id:e.id||'',className:String(e.className||'').slice(0,100),
-        text:text(e),box:box(e),background:getComputedStyle(e).backgroundColor}));
+        text:text(e),box:box(e),...style(e)}));
       const videos=[...document.querySelectorAll('video')].filter(visible).slice(0,30).map(v=>({
         poster:v.poster||'',box:box(v),width:v.clientWidth,height:v.clientHeight,
         hasSource:!!(v.currentSrc||v.querySelector('source'))}));
@@ -167,8 +182,12 @@ def _dom_snapshot(page) -> dict:
       const textBlocks=[...document.querySelectorAll('p,li,label,small,button,a')].filter(visible).slice(0,100).map(e=>{
         const s=getComputedStyle(e),r=e.getBoundingClientRect();
         return {tag:e.tagName,text:(e.innerText||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,180),
-          box:box(e),fontSize:s.fontSize,lineHeight:s.lineHeight,fontWeight:s.fontWeight,color:s.color,
-          background:s.backgroundColor,clientWidth:Math.round(r.width)};
+          box:box(e),fontSize:s.fontSize,fontFamily:s.fontFamily,lineHeight:s.lineHeight,
+          fontWeight:s.fontWeight,letterSpacing:s.letterSpacing,textTransform:s.textTransform,
+          color:s.color,background:s.backgroundColor,effectiveBackground:effectiveBackground(e),
+          contrastRatio:contrastRatio(s.color,effectiveBackground(e)),border:s.border,
+          borderRadius:s.borderRadius,boxShadow:s.boxShadow,padding:s.padding,margin:s.margin,
+          clientWidth:Math.round(r.width)};
       }).filter(x=>x.text);
       const footer=document.querySelector('footer');
       const footerText=footer&&visible(footer)?(footer.innerText||'').replace(/\s+/g,' ').slice(0,2400):'';
@@ -404,20 +423,20 @@ def compact_evidence_packet(packet: dict) -> dict:
         item["body_text"] = str(snapshot.get("body_text") or "")[:9000]
         item["footer_text"] = str(snapshot.get("footer_text") or "")[:4000]
         item["text_blocks"] = [
-            {key: block.get(key) for key in ("tag", "text", "box", "fontSize", "lineHeight", "fontWeight", "color", "background", "clientWidth")}
+            {key: block.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "lineHeight", "fontWeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "margin", "clientWidth")}
             for block in (snapshot.get("text_blocks") or [])[:100] if isinstance(block, dict)]
         for key in ("image_count", "loaded_image_count", "failed_image_count"):
             item[key] = snapshot.get(key)
         item["headings"] = [
-            {key: heading.get(key) for key in ("tag", "text", "box", "fontSize", "fontWeight", "color")}
+            {key: heading.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "fontWeight", "lineHeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow")}
             for heading in (snapshot.get("headings") or [])[:40] if isinstance(heading, dict)]
         item["navs"] = [
-            {"text": nav.get("text"), "box": nav.get("box"),
+            {"text": nav.get("text"), "box": nav.get("box"), "fontFamily":nav.get("fontFamily"), "fontSize":nav.get("fontSize"), "color":nav.get("color"), "background":nav.get("background"), "border":nav.get("border"), "borderRadius":nav.get("borderRadius"), "boxShadow":nav.get("boxShadow"),
              "links": [{"text": link.get("text"), "box": link.get("box")}
                        for link in (nav.get("links") or [])[:8] if isinstance(link, dict)]}
             for nav in (snapshot.get("navs") or [])[:4] if isinstance(nav, dict)]
         item["links"] = [
-            {key: link.get(key) for key in ("tag", "text", "type", "box", "fontSize", "color", "background")}
+            {key: link.get(key) for key in ("tag", "text", "type", "box", "fontSize", "fontFamily", "fontWeight", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "cursor", "disabled", "ariaExpanded")}
             for link in (snapshot.get("links") or [])[:40] if isinstance(link, dict)]
         item["images"] = [
             {key: image.get(key) for key in ("alt", "src", "naturalWidth", "naturalHeight", "rendered", "objectFit", "loading", "complete")}
@@ -426,7 +445,7 @@ def compact_evidence_packet(packet: dict) -> dict:
             {key: bg.get(key) for key in ("tag", "className", "backgroundSize", "box")}
             for bg in (snapshot.get("css_background_images") or [])[:30] if isinstance(bg, dict)]
         item["sections"] = [
-            {key: section.get(key) for key in ("tag", "id", "className", "text", "box", "background")}
+            {key: section.get(key) for key in ("tag", "id", "className", "text", "box", "fontSize", "fontFamily", "color", "background", "border", "borderRadius", "boxShadow", "padding", "margin")}
             for section in (snapshot.get("sections") or [])[:30] if isinstance(section, dict)]
         item["videos"] = [
             {key: video.get(key) for key in ("box", "width", "height", "hasSource")}
