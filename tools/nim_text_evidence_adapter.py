@@ -37,24 +37,46 @@ def _image_features(path: Path) -> dict:
     with Image.open(path) as src:
         image = src.convert("RGB")
         width, height = image.size
-        data = pytesseract.image_to_data(image, output_type=Output.DICT, config="--psm 11")
+        # Multi-pass OCR improves sparse headings and dense contact-sheet panels.
+        # Passes are performed locally; only extracted words and coordinates reach NIM.
         words = []
-        for i, raw in enumerate(data.get("text", [])):
-            token = str(raw or "").strip()
-            try:
-                confidence = float(data["conf"][i])
-            except (ValueError, TypeError):
-                confidence = -1
-            if not token or confidence < 0:
-                continue
-            x, y = int(data["left"][i]), int(data["top"][i])
-            w, h = int(data["width"][i]), int(data["height"][i])
-            words.append({
-                "text": token, "confidence": round(confidence, 1),
-                "box_px": [x, y, w, h],
-                "box_normalized": [round(x / width, 4), round(y / height, 4),
-                                   round(w / width, 4), round(h / height, 4)],
-            })
+        passes = [(image, 1.0, 11)]
+        scale = 1.5
+        enhanced = image.convert("L").resize((int(width*scale), int(height*scale)), Image.Resampling.LANCZOS)
+        passes.append((enhanced, scale, 6))
+        for ocr_image, coord_scale, psm in passes:
+            data = pytesseract.image_to_data(ocr_image, output_type=Output.DICT,
+                                             config=f"--psm {psm} preserve_interword_spaces=1")
+            for i, raw in enumerate(data.get("text", [])):
+                token = str(raw or "").strip()
+                try:
+                    confidence = float(data["conf"][i])
+                except (ValueError, TypeError):
+                    confidence = -1
+                if not token or confidence < 0:
+                    continue
+                x = int(round(int(data["left"][i]) / coord_scale))
+                y = int(round(int(data["top"][i]) / coord_scale))
+                w = int(round(int(data["width"][i]) / coord_scale))
+                h = int(round(int(data["height"][i]) / coord_scale))
+                candidate={"text":token,"confidence":round(confidence,1),"box_px":[x,y,w,h],
+                    "box_normalized":[round(x/width,4),round(y/height,4),
+                                      round(w/width,4),round(h/height,4)],
+                    "ocr_pass":"psm"+str(psm)}
+                token_key=token.casefold()
+                duplicate=False
+                for existing in words:
+                    if existing["text"].casefold()!=token_key: continue
+                    ex,ey,ew,eh=existing["box_px"]
+                    ix=max(0,min(x+w,ex+ew)-max(x,ex))*max(0,min(y+h,ey+eh)-max(y,ey))
+                    if ix/max(1,min(w*h,ew*eh))>=0.45:
+                        duplicate=True
+                        if confidence>existing["confidence"]:
+                            existing.update(candidate)
+                        break
+                if not duplicate:
+                    words.append(candidate)
+        words.sort(key=lambda item:(item["box_px"][1],item["box_px"][0]))
         rgb = np.asarray(image)
         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
@@ -81,7 +103,8 @@ def _image_features(path: Path) -> dict:
         return {
             "view": path.stem, "dimensions_px": [width, height],
             "ocr_text": " ".join(item["text"] for item in words)[:6000],
-            "ocr_word_count": len(words), "ocr_words": words[:100],
+            "ocr_word_count": len(words), "ocr_words": words[:140],
+            "ocr_passes": ["psm11_original", "psm6_grayscale_upscaled_1_5x"],
             "ocr_mean_confidence": round(float(np.mean([w["confidence"] for w in words])), 1) if words else 0,
             "typography": {
                 "median_word_height_px": round(float(np.median(heights)), 1) if heights else 0,
