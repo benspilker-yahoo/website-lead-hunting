@@ -51,19 +51,26 @@ def derive_visual_signals(screenshot_dir,packet):
             "evidence":("The large CSS background region renders as a nearly uniform color panel, not discernible hero photography: "
                 +str(round(dominant*100,1))+"% of quantized pixels share one color; edge density "+str(round(edge*100,2))+"%.")
                 if flat else "The rendered background region has sufficient pixel variation that flat-color classification was not triggered."}
-    dom_text=str(desktop.get("body_text") or "")
+    headings=desktop.get("headings") or []
+    hero_heading=next((str(item.get("text") or "").strip() for item in headings
+                       if str(item.get("tag") or "").casefold()=="h1" and str(item.get("text") or "").strip()),"")
+    if not hero_heading:
+        hero_heading=next((str(item.get("text") or "").strip() for item in headings if str(item.get("text") or "").strip()),"")
     ocr_text=str(((packet.get("views") or {}).get("desktop_top") or {}).get("ocr_text") or "")
-    phrase="The Source For All Your Flooring Needs, Under One Roof"
-    ocr_has_full="the source for all your flooring needs" in ocr_text.casefold()
-    ocr_has_remainder="source for all your flooring needs" in ocr_text.casefold()
-    likely_clipped=phrase.casefold() in dom_text.casefold() and ocr_has_remainder and not ocr_has_full
-    source_word=next((item for item in ((packet.get("views") or {}).get("desktop_top") or {}).get("ocr_words") or []
-                      if str(item.get("text") or "").casefold()=="source"),None)
-    signals["desktop_hero_heading"]={"dom_heading_text":phrase if phrase.casefold() in dom_text.casefold() else None,
-        "ocr_detected_full_leading_phrase":ocr_has_full,"ocr_detected_phrase_after_leading_word":ocr_has_remainder,
-        "source_word_box_px":(source_word or {}).get("box_px"),"possible_left_edge_clipping":likely_clipped,
-        "evidence":"Desktop DOM contains the complete hero heading, but desktop_top OCR detects the phrase beginning at 'Source' and misses the leading 'The'; this is consistent with left-edge clipping and is treated as a minor readability signal."
-            if likely_clipped else "No OCR/DOM mismatch suggesting a clipped leading hero heading was detected."}
+    normalize=lambda value: " ".join(__import__("re").findall(r"[a-z0-9]+",str(value).casefold()))
+    heading_tokens=normalize(hero_heading).split()
+    ocr_normalized=normalize(ocr_text)
+    first_token_missing=bool(heading_tokens and heading_tokens[0] not in ocr_normalized.split())
+    remaining_tokens=heading_tokens[1:] if len(heading_tokens)>1 else []
+    remaining_hits=sum(1 for token in remaining_tokens if token in ocr_normalized.split())
+    likely_clipped=bool(first_token_missing and len(remaining_tokens)>=2 and remaining_hits>=max(2,int(len(remaining_tokens)*0.6)))
+    signals["desktop_hero_heading"]={"dom_heading_text":hero_heading or None,
+        "ocr_detected_full_heading":bool(hero_heading and normalize(hero_heading) in ocr_normalized),
+        "first_heading_token_missing_from_ocr":first_token_missing,
+        "remaining_heading_token_hits":remaining_hits,"remaining_heading_token_count":len(remaining_tokens),
+        "possible_left_edge_clipping":likely_clipped,
+        "evidence":("Desktop DOM heading is '"+hero_heading+"', but OCR misses its leading token while detecting most remaining tokens; possible left-edge clipping requires visual confirmation."
+            if likely_clipped else "No strong DOM/OCR leading-token mismatch suggesting a clipped hero heading was detected.")}
     # Measure rendered image regions locally, then send only numeric descriptors.
     # This supports blur/upscaling triage but cannot identify photo subjects.
     image_regions=[]
