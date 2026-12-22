@@ -133,7 +133,9 @@ def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--run-dir",type=Path,required=True); p.add_argument("--output",type=Path,required=True)
-    p.add_argument("--evaluator-root",type=Path,default=Path("evaluator-v25")); args=p.parse_args()
+    p.add_argument("--evaluator-root",type=Path,default=Path("evaluator-v25"))
+    p.add_argument("--replicates",type=int,default=3); args=p.parse_args()
+    if args.replicates < 1 or args.replicates > 3: raise SystemExit("--replicates must be 1, 2, or 3.")
     tools_dir=args.evaluator_root.resolve()/"tools"
     if not tools_dir.is_dir(): raise SystemExit("Pinned v25 evaluator tools are missing.")
     sys.path.insert(0,str(tools_dir)); sys.path.insert(1,str(Path(__file__).resolve().parent))
@@ -141,15 +143,17 @@ def main():
     import nim_visual_review as review
     import nim_visual_cue_calibration_v9 as v9
     import nim_visual_cue_calibration_v10 as v10
+    import nim_ocr_text_rubric_v1 as ocr_rubric
     import run_nim_visual_review as runner
     import nim_text_evidence_adapter as adapter
     from visual_factor_scoring import ASSESSMENT_VERSION
     if ASSESSMENT_VERSION!="fixed-factors-v25": raise SystemExit("Unexpected scoring contract: "+ASSESSMENT_VERSION)
     key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
     if not key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
-    v9.CUE_QUESTIONS=v10.CUE_QUESTIONS; v9.cue_factor_severities=v10.cue_factor_severities; v9.make_cue_prompt=v10.make_cue_prompt
-    review.CUE_QUESTIONS=v10.CUE_QUESTIONS; review.cue_factor_severities=v10.cue_factor_severities
-    review.make_cue_prompt=v10.make_cue_prompt; review.SCREEN_NAMES=VIEWS
+    v9.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v9.cue_factor_severities=ocr_rubric.cue_factor_severities; v9.make_cue_prompt=ocr_rubric.make_cue_prompt
+    v10.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v10.cue_factor_severities=ocr_rubric.cue_factor_severities; v10.make_cue_prompt=ocr_rubric.make_cue_prompt
+    review.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; review.cue_factor_severities=ocr_rubric.cue_factor_severities
+    review.make_cue_prompt=ocr_rubric.make_cue_prompt; review.SCREEN_NAMES=VIEWS
     run_dir=args.run_dir.resolve(); run_dir.mkdir(parents=True,exist_ok=True)
     target_csv=run_dir/"lawson-target.csv"
     with target_csv.open("w",encoding="utf-8",newline="") as h:
@@ -171,8 +175,12 @@ def main():
     packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name") or TARGET["business"],
         "capture_metadata":manifest,"evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False})
     derived_signals=derive_visual_signals(screenshot_dir,packet)
+    structural_checks=ocr_rubric.collect_structural_evidence(final_url)
+    packet["ocr_structural_checks"]=structural_checks
+    packet["views"]["desktop_top"]["ocr_text"] += "\nSTRUCTURED OCR RUBRIC CHECKS: " + json.dumps(structural_checks,ensure_ascii=False,separators=(",",":"))
     packet["derived_visual_signals"]=derived_signals
     audit["derived_visual_signals"]=derived_signals
+    audit["ocr_structural_checks"]=structural_checks
     # A CSS background URL alone is not proof of meaningful hero imagery. Use the rendered pixel region.
     if (derived_signals.get("hero_render") or {}).get("visually_flat_color_panel"):
         audit["hero_media"]["status"]="absent"
@@ -216,6 +224,26 @@ def main():
             note=derived_signals["desktop_hero_heading"]["evidence"]
             response.setdefault("answers",{})["readability"]={"choice":"minor","confidence":None,"probabilities":{},"evidence":note}
             cue_evidence["desktop_hero_text_clipping"]=note
+        mobile=structural_checks.get("mobile",{})
+        clipped=mobile.get("mobile_headline_clipping_candidates") or []
+        overlaps=mobile.get("accessibility_overlaps") or []
+        bootstrap_failed=mobile.get("bootstrap_integrity_state")=="failed"
+        if clipped:
+            note="Measured mobile heading clipping candidates: "+json.dumps(clipped[:5],ensure_ascii=False)
+            cue_answers["mobile_headline_clipping"]="yes"; cue_answers["mobile_headline_clipping_layout"]="yes"
+            cue_evidence["mobile_headline_clipping"]=note; cue_evidence["mobile_headline_clipping_layout"]=note
+            response.setdefault("answers",{})["readability"]={"choice":"minor","confidence":None,"probabilities":{},"evidence":note}
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+        if overlaps:
+            note="Measured accessibility-widget/content rectangle intersections: "+json.dumps(overlaps[:5],ensure_ascii=False)
+            cue_answers["accessibility_widget_obstruction"]="yes"; cue_answers["accessibility_widget_obstruction_layout"]="yes"
+            cue_evidence["accessibility_widget_obstruction"]=note; cue_evidence["accessibility_widget_obstruction_layout"]=note
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+        if bootstrap_failed:
+            note="Bootstrap dependency evidence exists and a Bootstrap resource failed: "+json.dumps(mobile.get("failed_requests",[]),ensure_ascii=False)
+            cue_answers["bootstrap_integrity_failure"]="yes"; cue_evidence["bootstrap_integrity_failure"]=note
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+        response["ocr_structural_checks"]=structural_checks
         return response
     review.request_nim=request_with_render_validation
     # Text-only fallback is an evidence diagnostic, not a visual score substitute.
@@ -228,7 +256,7 @@ def main():
     replicates=[]
     diagnostics_dir=review_dir/"text-only-diagnostics"
     diagnostics_dir.mkdir(parents=True,exist_ok=True)
-    for replicate in range(1,4):
+    for replicate in range(1,args.replicates+1):
         response=review.request_nim(key,{}, {})
         factor_assessments={}
         for factor,answer in (response.get("answers") or {}).items():
@@ -267,14 +295,14 @@ def main():
         "site":"Lawson Flooring","website":final_url,"capture_status":"loaded",
         "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
-        "replicates_required":3,"replicates_completed":len(replicates),"replicate_scores":[],
+        "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),"replicate_scores":[],
         "score":None,"verdict":None,"mean_score":None,
         "assessment_status":"text_only_diagnostic_completed_unscored",
         "unscored_reason":"OCR/DOM/CV evidence cannot establish all required visual factors; uncertain factors are preserved rather than converted to zero.",
         "uncertain_factors":uncertain_factors,"replicates":replicates,
         "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
         "text_only_request_count":len(REQUEST_LOG),"text_only_requests":REQUEST_LOG,
-        "derived_visual_signals":derived_signals,"captured_views":list(VIEWS),
+        "derived_visual_signals":derived_signals,"ocr_structural_checks":structural_checks,"captured_views":list(VIEWS),
         "capture_coverage":manifest.get("capture_coverage"),"finished_at":now(),
     }
     write_json(args.output,report)
