@@ -2,3 +2,5 @@ Lawson v25 OCR/DOM/CV text-only assessment with rendered-hero validation
 2026-12-22T18:55:00Z
 
 OCR text rubric v1 single-replicate calibration test; commit b9cedb0cc549062d8b1857a2a714e23b072d1b3b
+
+Retry after fixing OCR rubric syntax; source commit a3e2da9911142eb8808a1df489623b784e379435
