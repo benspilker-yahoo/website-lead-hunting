@@ -8,6 +8,11 @@ from urllib.parse import urlsplit
 
 EXPECTED_HIGH_HOSTS = {"lawsonflooringin.com", "creativestoneandwoodwork.com", "totalhomedesigngreenwood.com"}
 EXPECTED_SCORER = "fixed-factors-v25"
+TARGETS = [
+    {"business": "Lawson Flooring", "location": "Indiana", "website": "https://lawsonflooringin.com/", "human_label": "high", "human_review_note": ""},
+    {"business": "Creative Stone and Woodwork", "location": "", "website": "https://www.creativestoneandwoodwork.com/", "human_label": "high", "human_review_note": ""},
+    {"business": "Total Home Design Greenwood", "location": "Greenwood, Indiana", "website": "https://totalhomedesigngreenwood.com/", "human_label": "high", "human_review_note": ""},
+]
 NIM_VIEWS = ("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 
 def now():
@@ -22,7 +27,6 @@ def write_json(path, data):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--targets-csv", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--evaluator-root", type=Path, default=Path("evaluator-v25"))
@@ -44,12 +48,10 @@ def main():
     if not key:
         raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
 
-    with args.targets_csv.open(encoding="utf-8-sig", newline="") as handle:
-        all_rows = list(csv.DictReader(handle))
-    high_rows = [row for row in all_rows if str(row.get("human_label") or "").strip().casefold() == "high"]
+    high_rows = TARGETS
     selected = {host(row.get("website") or "") for row in high_rows}
     if len(high_rows) != 3 or selected != EXPECTED_HIGH_HOSTS:
-        raise SystemExit("Historical High-only cohort mismatch: " + json.dumps({"rows": len(high_rows), "hosts": sorted(selected)}))
+        raise SystemExit("Embedded High-only cohort mismatch: " + json.dumps({"rows": len(high_rows), "hosts": sorted(selected)}))
 
     run_dir = args.run_dir.resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
