@@ -107,8 +107,9 @@ def main() -> None:
             "replicates_completed": result.get("replicates_completed"),
         }))
 
-    returned_models = [item.get("model") for item in result.get("replicates", [])]
-    identity_ok = all(MODEL_ALIASES.get(str(model), str(model)) == EXPECTED_MODEL for model in returned_models)
+    returned_model = result.get("model")
+    returned_models = [returned_model] if returned_model else []
+    identity_ok = bool(returned_models) and all(MODEL_ALIASES.get(str(model), str(model)) == EXPECTED_MODEL for model in returned_models)
     report = {
         "benchmark": "lawson-fixed-factors-v25-image-enabled-design-freshness-v10",
         "site": "Lawson Flooring",
