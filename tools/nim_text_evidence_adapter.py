@@ -721,6 +721,16 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             choice = factors.get(factor, "none")
             if ids and all(cue_answers.get(cid) == "not_visible" for cid in ids):
                 choice = "uncertain"
+            # A factor is not clean merely because its other, easier cues were
+            # answered NO. Keep semantic photo relevance and image quality
+            # uncertain whenever their decisive visual cue is not observable.
+            critical_unknowns = {
+                "hero_imagery": {"generic_stock_photo"},
+                "image_quality": {"blurry_images", "inconsistent_imagery"},
+            }
+            if not positives and any(cue_answers.get(cid) == "not_visible"
+                                     for cid in critical_unknowns.get(factor, set())):
+                choice = "uncertain"
             # Fully unobservable factors remain uncertain; the production scorer
             # must not turn missing text-only evidence into a clean zero-point result.
             evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
