@@ -546,6 +546,21 @@ def main():
             response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
         response["ocr_structural_checks"]=structural_checks
         response["mobile_layout_geometry"]=mobile_geometry
+        # Recompute affected factor severities after deterministic cue corrections;
+        # otherwise the answer JSON and factor score can disagree.
+        recomputed,_,_=review.cue_factor_severities(cue_answers)
+        for factor_name in ("design_freshness","readability","layout_mobile"):
+            if factor_name in (response.get("answers") or {}) and recomputed.get(factor_name):
+                response["answers"][factor_name]["choice"]=recomputed[factor_name]
+                response["answers"][factor_name]["evidence"]="; ".join(
+                    str(cue_evidence.get(cue_id) or "") for group in review.CUE_QUESTIONS.values()
+                    for cue_id,_ in group if cue_id in cue_evidence and cue_answers.get(cue_id)=="yes"
+                    and ((factor_name=="design_freshness" and group in (
+                        review.CUE_QUESTIONS.get("design_freshness_desktop",[]),
+                        review.CUE_QUESTIONS.get("design_freshness_mobile",[]))) or
+                         (factor_name=="readability" and group is review.CUE_QUESTIONS.get("readability")) or
+                         (factor_name=="layout_mobile" and group is review.CUE_QUESTIONS.get("layout_mobile")))
+                )[:1800] or response["answers"][factor_name].get("evidence","")
         response["factor_severities"]={name:item.get("choice") for name,item in (response.get("answers") or {}).items()}
         return response
     review.request_nim=request_with_render_validation
