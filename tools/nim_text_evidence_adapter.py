@@ -622,7 +622,7 @@ def _cue_prompt() -> str:
         "A long page or one long paragraph alone is not a readability defect. All twelve named views are OCR/CV text records; no image bytes are sent. "
         "Return cue_answers and cue_evidence with every cue ID exactly once, plus design_freshness_justification, "
         "project_timing, mobile_overflow, image_text_obstruction, and large_blank_section_gap. "
-        "Each yes or not_visible needs a concise evidence note naming the view and the specific OCR/DOM/CV fact. "
+        "Every yes, no, and not_visible answer needs a concise evidence note naming the view and the specific OCR/DOM/CV fact. "
         "The cue inventory is: " + json.dumps(questions, ensure_ascii=False) +
         "\nSupplemental required objects: project_timing={top_examples:none|one|multiple|unclear,"
         "mid_new_gallery:yes|no|unclear,substantial_content_precedes:yes|no|unclear,evidence:string}; "
