@@ -218,55 +218,83 @@ def main():
             cue_evidence["desktop_hero_text_clipping"]=note
         return response
     review.request_nim=request_with_render_validation
-    original_evaluate=adapter.ORIGINAL_EVALUATE
-    def evaluate_text_only(record,shot_dir,request_key,replicate_count=3,audit_factor_assessments=None,
-        page_flow_context="not available",diagnostics_dir=None):
-        record["visual_page_flow"]=audit.get("visual_page_flow") or {}; record["hero_media"]=audit.get("hero_media") or {}
-        record["signals"]=audit.get("signals") or {}; record["site_checks"]=dict(record.get("site_checks") or {})
-        record["site_checks"]["copyright_footer_signal"]=audit.get("copyright_footer_signal") or {}
-        record["copyright_footer_signal"]=audit.get("copyright_footer_signal") or {}
-        result=original_evaluate(record,shot_dir,request_key,replicate_count=replicate_count,
-            audit_factor_assessments=audit,page_flow_context=page_flow_context,
-            diagnostics_dir=diagnostics_dir or (shot_dir/"text-only-diagnostics"))
-        result["evidence_mode"]="ocr_dom_cv_text_only"; result["image_payloads_sent_to_nim"]=False
-        for rep in result.get("replicates",[]):
-            rep["evidence_mode"]="ocr_dom_cv_text_only"; rep["image_payloads_sent_to_nim"]=False
-            for group in (rep.get("factors") or {},(rep.get("scoring") or {}).get("factors") or {}):
-                for factor in group.values():
-                    factor["evidence_mode"]="ocr_dom_cv_text_only"
-                    factor["evidence_source"]="OCR from captured views plus desktop/mobile DOM and local CV measurements"
-        return result
-    review.evaluate=evaluate_text_only
+    # Text-only fallback is an evidence diagnostic, not a visual score substitute.
+    # Run three independent OCR/DOM/CV assessments and preserve uncertainty instead
+    # of forcing unseen visual properties to score as clean.
     record={k:v for k,v in candidate.items() if k!="human_review"}
-    result=review.evaluate(record,screenshot_dir,key,replicate_count=3,audit_factor_assessments=audit,
-        page_flow_context=json.dumps(audit.get("visual_page_flow") or {},separators=(",",":")),
-        diagnostics_dir=review_dir/"text-only-diagnostics")
-    scores=result.get("replicate_scores") or []
-    if result.get("status")!="passed" or len(scores)!=3 or result.get("score") is None:
-        raise RuntimeError("v25 scorer did not produce one complete score: "+json.dumps({
-            "status":result.get("status"),"score":result.get("score"),
-            "errors":result.get("errors"),"uncertain_factors":result.get("uncertain_factors")}))
-    returned=result.get("model")
-    report={"benchmark":"lawson-fixed-factors-v25-ocr-dom-cv-text-only","site":"Lawson Flooring","website":final_url,
-        "capture_status":"loaded","scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
-        "requested_model":review.REQUESTED_MODEL,"returned_model":returned,
-        "model_identity_verified":MODEL_ALIAS.get(str(returned),str(returned))==review.REQUESTED_MODEL,
-        "replicates_required":3,"replicates_completed":len(scores),"replicate_scores":scores,"score":result.get("score"),
-        "verdict":result.get("verdict"),"mean_score":result.get("mean_score"),"result":result,
+    record["visual_page_flow"]=audit.get("visual_page_flow") or {}
+    record["hero_media"]=audit.get("hero_media") or {}
+    record["signals"]=audit.get("signals") or {}
+    replicates=[]
+    diagnostics_dir=review_dir/"text-only-diagnostics"
+    diagnostics_dir.mkdir(parents=True,exist_ok=True)
+    for replicate in range(1,4):
+        response=review.request_nim(key,{}, {})
+        factor_assessments={}
+        for factor,answer in (response.get("answers") or {}).items():
+            choice=answer.get("choice")
+            factor_assessments[factor]={
+                "state":"uncertain" if choice=="uncertain" else "assessed",
+                "severity":None if choice=="uncertain" else choice,
+                "source":"screenshots",
+                "evidence":str(answer.get("evidence") or "No evidence note returned."),
+                "evidence_mode":"ocr_dom_cv_text_only",
+                "evidence_source":"OCR from captured views plus desktop/mobile DOM and local CV measurements",
+            }
+        factor_assessments["broken_images"]={**(audit.get("broken_images") or {}),
+            "evidence_mode":"ocr_dom_cv_text_only"}
+        factor_assessments["interactions"]={**(audit.get("interactions") or {}),
+            "evidence_mode":"ocr_dom_cv_text_only"}
+        item={
+            "replicate":replicate,"model":response.get("model"),"usage":response.get("usage") or {},
+            "cue_answers":response.get("cue_answers") or {},"cue_evidence":response.get("cue_evidence") or {},
+            "design_freshness_justification":response.get("design_freshness_justification") or "",
+            "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
+            "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
+        }
+        replicates.append(item)
+        write_json(diagnostics_dir/("replicate-"+str(replicate)+".json"),item)
+        print(json.dumps({"event":"ocr_only_replicate_complete","replicate":replicate,
+            "model":item["model"],"uncertain_factors":[name for name,value in factor_assessments.items()
+                if value.get("state")=="uncertain"],"image_payloads_sent":False}),flush=True)
+
+    uncertain_factors=sorted({name for item in replicates for name,value in item["factors"].items()
+                              if value.get("state")=="uncertain"})
+    returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
+    identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models)
+    report={
+        "benchmark":"lawson-fixed-factors-v25-ocr-dom-cv-text-only-fallback-v10",
+        "site":"Lawson Flooring","website":final_url,"capture_status":"loaded",
+        "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
+        "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
+        "replicates_required":3,"replicates_completed":len(replicates),"replicate_scores":[],
+        "score":None,"verdict":None,"mean_score":None,
+        "assessment_status":"text_only_diagnostic_completed_unscored",
+        "unscored_reason":"OCR/DOM/CV evidence cannot establish all required visual factors; uncertain factors are preserved rather than converted to zero.",
+        "uncertain_factors":uncertain_factors,"replicates":replicates,
         "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
-        "text_only_request_count":len(REQUEST_LOG),"text_only_requests":REQUEST_LOG,"derived_visual_signals":derived_signals,
-        "captured_views":list(VIEWS),"capture_coverage":manifest.get("capture_coverage"),"finished_at":now()}
+        "text_only_request_count":len(REQUEST_LOG),"text_only_requests":REQUEST_LOG,
+        "derived_visual_signals":derived_signals,"captured_views":list(VIEWS),
+        "capture_coverage":manifest.get("capture_coverage"),"finished_at":now(),
+    }
     write_json(args.output,report)
-    factors=(((result.get("replicates") or [{}])[0].get("scoring") or {}).get("factors") or {})
-    lines=["# Lawson Flooring — v25 OCR/DOM/CV text-only assessment","",
-        f"- Score: **{report['score']} / 100**",f"- Band: **{report['verdict']}**",
-        f"- Scoring contract: {ASSESSMENT_VERSION}","- Replicates: **3**",f"- Model: {returned}",
-        "- Image payloads sent: **No**",f"- Text-only NIM requests: **{len(REQUEST_LOG)}**","",
-        "| Factor | State | Severity | Evidence |","|---|---|---|---|"]
-    for name,item in factors.items():
+    factor_names=sorted({name for item in replicates for name in item["factors"]})
+    lines=["# Lawson Flooring — OCR/DOM/CV text-only fallback diagnostic","",
+        "- Status: **Completed; unscored**",
+        "- Reason: text-only evidence does not establish every required visual factor.",
+        f"- Replicates: **{len(replicates)}/3**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
+        "- Image payloads sent to NIM: **No**",
+        f"- Text-only NIM request attempts: **{len(REQUEST_LOG)}**",
+        f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
+        "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
+    first_factors=replicates[0]["factors"] if replicates else {}
+    for name in factor_names:
+        item=first_factors.get(name,{})
         lines.append(f"| {name} | {item.get('state')} | {item.get('severity')} | {str(item.get('evidence') or '').replace('|','/')} |")
     (args.output.parent/"summary.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
-    print(json.dumps({"status":"success","score":report["score"],"verdict":report["verdict"],
-        "replicate_scores":scores,"scoring_contract":ASSESSMENT_VERSION,"evidence_mode":"ocr_dom_cv_text_only",
+    print(json.dumps({"status":"completed_unscored","replicates_completed":len(replicates),
+        "uncertain_factors":uncertain_factors,"evidence_mode":"ocr_dom_cv_text_only",
         "image_payloads_sent_to_nim":False,"text_only_request_count":len(REQUEST_LOG)},indent=2),flush=True)
+    if not identity_ok:
+        raise RuntimeError("Returned NIM model identity did not match the requested model/approved alias.")
 if __name__=="__main__": raise SystemExit(main())
