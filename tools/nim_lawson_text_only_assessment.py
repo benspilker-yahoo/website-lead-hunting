@@ -63,7 +63,7 @@ def main():
     p.add_argument("--evaluator-root",type=Path,default=Path("evaluator-v25")); args=p.parse_args()
     tools_dir=args.evaluator_root.resolve()/"tools"
     if not tools_dir.is_dir(): raise SystemExit("Pinned v25 evaluator tools are missing.")
-    sys.path.insert(0,str(tools_dir)); sys.path.insert(0,str(Path(__file__).resolve().parent))
+    sys.path.insert(0,str(tools_dir)); sys.path.insert(1,str(Path(__file__).resolve().parent))
     import capture_human_high_calibration as capture
     import nim_visual_review as review
     import nim_visual_cue_calibration_v9 as v9
