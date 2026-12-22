@@ -1,4 +1,4 @@
-name: NIM historical High-only three-site benchmark
+name: NIM historical High-only Lawson smoke test
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: nim-high-three-site-benchmark-${{ github.ref }}
+  group: nim-high-lawson-smoke-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -45,7 +45,7 @@ jobs:
           python -m py_compile evaluator-v25/tools/run_nim_visual_review.py
           python -m py_compile tools/nim_high_three_site_benchmark.py
 
-      - name: Capture and score only the three historically High sites
+      - name: Capture and score only Lawson Flooring (three replicates)
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           WEBSITE_CAPTURE_HEADLESS: 'true'
