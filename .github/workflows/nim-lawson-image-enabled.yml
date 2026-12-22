@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: nim-lawson-image-enabled-design-freshness
-  cancel-in-progress: false
-
 jobs:
   assess-lawson:
     runs-on: ubuntu-24.04
