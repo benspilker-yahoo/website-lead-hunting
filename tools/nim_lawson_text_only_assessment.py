@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Lawson fixed-factors-v25 assessment using OCR/DOM/CV evidence and text-only NIM transport."""
+"""Lawson fixed-factors-v25 assessment using OCR/DOM/CV evidence and text-only NIM transport.
+This is the automatic 5xx fallback; image bytes are never included in NIM requests.
+"""
 from __future__ import annotations
 import argparse, asyncio, csv, json, os, sys, time
 from datetime import datetime, timezone
