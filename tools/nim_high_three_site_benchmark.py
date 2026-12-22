@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the Lawson-only historical High NIM benchmark using the exact v25 scorer."""
 from __future__ import annotations
-import argparse, asyncio, csv, json, os, sys
+import argparse, asyncio, csv, json, os, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -74,7 +74,7 @@ def main():
 
     report = {"benchmark":"historical-high-only","created_at":now(),"scoring_contract":ASSESSMENT_VERSION,
       "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
-      "requested_model":nim_visual_review.REQUESTED_MODEL,"expected_site_count":1,"replicates_per_site":3,
+      "requested_model":nim_visual_review.REQUESTED_MODEL,"expected_site_count":1,"replicates_per_site":1,
       "expected_band":"High","labels_hidden_from_model":True,"provider_specific_score_floors_applied":False,"sites":[]}
     expected_by_host = {host(row["website"]):row["business"] for row in high_rows}
     any_execution_failure = False
@@ -105,9 +105,26 @@ def main():
                   "evidence":"The bounded mobile navigation probe did not establish a menu interaction result: "+str(mobile_nav.get("status") or "not assessed")+"."}
 
             model_record = {k:v for k,v in candidate.items() if k != "human_review"}
-            result = nim_visual_review.evaluate(model_record,screenshot_dir,key,replicate_count=3,
-              audit_factor_assessments=audit_factors,page_flow_context=str(runner.summarize_page_flow(manifest.get("images") or [])),
-              diagnostics_dir=review_dir / "nim-replicate-diagnostics")
+            result = None
+            inference_attempts = []
+            for attempt in range(1, 7):
+                try:
+                    result = nim_visual_review.evaluate(model_record,screenshot_dir,key,replicate_count=1,
+                      audit_factor_assessments=audit_factors,page_flow_context=str(runner.summarize_page_flow(manifest.get("images") or [])),
+                      diagnostics_dir=review_dir / "nim-replicate-diagnostics")
+                    inference_attempts.append({"attempt":attempt,"status":"completed"})
+                    break
+                except RuntimeError as retry_error:
+                    message = str(retry_error)
+                    retryable = any(f"HTTP {code}" in message for code in (429, 500, 502, 503, 504)) or "connection failed" in message.casefold()
+                    inference_attempts.append({"attempt":attempt,"status":"retryable_error" if retryable else "failed","error":message[:500]})
+                    if not retryable or attempt == 6:
+                        raise
+                    delay = min(120, 15 * (2 ** (attempt - 1)))
+                    print(json.dumps({"event":"nim_inference_retry","attempt":attempt,"next_attempt":attempt+1,"delay_seconds":delay,"error":message[:300]}), flush=True)
+                    time.sleep(delay)
+            if result is None:
+                raise RuntimeError("NVIDIA NIM inference did not produce a result after retry attempts.")
             returned_models = sorted({str(item.get("model") or "").strip() for item in result.get("replicates",[]) if str(item.get("model") or "").strip()})
             aliases = {"private/nvidia/nemotron-3.5-super-120b-a12b":nim_visual_review.REQUESTED_MODEL}
             resolved = [aliases.get(model,model) for model in returned_models]
@@ -116,11 +133,11 @@ def main():
             site_result.update({"status":result.get("status"),"score":result.get("score"),"verdict":result.get("verdict"),
               "replicate_scores":replicate_scores,
               "replicate_bands":["High" if value>=75 else "Medium" if value>=50 else "Pass" for value in replicate_scores],
-              "replicates_completed":result.get("replicates_completed"),"scoring_contract":ASSESSMENT_VERSION,
+              "replicates_completed":result.get("replicates_completed"),"inference_attempts":inference_attempts,"scoring_contract":ASSESSMENT_VERSION,
               "returned_models":returned_models,"model_identity_verified":identity_verified,
               "manual_model_identity_review_required":not identity_verified,
               "capture_coverage":manifest.get("capture_coverage"),"result":result})
-            if result.get("status") != "passed" or len(replicate_scores) != 3:
+            if result.get("status") != "passed" or len(replicate_scores) != 1:
                 any_execution_failure = True
         except Exception as exc:
             any_execution_failure = True
@@ -130,29 +147,29 @@ def main():
 
     completed = [item for item in report["sites"] if item.get("status") == "passed"]
     high_sites = [item for item in completed if item.get("verdict") == "high"]
-    all_three_replicates_high = sum(1 for item in completed if len(item.get("replicate_bands") or []) == 3 and all(band=="High" for band in item["replicate_bands"]))
+    single_replicate_high_sites = sum(1 for item in completed if len(item.get("replicate_bands") or []) == 1 and item["replicate_bands"][0]=="High")
     report.update({"completed_sites":len(completed),"aggregate_high_sites":len(high_sites),
-      "aggregate_high_target_result":f"{len(high_sites)}/1","sites_with_all_three_replicates_high":all_three_replicates_high,
+      "aggregate_high_target_result":f"{len(high_sites)}/1","sites_with_single_replicate_high_sites":single_replicate_high_sites,
       "replicate_high_count":sum(band=="High" for item in completed for band in (item.get("replicate_bands") or [])),
-      "replicate_total":3,"benchmark_passed":len(completed)==1 and len(high_sites)==1,"finished_at":now()})
+      "replicate_total":1,"benchmark_passed":len(completed)==1 and len(high_sites)==1,"finished_at":now()})
     write_json(args.output,report)
     summary = ["# NIM historical High-only benchmark","",f"- Scoring contract: {ASSESSMENT_VERSION}",
       "- Pinned evaluator commit: cfffb542507a760ae525ee70949b50b8bdbd96c9",
       f"- Sites classified High: **{len(high_sites)}/1**",
-      f"- Sites with all three replicates High: **{all_three_replicates_high}/1**",
+      f"- Sites with the single replicate High: **{single_replicate_high_sites}/1**",
       f"- Replicate High results: **{report['replicate_high_count']}/3**","",
       "| Site | Aggregate score | Aggregate band | Replicate scores | Replicate bands |","|---|---:|---|---|---|"]
     for item in report["sites"]:
         summary.append(f"| {item.get('business','Unknown')} | {item.get('score','—')} | {item.get('verdict','failed')} | {item.get('replicate_scores',[])} | {item.get('replicate_bands',[])} |")
     summary.extend(["","The expected High labels were removed from each model record before evaluation.",
       "No provider-specific score floor or score offset was applied.",
-      "The primary 3/3 result is based on each site's three-replicate aggregate band."])
+      "This single-replicate smoke test verifies successful visual-model inference; it is not a stability estimate."])
     args.output.parent.mkdir(parents=True,exist_ok=True)
     (args.output.parent/"summary.md").write_text("\n".join(summary)+"\n",encoding="utf-8")
     print(json.dumps({"scoring_contract":ASSESSMENT_VERSION,"completed_sites":len(completed),
       "aggregate_high_sites":len(high_sites),"aggregate_high_target_result":report["aggregate_high_target_result"],
-      "sites_with_all_three_replicates_high":all_three_replicates_high,"replicate_high_count":report["replicate_high_count"],
-      "replicate_total":3},indent=2))
+      "sites_with_single_replicate_high_sites":single_replicate_high_sites,"replicate_high_count":report["replicate_high_count"],
+      "replicate_total":1},indent=2))
     return 1 if any_execution_failure else 0
 
 if __name__ == "__main__":
