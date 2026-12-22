@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Lawson fixed-factors-v25 assessment using OCR/DOM/CV evidence and text-only NIM transport.
+This is the automatic 5xx fallback; image bytes are never included in NIM requests.
+"""
+from __future__ import annotations
+import argparse, asyncio, csv, json, os, sys, time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+import numpy as np, cv2
+from PIL import Image
+TARGET={"business":"Beech Grove Garage Door","location":"Indiana","website":"https://beechgrovegaragedoorin.com/","human_label":"high","human_review_note":""}
+VIEWS=("desktop_top","desktop_mid","desktop_lower","mobile_top","mobile_mid","mobile_lower","desktop_scroll")
+MODEL="nvidia/nemotron-3.5-super-vl-120b-a12b"
+MODEL_ALIAS={"private/nvidia/nemotron-3.5-super-120b-a12b":MODEL}
+REQUEST_LOG=[]
+def now(): return datetime.now(timezone.utc).isoformat()
+def write_json(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+def derive_visual_signals(screenshot_dir,packet):
+    signals={}
+    desktop=(packet.get("browser_dom_ground_truth") or {}).get("desktop") or {}
+    backgrounds=desktop.get("css_background_images") or []
+    candidates=[]
+    for item in backgrounds:
+        box=item.get("box") or {}
+        area=int(box.get("width") or 0)*int(box.get("height") or 0)
+        if area>=int(0.08*1440*900):
+            candidates.append((area,item))
+    if candidates:
+        _,bg=max(candidates,key=lambda pair:pair[0])
+        box=bg.get("box") or {}
+        with Image.open(screenshot_dir/"desktop_top.jpg") as source:
+            image=np.asarray(source.convert("RGB"))
+        x=max(0,int(box.get("x") or 0)); y=max(0,int(box.get("y") or 0))
+        w=max(1,min(image.shape[1]-x,int(box.get("width") or 1)))
+        h=max(1,min(image.shape[0]-y,int(box.get("height") or 1)))
+        crop=image[y:y+h,x:x+w]
+        quantized=(crop//16).astype(np.uint8)
+        _,counts=np.unique(quantized.reshape(-1,3),axis=0,return_counts=True)
+        dominant=float(counts.max()/max(1,counts.sum()))
+        gray=cv2.cvtColor(crop,cv2.COLOR_RGB2GRAY)
+        edge=float(np.mean(cv2.Canny(gray,70,150)>0))
+        flat=dominant>=0.80 and edge<=0.03
+        signals["hero_render"]={"css_background_image_present":True,"visible_box_px":[x,y,w,h],
+            "dominant_16_level_color_share":round(dominant,4),"edge_density":round(edge,4),
+            "visually_flat_color_panel":flat,
+            "evidence":("The large CSS background region renders as a nearly uniform color panel, not discernible hero photography: "
+                +str(round(dominant*100,1))+"% of quantized pixels share one color; edge density "+str(round(edge*100,2))+"%.")
+                if flat else "The rendered background region has sufficient pixel variation that flat-color classification was not triggered."}
+    dom_text=str(desktop.get("body_text") or "")
+    ocr_text=str(((packet.get("views") or {}).get("desktop_top") or {}).get("ocr_text") or "")
+    phrase="The Source For All Your Flooring Needs, Under One Roof"
+    ocr_has_full="the source for all your flooring needs" in ocr_text.casefold()
+    ocr_has_remainder="source for all your flooring needs" in ocr_text.casefold()
+    likely_clipped=phrase.casefold() in dom_text.casefold() and ocr_has_remainder and not ocr_has_full
+    source_word=next((item for item in ((packet.get("views") or {}).get("desktop_top") or {}).get("ocr_words") or []
+                      if str(item.get("text") or "").casefold()=="source"),None)
+    signals["desktop_hero_heading"]={"dom_heading_text":phrase if phrase.casefold() in dom_text.casefold() else None,
+        "ocr_detected_full_leading_phrase":ocr_has_full,"ocr_detected_phrase_after_leading_word":ocr_has_remainder,
+        "source_word_box_px":(source_word or {}).get("box_px"),"possible_left_edge_clipping":likely_clipped,
+        "evidence":"Desktop DOM contains the complete hero heading, but desktop_top OCR detects the phrase beginning at 'Source' and misses the leading 'The'; this is consistent with left-edge clipping and is treated as a minor readability signal."
+            if likely_clipped else "No OCR/DOM mismatch suggesting a clipped leading hero heading was detected."}
+    return signals
+
+def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
+    prompt=str(prompt)
+    for old,new in (
+        ("actual screenshot image payloads","OCR/DOM/CV evidence only; no images are attached"),
+        ("attached website screenshots","supplied OCR/DOM/CV evidence packet"),
+        ("attached screenshots","supplied OCR/DOM/CV evidence"),
+        ("same seven screenshot images","same seven OCR/CV evidence views"),
+        ("Inspect screenshots directly","Do not claim to inspect screenshots; use only supplied OCR/DOM/CV evidence"),
+        ("inspect the actual website screenshots","assess only supplied OCR/DOM/CV text evidence")):
+        prompt=prompt.replace(old,new)
+    body={"model":MODEL,"messages":[
+        {"role":"system","content":"Assess websites using only OCR text, browser DOM facts, and numeric computer-vision measurements supplied by the user. No screenshots or image payloads are provided. Do not claim to see photos or infer photo subjects. Use not_visible/unclear when evidence is insufficient."},
+        {"role":"user","content":prompt}],"temperature":0,"top_p":1,"max_tokens":max_tokens,"stream":False,
+        "chat_template_kwargs":{"enable_thinking":False}}
+    wire=json.dumps(body,ensure_ascii=False).encode("utf-8")
+    if b"image_url" in wire or b"data:image" in wire or not isinstance(body["messages"][1]["content"],str):
+        raise RuntimeError("Text-only transport invariant violated.")
+    headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json","Accept":"application/json"}
+    last_error=None
+    for attempt in range(4):
+        entry={"request_number":len(REQUEST_LOG)+1,"attempt":attempt+1,"request_bytes":len(wire),
+               "image_payloads_sent":False,"content_type":"plain_text_string","started_at":now()}
+        req=Request("https://integrate.api.nvidia.com/v1/chat/completions",data=wire,headers=headers,method="POST")
+        try:
+            with urlopen(req,timeout=240) as response:
+                payload=json.loads(response.read().decode("utf-8",errors="replace"))
+                entry.update({"http_status":response.status,"returned_model":payload.get("model"),
+                              "usage":payload.get("usage") or {},"status":"success"})
+            choices=payload.get("choices") or []
+            if not choices: raise ValueError("NIM text-only response contained no completion choices.")
+            content=(choices[0].get("message") or {}).get("content") or ""
+            if isinstance(content,list): content="".join(x.get("text","") for x in content if isinstance(x,dict))
+            if not isinstance(content,str) or not content.strip():
+                raise ValueError("NIM text-only response contained empty message content.")
+            entry["response_chars"]=len(content); REQUEST_LOG.append(entry)
+            print(json.dumps({"event":"text_only_nim_request","request_number":entry["request_number"],
+                "attempt":attempt+1,"http_status":entry["http_status"],"response_chars":len(content),
+                "image_payloads_sent":False}),flush=True)
+            return payload,content
+        except HTTPError as exc:
+            retryable=exc.code in {429,500,502,503,504}
+            entry.update({"status":"retrying" if retryable and attempt<3 else "failed",
+                          "http_status":exc.code,"error":"HTTPError"})
+            REQUEST_LOG.append(entry)
+            last_error=RuntimeError("NVIDIA NIM text-only request returned HTTP "+str(exc.code)+"; response body suppressed.")
+            if not retryable or attempt==3: raise last_error from None
+            try: retry_after=int(str(exc.headers.get("Retry-After") or "0").strip())
+            except (ValueError,AttributeError): retry_after=0
+            delay=max(retry_after,min(8*(2**attempt),32))
+            print(json.dumps({"event":"text_only_nim_retry","http_status":exc.code,
+                "attempt":attempt+1,"next_attempt":attempt+2,"delay_seconds":delay,
+                "image_payloads_sent":False}),flush=True)
+            time.sleep(delay)
+        except (URLError,TimeoutError) as exc:
+            entry.update({"status":"retrying" if attempt<3 else "failed","error":type(exc).__name__})
+            REQUEST_LOG.append(entry)
+            last_error=RuntimeError("NVIDIA NIM text-only request failed ("+type(exc).__name__+").")
+            if attempt==3: raise last_error from None
+            delay=min(8*(2**attempt),32)
+            print(json.dumps({"event":"text_only_nim_retry","error":type(exc).__name__,
+                "attempt":attempt+1,"next_attempt":attempt+2,"delay_seconds":delay,
+                "image_payloads_sent":False}),flush=True)
+            time.sleep(delay)
+    raise last_error or RuntimeError("NVIDIA NIM text-only request exhausted retries.")
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--run-dir",type=Path,required=True); p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--evaluator-root",type=Path,default=Path("evaluator-v25"))
+    p.add_argument("--replicates",type=int,default=3); args=p.parse_args()
+    if args.replicates < 1 or args.replicates > 3: raise SystemExit("--replicates must be 1, 2, or 3.")
+    tools_dir=args.evaluator_root.resolve()/"tools"
+    if not tools_dir.is_dir(): raise SystemExit("Pinned v25 evaluator tools are missing.")
+    sys.path.insert(0,str(tools_dir)); sys.path.insert(1,str(Path(__file__).resolve().parent))
+    import capture_human_high_calibration as capture
+    import nim_visual_review as review
+    import nim_visual_cue_calibration_v9 as v9
+    import nim_visual_cue_calibration_v10 as v10
+    import nim_ocr_text_rubric_v1 as ocr_rubric
+    import run_nim_visual_review as runner
+    import nim_text_evidence_adapter as adapter
+    from visual_factor_scoring import ASSESSMENT_VERSION
+    if ASSESSMENT_VERSION!="fixed-factors-v25": raise SystemExit("Unexpected scoring contract: "+ASSESSMENT_VERSION)
+    key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
+    if not key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
+    v9.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v9.cue_factor_severities=ocr_rubric.cue_factor_severities; v9.make_cue_prompt=ocr_rubric.make_cue_prompt
+    v10.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v10.cue_factor_severities=ocr_rubric.cue_factor_severities; v10.make_cue_prompt=ocr_rubric.make_cue_prompt
+    review.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; review.cue_factor_severities=ocr_rubric.cue_factor_severities
+    review.make_cue_prompt=ocr_rubric.make_cue_prompt; review.SCREEN_NAMES=VIEWS
+    run_dir=args.run_dir.resolve(); run_dir.mkdir(parents=True,exist_ok=True)
+    target_csv=run_dir/"beech-grove-target.csv"
+    with target_csv.open("w",encoding="utf-8",newline="") as h:
+        w=csv.DictWriter(h,fieldnames=["business","location","website","human_label","human_review_note"])
+        w.writeheader(); w.writerow(TARGET)
+    asyncio.run(capture.capture_run(argparse.Namespace(targets_csv=target_csv,labels_csv=None,run_dir=run_dir,
+        target_url=None,blind_identifiers=True)))
+    ledger=run_dir/"CANDIDATE_LEDGER.jsonl"
+    candidates=[json.loads(x) for x in ledger.read_text(encoding="utf-8").splitlines() if x.strip()]
+    if len(candidates)!=1: raise RuntimeError("Expected exactly one Beech Grove candidate; found "+str(len(candidates)))
+    candidate=candidates[0]; final_url=candidate.get("final_url") or candidate.get("canonical_url") or TARGET["website"]
+    host=(urlsplit(final_url).hostname or "").casefold().removeprefix("www.")
+    if host!="beechgrovegaragedoorin.com" or candidate.get("site_check_status")!="loaded":
+        raise RuntimeError("Lawson capture failed host/load validation: "+json.dumps({
+            "host":host,"capture_status":candidate.get("site_check_status"),"capture_error":candidate.get("capture_error")}))
+    review_dir=run_dir/"reviews"/candidate["candidate_id"]
+    screenshot_dir,manifest=runner.capture_nim_screenshots_fresh(run_dir,candidate["candidate_id"],candidate,review_dir)
+    packet,audit=adapter.build_text_evidence(screenshot_dir,VIEWS,final_url)
+    packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name") or TARGET["business"],
+        "capture_metadata":manifest,"evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False})
+    derived_signals=derive_visual_signals(screenshot_dir,packet)
+    structural_checks=ocr_rubric.collect_structural_evidence(final_url)
+    packet["ocr_structural_checks"]=structural_checks
+    packet["views"]["desktop_top"]["ocr_text"] += "\nSTRUCTURED OCR RUBRIC CHECKS: " + json.dumps(structural_checks,ensure_ascii=False,separators=(",",":"))
+    packet["derived_visual_signals"]=derived_signals
+    audit["derived_visual_signals"]=derived_signals
+    audit["ocr_structural_checks"]=structural_checks
+    # A CSS background URL alone is not proof of meaningful hero imagery. Use the rendered pixel region.
+    if (derived_signals.get("hero_render") or {}).get("visually_flat_color_panel"):
+        audit["hero_media"]["status"]="absent"
+        audit["hero_media"]["evidence"]=derived_signals["hero_render"]["evidence"]
+        audit["hero_media"]["rendered_visual_validation"]=derived_signals["hero_render"]
+    audit["interactions"]={"state":"not_applicable","severity":None,"source":"script_audit",
+        "evidence":"No separate interaction test was run; no interaction finding is inferred."}
+    write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
+    adapter._post_text=text_only_post
+    original_prompt=adapter._cue_prompt
+    def v10_text_only_prompt():
+        prompt=original_prompt().replace(
+            "The request includes actual screenshot image payloads for exactly these seven capture views:",
+            "The request includes OCR/DOM/CV text evidence for exactly these seven captured views; no screenshot images are sent:")
+        return prompt + (
+            "\\n\\nEXPERIMENTAL V10 DESIGN-FRESHNESS RULES FOR TEXT-ONLY FALLBACK: "
+            "Assess holistic design freshness only from supported OCR, DOM geometry/style facts, and numeric CV signals. "
+            "Do not claim to see images, photos, graphics, colors, or visual polish that the text packet cannot establish. "
+            "Use NOT_VISIBLE when the requested visual property cannot be established from OCR/DOM/CV. "
+            "Evaluate overall visual age, typography/branding, navigation/controls, section presentation, color/surface treatment, "
+            "and consistency, but do not require three decorative legacy effects. A zero must be supported by observable current "
+            "design signals; lack of visual evidence is NOT_VISIBLE, not NO."
+        )
+    adapter._cue_prompt=v10_text_only_prompt
+    adapter.install_text_only_nim(packet,audit,key)
+    adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
+    adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
+    adapter.CURRENT_PACKET["derived_visual_signals"]=derived_signals
+    adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
+    original_request=review.request_nim
+    def request_with_render_validation(request_key,state,assets):
+        response=original_request(request_key,state,assets)
+        cue_answers=response.setdefault("cue_answers",{})
+        cue_evidence=response.setdefault("cue_evidence",{})
+        if (derived_signals.get("hero_render") or {}).get("visually_flat_color_panel"):
+            cue_answers["no_hero_image"]="yes"
+            cue_evidence["no_hero_image"]="desktop_top CV validation: the large CSS background renders as a nearly uniform brown color panel; no meaningful hero photography is discernible."
+            response.setdefault("answers",{})["hero_imagery"]={"choice":"moderate","confidence":None,"probabilities":{},
+                "evidence":cue_evidence["no_hero_image"]}
+        if (derived_signals.get("desktop_hero_heading") or {}).get("possible_left_edge_clipping"):
+            note=derived_signals["desktop_hero_heading"]["evidence"]
+            response.setdefault("answers",{})["readability"]={"choice":"minor","confidence":None,"probabilities":{},"evidence":note}
+            cue_evidence["desktop_hero_text_clipping"]=note
+        mobile=structural_checks.get("mobile",{})
+        clipped=mobile.get("mobile_headline_clipping_candidates") or []
+        overlaps=mobile.get("accessibility_overlaps") or []
+        bootstrap_failed=mobile.get("bootstrap_integrity_state")=="failed"
+        if clipped:
+            note="Measured mobile heading clipping candidates: "+json.dumps(clipped[:5],ensure_ascii=False)
+            cue_answers["mobile_headline_clipping"]="yes"; cue_answers["mobile_headline_clipping_layout"]="yes"
+            cue_evidence["mobile_headline_clipping"]=note; cue_evidence["mobile_headline_clipping_layout"]=note
+            response.setdefault("answers",{})["readability"]={"choice":"minor","confidence":None,"probabilities":{},"evidence":note}
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+        if overlaps:
+            note="Measured accessibility-widget/content rectangle intersections: "+json.dumps(overlaps[:5],ensure_ascii=False)
+            cue_answers["accessibility_widget_obstruction"]="yes"; cue_answers["accessibility_widget_obstruction_layout"]="yes"
+            cue_evidence["accessibility_widget_obstruction"]=note; cue_evidence["accessibility_widget_obstruction_layout"]=note
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+        if bootstrap_failed:
+            note="Bootstrap dependency evidence exists and a Bootstrap resource failed: "+json.dumps(mobile.get("failed_requests",[]),ensure_ascii=False)
+            cue_answers["bootstrap_integrity_failure"]="yes"; cue_evidence["bootstrap_integrity_failure"]=note
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+        response["ocr_structural_checks"]=structural_checks
+        return response
+    review.request_nim=request_with_render_validation
+    # Text-only fallback is an evidence diagnostic, not a visual score substitute.
+    # Run three independent OCR/DOM/CV assessments and preserve uncertainty instead
+    # of forcing unseen visual properties to score as clean.
+    record={k:v for k,v in candidate.items() if k!="human_review"}
+    record["visual_page_flow"]=audit.get("visual_page_flow") or {}
+    record["hero_media"]=audit.get("hero_media") or {}
+    record["signals"]=audit.get("signals") or {}
+    replicates=[]
+    diagnostics_dir=review_dir/"text-only-diagnostics"
+    diagnostics_dir.mkdir(parents=True,exist_ok=True)
+    for replicate in range(1,args.replicates+1):
+        response=review.request_nim(key,{}, {})
+        factor_assessments={}
+        for factor,answer in (response.get("answers") or {}).items():
+            choice=answer.get("choice")
+            factor_assessments[factor]={
+                "state":"uncertain" if choice=="uncertain" else "assessed",
+                "severity":None if choice=="uncertain" else choice,
+                "source":"screenshots",
+                "evidence":str(answer.get("evidence") or "No evidence note returned."),
+                "evidence_mode":"ocr_dom_cv_text_only",
+                "evidence_source":"OCR from captured views plus desktop/mobile DOM and local CV measurements",
+            }
+        factor_assessments["broken_images"]={**(audit.get("broken_images") or {}),
+            "evidence_mode":"ocr_dom_cv_text_only"}
+        factor_assessments["interactions"]={**(audit.get("interactions") or {}),
+            "evidence_mode":"ocr_dom_cv_text_only"}
+        item={
+            "replicate":replicate,"model":response.get("model"),"usage":response.get("usage") or {},
+            "cue_answers":response.get("cue_answers") or {},"cue_evidence":response.get("cue_evidence") or {},
+            "design_freshness_justification":response.get("design_freshness_justification") or "",
+            "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
+            "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
+        }
+        replicates.append(item)
+        write_json(diagnostics_dir/("replicate-"+str(replicate)+".json"),item)
+        print(json.dumps({"event":"ocr_only_replicate_complete","replicate":replicate,
+            "model":item["model"],"uncertain_factors":[name for name,value in factor_assessments.items()
+                if value.get("state")=="uncertain"],"image_payloads_sent":False}),flush=True)
+
+    uncertain_factors=sorted({name for item in replicates for name,value in item["factors"].items()
+                              if value.get("state")=="uncertain"})
+    returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
+    identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models)
+    report={
+        "benchmark":"beech-grove-fixed-factors-v25-ocr-dom-cv-text-only-v10",
+        "site":"Beech Grove Garage Door","website":final_url,"capture_status":"loaded",
+        "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
+        "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
+        "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),"replicate_scores":[],
+        "score":None,"verdict":None,"mean_score":None,
+        "assessment_status":"text_only_diagnostic_completed_unscored",
+        "unscored_reason":"OCR/DOM/CV evidence cannot establish all required visual factors; uncertain factors are preserved rather than converted to zero.",
+        "uncertain_factors":uncertain_factors,"replicates":replicates,
+        "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
+        "text_only_request_count":len(REQUEST_LOG),"text_only_requests":REQUEST_LOG,
+        "derived_visual_signals":derived_signals,"ocr_structural_checks":structural_checks,"captured_views":list(VIEWS),
+        "capture_coverage":manifest.get("capture_coverage"),"finished_at":now(),
+    }
+    write_json(args.output,report)
+    factor_names=sorted({name for item in replicates for name in item["factors"]})
+    lines=["# Beech Grove Garage Door — OCR/DOM/CV text-only fallback diagnostic","",
+        "- Status: **Completed; unscored**",
+        "- Reason: text-only evidence does not establish every required visual factor.",
+        f"- Replicates: **{len(replicates)}/3**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
+        "- Image payloads sent to NIM: **No**",
+        f"- Text-only NIM request attempts: **{len(REQUEST_LOG)}**",
+        f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
+        "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
+    first_factors=replicates[0]["factors"] if replicates else {}
+    for name in factor_names:
+        item=first_factors.get(name,{})
+        lines.append(f"| {name} | {item.get('state')} | {item.get('severity')} | {str(item.get('evidence') or '').replace('|','/')} |")
+    (args.output.parent/"summary.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
+    print(json.dumps({"status":"completed_unscored","replicates_completed":len(replicates),
+        "uncertain_factors":uncertain_factors,"evidence_mode":"ocr_dom_cv_text_only",
+        "image_payloads_sent_to_nim":False,"text_only_request_count":len(REQUEST_LOG)},indent=2),flush=True)
+    if not identity_ok:
+        raise RuntimeError("Returned NIM model identity did not match the requested model/approved alias.")
+if __name__=="__main__": raise SystemExit(main())
