@@ -3,3 +3,5 @@ Trigger for Lawson image-enabled design-freshness calibration workflow.
 Validation trigger updated after workflow installation.
 
 Run request: launch the merged three-replicate image-enabled Lawson calibration.
+
+Retry request after workflow concurrency cleanup.
