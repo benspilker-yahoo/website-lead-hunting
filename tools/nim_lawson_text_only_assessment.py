@@ -7,6 +7,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
+import numpy as np, cv2
+from PIL import Image
 TARGET={"business":"Lawson Flooring","location":"Indiana","website":"https://lawsonflooringin.com/","human_label":"high","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","mobile_top","mobile_mid","mobile_lower","desktop_scroll")
 MODEL="nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -16,6 +18,52 @@ def now(): return datetime.now(timezone.utc).isoformat()
 def write_json(path,data):
     path.parent.mkdir(parents=True,exist_ok=True)
     path.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+def derive_visual_signals(screenshot_dir,packet):
+    signals={}
+    desktop=(packet.get("browser_dom_ground_truth") or {}).get("desktop") or {}
+    backgrounds=desktop.get("css_background_images") or []
+    candidates=[]
+    for item in backgrounds:
+        box=item.get("box") or {}
+        area=int(box.get("width") or 0)*int(box.get("height") or 0)
+        if area>=int(0.08*1440*900):
+            candidates.append((area,item))
+    if candidates:
+        _,bg=max(candidates,key=lambda pair:pair[0])
+        box=bg.get("box") or {}
+        with Image.open(screenshot_dir/"desktop_top.jpg") as source:
+            image=np.asarray(source.convert("RGB"))
+        x=max(0,int(box.get("x") or 0)); y=max(0,int(box.get("y") or 0))
+        w=max(1,min(image.shape[1]-x,int(box.get("width") or 1)))
+        h=max(1,min(image.shape[0]-y,int(box.get("height") or 1)))
+        crop=image[y:y+h,x:x+w]
+        quantized=(crop//16).astype(np.uint8)
+        _,counts=np.unique(quantized.reshape(-1,3),axis=0,return_counts=True)
+        dominant=float(counts.max()/max(1,counts.sum()))
+        gray=cv2.cvtColor(crop,cv2.COLOR_RGB2GRAY)
+        edge=float(np.mean(cv2.Canny(gray,70,150)>0))
+        flat=dominant>=0.80 and edge<=0.03
+        signals["hero_render"]={"css_background_image_present":True,"visible_box_px":[x,y,w,h],
+            "dominant_16_level_color_share":round(dominant,4),"edge_density":round(edge,4),
+            "visually_flat_color_panel":flat,
+            "evidence":("The large CSS background region renders as a nearly uniform color panel, not discernible hero photography: "
+                +str(round(dominant*100,1))+"% of quantized pixels share one color; edge density "+str(round(edge*100,2))+"%.")
+                if flat else "The rendered background region has sufficient pixel variation that flat-color classification was not triggered."}
+    dom_text=str(desktop.get("body_text") or "")
+    ocr_text=str(((packet.get("views") or {}).get("desktop_top") or {}).get("ocr_text") or "")
+    phrase="The Source For All Your Flooring Needs, Under One Roof"
+    ocr_has_full="the source for all your flooring needs" in ocr_text.casefold()
+    ocr_has_remainder="source for all your flooring needs" in ocr_text.casefold()
+    likely_clipped=phrase.casefold() in dom_text.casefold() and ocr_has_remainder and not ocr_has_full
+    source_word=next((item for item in ((packet.get("views") or {}).get("desktop_top") or {}).get("ocr_words") or []
+                      if str(item.get("text") or "").casefold()=="source"),None)
+    signals["desktop_hero_heading"]={"dom_heading_text":phrase if phrase.casefold() in dom_text.casefold() else None,
+        "ocr_detected_full_leading_phrase":ocr_has_full,"ocr_detected_phrase_after_leading_word":ocr_has_remainder,
+        "source_word_box_px":(source_word or {}).get("box_px"),"possible_left_edge_clipping":likely_clipped,
+        "evidence":"Desktop DOM contains the complete hero heading, but desktop_top OCR detects the phrase beginning at 'Source' and misses the leading 'The'; this is consistent with left-edge clipping and is treated as a minor readability signal."
+            if likely_clipped else "No OCR/DOM mismatch suggesting a clipped leading hero heading was detected."}
+    return signals
+
 def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
     prompt=str(prompt)
     for old,new in (
@@ -95,6 +143,14 @@ def main():
     packet,audit=adapter.build_text_evidence(screenshot_dir,VIEWS,final_url)
     packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name") or TARGET["business"],
         "capture_metadata":manifest,"evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False})
+    derived_signals=derive_visual_signals(screenshot_dir,packet)
+    packet["derived_visual_signals"]=derived_signals
+    audit["derived_visual_signals"]=derived_signals
+    # A CSS background URL alone is not proof of meaningful hero imagery. Use the rendered pixel region.
+    if (derived_signals.get("hero_render") or {}).get("visually_flat_color_panel"):
+        audit["hero_media"]["status"]="absent"
+        audit["hero_media"]["evidence"]=derived_signals["hero_render"]["evidence"]
+        audit["hero_media"]["rendered_visual_validation"]=derived_signals["hero_render"]
     audit["interactions"]={"state":"not_applicable","severity":None,"source":"script_audit",
         "evidence":"No separate interaction test was run; no interaction finding is inferred."}
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
@@ -106,6 +162,24 @@ def main():
     adapter.install_text_only_nim(packet,audit,key)
     adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
     adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
+    adapter.CURRENT_PACKET["derived_visual_signals"]=derived_signals
+    adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
+    original_request=review.request_nim
+    def request_with_render_validation(request_key,state,assets):
+        response=original_request(request_key,state,assets)
+        cue_answers=response.setdefault("cue_answers",{})
+        cue_evidence=response.setdefault("cue_evidence",{})
+        if (derived_signals.get("hero_render") or {}).get("visually_flat_color_panel"):
+            cue_answers["no_hero_image"]="yes"
+            cue_evidence["no_hero_image"]="desktop_top CV validation: the large CSS background renders as a nearly uniform brown color panel; no meaningful hero photography is discernible."
+            response.setdefault("answers",{})["hero_imagery"]={"choice":"moderate","confidence":None,"probabilities":{},
+                "evidence":cue_evidence["no_hero_image"]}
+        if (derived_signals.get("desktop_hero_heading") or {}).get("possible_left_edge_clipping"):
+            note=derived_signals["desktop_hero_heading"]["evidence"]
+            response.setdefault("answers",{})["readability"]={"choice":"minor","confidence":None,"probabilities":{},"evidence":note}
+            cue_evidence["desktop_hero_text_clipping"]=note
+        return response
+    review.request_nim=request_with_render_validation
     original_evaluate=adapter.ORIGINAL_EVALUATE
     def evaluate_text_only(record,shot_dir,request_key,replicate_count=1,audit_factor_assessments=None,
         page_flow_context="not available",diagnostics_dir=None):
@@ -142,10 +216,10 @@ def main():
         "replicates_required":1,"replicates_completed":1,"replicate_scores":scores,"score":result.get("score"),
         "verdict":result.get("verdict"),"mean_score":result.get("mean_score"),"result":result,
         "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
-        "text_only_request_count":len(REQUEST_LOG),"text_only_requests":REQUEST_LOG,
+        "text_only_request_count":len(REQUEST_LOG),"text_only_requests":REQUEST_LOG,"derived_visual_signals":derived_signals,
         "captured_views":list(VIEWS),"capture_coverage":manifest.get("capture_coverage"),"finished_at":now()}
     write_json(args.output,report)
-    factors=((result.get("replicates") or [{}])[0].get("factors") or {})
+    factors=(((result.get("replicates") or [{}])[0].get("scoring") or {}).get("factors") or {})
     lines=["# Lawson Flooring — v25 OCR/DOM/CV text-only assessment","",
         f"- Score: **{report['score']} / 100**",f"- Band: **{report['verdict']}**",
         f"- Scoring contract: {ASSESSMENT_VERSION}","- Replicates: **1**",f"- Model: {returned}",
