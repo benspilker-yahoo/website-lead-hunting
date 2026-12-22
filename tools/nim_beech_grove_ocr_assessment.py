@@ -104,20 +104,58 @@ def derive_visual_signals(screenshot_dir,packet):
             edges=float(np.mean(cv2.Canny(gray,70,150)>0))
             hsv=cv2.cvtColor(crop,cv2.COLOR_RGB2HSV)
             natural_w=int(item.get("naturalWidth") or 0); natural_h=int(item.get("naturalHeight") or 0)
+            quantized=(crop//16).astype(np.uint8)
+            _,color_counts=np.unique(quantized.reshape(-1,3),axis=0,return_counts=True)
+            dominant_share=float(color_counts.max()/max(1,color_counts.sum()))
+            words=(packet.get("views") or {}).get(view,{}).get("ocr_words") or []
+            overlap_words=[]
+            for word in words:
+                wb=word.get("box_px") or [0,0,0,0]
+                wx,wy,ww,wh=[int(v or 0) for v in wb[:4]]
+                ix0,iy0,ix1,iy1=left,top,left+(right-left),top+(bottom-top)
+                ix0w,iy0w,ix1w,iy1w=max(wx,ix0),max(wy,iy0),min(wx+ww,ix1),min(wy+wh,iy1)
+                inter=max(0,ix1w-ix0w)*max(0,iy1w-iy0w)
+                if inter/max(1,ww*wh)>=0.35:
+                    overlap_words.append(str(word.get("text") or ""))
+            rendered_ratio=(w/max(1,h)); natural_ratio=(natural_w/max(1,natural_h)) if natural_w and natural_h else 0
+            object_fit=str(item.get("objectFit") or "unknown")
+            aspect_delta=abs(rendered_ratio-natural_ratio)/max(0.01,natural_ratio) if natural_ratio else None
             image_regions.append({"view":view,"viewport":viewport,"image_index":index,
                 "alt":str(item.get("alt") or "")[:160],"src":str(item.get("src") or "")[:200],
+                "object_fit":object_fit,
                 "rendered_box_document_px":{"x":x,"y":y,"width":w,"height":h},
                 "visible_crop_px":{"x":left,"y":top,"width":right-left,"height":bottom-top},
                 "natural_dimensions_px":{"width":natural_w,"height":natural_h},
                 "upscale_ratio":{"width":round(w/max(1,natural_w),3) if natural_w else None,
                                  "height":round(h/max(1,natural_h),3) if natural_h else None},
+                "aspect_ratio_delta":round(aspect_delta,3) if aspect_delta is not None else None,
+                "ocr_words_overlapping_image_region":overlap_words[:30],
                 "cv":{"laplacian_variance_sharpness_proxy":round(lap,2),
                       "edge_density":round(edges,4),"mean_brightness":round(float(np.mean(gray)),1),
-                      "mean_saturation":round(float(np.mean(hsv[:,:,1])),1)},
+                      "mean_saturation":round(float(np.mean(hsv[:,:,1])),1),
+                      "dominant_quantized_color_share":round(dominant_share,4)},
                 "limits":"Sharpness/edge/color metrics are proxies; they do not identify subject matter, relevance, or aesthetic quality."})
+    sharpness_values=[r["cv"]["laplacian_variance_sharpness_proxy"] for r in image_regions]
+    median_sharpness=float(np.median(sharpness_values)) if sharpness_values else 0
+    quality_candidates=[]
+    for region in image_regions:
+        upscale=region["upscale_ratio"]
+        max_upscale=max([v for v in upscale.values() if isinstance(v,(int,float))],default=1)
+        low_sharpness=region["cv"]["laplacian_variance_sharpness_proxy"] < max(8.0,median_sharpness*0.30)
+        distorted=(region.get("object_fit")=="fill" and (region.get("aspect_ratio_delta") or 0)>0.12)
+        flat=(region["cv"]["dominant_quantized_color_share"]>=0.94 and region["cv"]["edge_density"]<0.01)
+        if max_upscale>1.25 or low_sharpness or distorted or flat:
+            quality_candidates.append({"view":region["view"],"image_index":region["image_index"],
+                "upscale_ratio_max":round(max_upscale,3),"low_sharpness_relative":low_sharpness,
+                "aspect_distortion_candidate":distorted,"flat_placeholder_candidate":flat,
+                "sharpness_proxy":region["cv"]["laplacian_variance_sharpness_proxy"],
+                "site_median_sharpness_proxy":round(median_sharpness,2)})
     signals["image_region_metrics"]={"status":"measured" if image_regions else "no_regions_mapped",
         "region_count":len(image_regions),"regions":image_regions[:80],
-        "limits":"Use low-resolution upscaling and unusually low sharpness only as review candidates; do not call a photo blurry from one proxy alone."}
+        "site_median_sharpness_proxy":round(median_sharpness,2),
+        "quality_review_candidates":quality_candidates,
+        "semantic_subject_analysis":"not_available_in_text_only_pipeline",
+        "limits":"Upscaling, relative sharpness, distortion and flatness are screening signals, not standalone proof of poor image quality. Semantic relevance and photographic subject cannot be inferred from OCR/CV geometry."}
     return signals
 
 def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
