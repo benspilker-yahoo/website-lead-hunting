@@ -92,13 +92,64 @@ def main() -> None:
     # This is the unmodified image-enabled evaluator request path. No OCR-only adapter,
     # prompt rewriting, score floor, or factor-point override is installed.
     record = {key: value for key, value in candidate.items() if key != "human_review"}
-    result = review.evaluate(
-        record, screenshot_dir, os.environ["NVIDIA_NIM_API_KEY"].strip(),
-        replicate_count=3,
-        audit_factor_assessments=None,
-        page_flow_context=json.dumps(candidate.get("visual_page_flow") or {}, separators=(",", ":")),
-        diagnostics_dir=review_dir / "image-enabled-diagnostics",
-    )
+    try:
+        result = review.evaluate(
+            record, screenshot_dir, os.environ["NVIDIA_NIM_API_KEY"].strip(),
+            replicate_count=3,
+            audit_factor_assessments=None,
+            page_flow_context=json.dumps(candidate.get("visual_page_flow") or {}, separators=(",", ":")),
+            diagnostics_dir=review_dir / "image-enabled-diagnostics",
+        )
+    except Exception as image_error:
+        message = str(image_error).casefold()
+        if "http 503" not in message and "http 502" not in message and "http 504" not in message:
+            raise
+        # The image-enabled request has exhausted its built-in transient retries.
+        # Fall back to the established OCR/DOM/CV text-only assessment. This
+        # subprocess enforces plain-text-only transport and never attaches images.
+        fallback_root = args.output.parent / "text-only-fallback"
+        fallback_run = fallback_root / "capture"
+        fallback_report = fallback_root / "report.json"
+        fallback_root.mkdir(parents=True, exist_ok=True)
+        command = [
+            sys.executable, str(Path(__file__).resolve().with_name("nim_lawson_text_only_assessment.py")),
+            "--run-dir", str(fallback_run), "--output", str(fallback_report),
+            "--evaluator-root", str(args.evaluator_root.resolve()),
+        ]
+        completed = subprocess.run(command, check=False, env=os.environ.copy(),
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        (fallback_root / "execution.log").write_text(completed.stdout or "", encoding="utf-8")
+        if completed.returncode != 0 or not fallback_report.is_file():
+            raise RuntimeError(
+                "Image-enabled NIM returned a transient 5xx and the OCR-only fallback did not complete. "
+                f"image_error={type(image_error).__name__}: {image_error}; "
+                f"text_only_exit={completed.returncode}. See text-only-fallback/execution.log."
+            ) from image_error
+        fallback = json.loads(fallback_report.read_text(encoding="utf-8"))
+        if fallback.get("image_payloads_sent_to_nim") is not False or fallback.get("evidence_mode") != "ocr_dom_cv_text_only":
+            raise RuntimeError("OCR-only fallback report failed its no-image transport invariant.")
+        fallback_wrapper = {
+            "benchmark": "lawson-fixed-factors-v25-image-enabled-with-ocr-fallback-v10",
+            "site": "Lawson Flooring", "website": final_url,
+            "primary_attempt": "image_enabled_failed_transient_5xx",
+            "primary_error": str(image_error),
+            "fallback_mode": "ocr_dom_cv_text_only",
+            "fallback_replicates_completed": fallback.get("replicates_completed"),
+            "fallback_replicate_scores": fallback.get("replicate_scores"),
+            "fallback_score": fallback.get("score"),
+            "fallback_verdict": fallback.get("verdict"),
+            "fallback_report": "text-only-fallback/report.json",
+            "image_payloads_sent_during_fallback": False,
+            "scoring_weights_changed": False,
+            "pinned_evaluator_commit": "cfffb542507a760ae525ee70949b50b8bdbd96c9",
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        write_json(args.output, fallback_wrapper)
+        print(json.dumps({"event": "ocr_text_only_fallback_completed",
+            "replicates_completed": fallback.get("replicates_completed"),
+            "score": fallback.get("score"), "verdict": fallback.get("verdict"),
+            "image_payloads_sent": False}), flush=True)
+        return
     scores = result.get("replicate_scores") or []
     if result.get("status") != "passed" or len(scores) != 3 or result.get("score") is None:
         raise RuntimeError("Expected three complete v25 image-enabled replicates: " + json.dumps({
