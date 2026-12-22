@@ -1,2 +1,3 @@
 Queue Beech Grove Garage Door OCR assessment — retry with original HTTP endpoint after HTTPS navigation timeout
 Multimodal OCR iteration: seven captured screenshots are attached to each NIM vision request; OCR, DOM, and CV evidence remains supplemental. Commit 86dc7b1.
+Retry transient NIM HTTP 429/5xx and network timeouts; preserve seven-view image payloads. Adapter commit 50d034d.
