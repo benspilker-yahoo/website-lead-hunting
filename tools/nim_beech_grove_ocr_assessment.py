@@ -467,7 +467,7 @@ def main():
         top_ocr=" ".join(str((packet.get("views") or {}).get(view,{}).get("ocr_text") or "")
                          for view in ("desktop_top","mobile_top")).casefold()
         if top_ocr:
-            promo_match=__import__("re").search(r"(?:save\\s+big|\\$\\s*\\d+\\s*(?:off|discount)|limited\\s*time|special\\s+offer)",top_ocr)
+            promo_match=__import__("re").search(r"(?:save\s+big|\$\s*\d+\s*(?:off|discount)|limited\s*time|special\s+offer)",top_ocr)
             cue_answers["hero_promo_overlay"]="yes" if promo_match else "no"
             cue_evidence["hero_promo_overlay"]=("Top-view OCR found promotional overlay text: "+promo_match.group(0)) if promo_match else "Desktop_top and mobile_top OCR show no discount/offer callout language over the hero."
         # Dated navigation buttons are directly assessable from computed control styles.
