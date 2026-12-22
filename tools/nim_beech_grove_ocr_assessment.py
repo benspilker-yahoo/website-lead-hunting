@@ -405,6 +405,8 @@ def main():
         response=original_request(request_key,None,None)
         cue_answers=response.setdefault("cue_answers",{})
         cue_evidence=response.setdefault("cue_evidence",{})
+        dom_snapshots=packet.get("browser_dom_ground_truth") or {}
+        mobile_snapshot=dom_snapshots.get("mobile") or {}
         # Normalize design answers when two independent, measured legacy patterns
         # are present across the header/navigation and repeated content sections.
         measured_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport") or {}
