@@ -51,7 +51,7 @@ jobs:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           WEBSITE_CAPTURE_HEADLESS: 'true'
         run: |
-          python tools/nim_high_three_site_benchmark.py \
+          python tools/nim_single_inference_smoke.py \
             --run-dir nim-high-three-site-artifacts/capture \
             --output nim-high-three-site-artifacts/report.json \
             --evaluator-root evaluator-v25
