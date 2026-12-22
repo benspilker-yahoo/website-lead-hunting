@@ -258,7 +258,7 @@ def main():
     factors=(((result.get("replicates") or [{}])[0].get("scoring") or {}).get("factors") or {})
     lines=["# Lawson Flooring — v25 OCR/DOM/CV text-only assessment","",
         f"- Score: **{report['score']} / 100**",f"- Band: **{report['verdict']}**",
-        f"- Scoring contract: {ASSESSMENT_VERSION}","- Replicates: **1**",f"- Model: {returned}",
+        f"- Scoring contract: {ASSESSMENT_VERSION}","- Replicates: **3**",f"- Model: {returned}",
         "- Image payloads sent: **No**",f"- Text-only NIM requests: **{len(REQUEST_LOG)}**","",
         "| Factor | State | Severity | Evidence |","|---|---|---|---|"]
     for name,item in factors.items():
