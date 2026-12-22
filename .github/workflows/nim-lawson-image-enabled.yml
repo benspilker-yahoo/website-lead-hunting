@@ -6,6 +6,10 @@ on:
     branches: [duckai-chatgpt, lawson-image-enabled-design-freshness]
     paths:
       - .github/nim-lawson-image-enabled-trigger
+      - tools/nim_lawson_image_enabled_assessment.py
+      - tools/nim_lawson_text_only_assessment.py
+      - tools/nim_visual_cue_calibration_v10.py
+      - docs/LAWSON_IMAGE_ENABLED_CALIBRATION.md
 
 permissions:
   contents: read
