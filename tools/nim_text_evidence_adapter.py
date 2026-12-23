@@ -420,6 +420,8 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         "browser_dom_ground_truth": dom,
         "interpretation_rules": [
             "Use OCR words and normalized boxes to assess text hierarchy, density, and visible text placement.",
+            "Regional OCR crops overlap intentionally; repeated words across crops are duplicate observations, not repeated page content. Cite the parent view and crop_id when using regional evidence.",
+            "Prefer higher-confidence crop observations when OCR passes disagree; treat low-confidence or isolated OCR tokens as tentative and corroborate them with DOM text or another view.",
             "Use DOM geometry, image load state, alt text, CSS backgrounds, headings, links, and section boxes as structured evidence.",
             "Use CV sharpness, edges, color, brightness, and band metrics only as proxies; never infer photo subject or quality beyond their limits.",
             "Use not_visible when the evidence cannot establish a visual cue; do not guess or substitute human labels.",
@@ -463,15 +465,30 @@ def compact_evidence_packet(packet: dict) -> dict:
         selected = selected[:100]
         metrics = view.get("pixel_metrics") or {}
         typography = view.get("typography") or {}
+        # Keep all semantic regions represented, but do not send both the
+        # concatenated regional transcript and each crop transcript: that
+        # duplicated the same overlapping words and inflated the NIM prompt.
+        # Preserve crop identity, bounds, word count, confidence, and a short
+        # local transcript so NIM can attribute evidence to the right region.
+        regional_crops = []
+        for crop in (view.get("regional_crops") or []):
+            if not isinstance(crop, dict):
+                continue
+            regional_crops.append({
+                "crop_id": crop.get("crop_id"),
+                "bounds_px": crop.get("bounds_px"),
+                "ocr_word_count": crop.get("ocr_word_count", 0),
+                "ocr_mean_confidence": crop.get("ocr_mean_confidence", 0),
+                "ocr_text": str(crop.get("ocr_text") or "")[:600],
+            })
         compact_views[view_name] = {
             "dimensions_px": view.get("dimensions_px"),
-            "ocr_text": str(view.get("ocr_text") or "")[:6000],
+            "ocr_text": str(view.get("ocr_text") or "")[:4500],
             "ocr_word_count": view.get("ocr_word_count"),
             "ocr_mean_confidence": view.get("ocr_mean_confidence"),
-            "ocr_words": selected,
+            "ocr_words": selected[:72],
             "regional_crop_count": view.get("regional_crop_count", 0),
-            "regional_ocr_text": str(view.get("regional_ocr_text") or "")[:6500],
-            "regional_crops": [{key: (str(crop.get(key) or "")[:1200] if key == "ocr_text" else crop.get(key)) for key in ("crop_id", "bounds_px", "ocr_word_count", "ocr_mean_confidence", "ocr_text")} for crop in (view.get("regional_crops") or [])],
+            "regional_crops": regional_crops,
             "typography": {key: typography.get(key) for key in (
                 "median_word_height_px", "largest_word_height_px",
                 "small_word_count_le_12px", "large_word_count_ge_18px")},
