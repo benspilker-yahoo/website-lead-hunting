@@ -1,2 +1,4 @@
 Run the Lawson Flooring twelve-view capture/OCR pilot using audit version 2026-12-23-v2.
 Trigger commit: 2026-12-23T09:00:00-05:00
+
+Retry after setting bash explicitly: 2026-12-23T15:16:17.100Z
