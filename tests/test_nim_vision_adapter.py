@@ -7,7 +7,7 @@ import nim_text_evidence_adapter as adapter
 
 
 class VisionPayloadTests(unittest.TestCase):
-    def test_all_seven_views_are_attached_in_production_order(self):
+    def test_all_twelve_views_are_attached_in_production_order(self):
         names = adapter.NIM_VIEW_ORDER
         state = {"screenshots": {name: f"ref-{index}" for index, name in enumerate(names)}}
         assets = {f"ref-{index}": {"data_base64": f"encoded-{index}"}
@@ -15,7 +15,7 @@ class VisionPayloadTests(unittest.TestCase):
         content, included = adapter._vision_content("inspect this site", state, assets)
         self.assertEqual(included, list(names))
         images = [item for item in content if item.get("type") == "image_url"]
-        self.assertEqual(len(images), 7)
+        self.assertEqual(len(images), 12)
         self.assertEqual(images[0]["image_url"]["url"], "data:image/jpeg;base64,encoded-0")
         self.assertEqual(images[-1]["image_url"]["url"], "data:image/jpeg;base64,encoded-6")
 
