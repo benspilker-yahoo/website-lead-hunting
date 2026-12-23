@@ -410,7 +410,7 @@ def main():
             "Evaluate overall visual age, typography/branding, navigation/controls, section presentation, color/surface treatment, "
             "and consistency, but do not require three decorative legacy effects. A zero must be supported by observable current "
             "design signals; lack of visual evidence is NOT_VISIBLE, not NO. "
-            "Answer every original v10 cue ID exactly once; cite only the twelve exact view keys. "
+            "Answer every cue ID in the active OCR rubric exactly once; cite only the twelve exact view keys. "
             "The DOM packet now includes computed fontFamily, fontSize, contrastRatio, background, border, borderRadius, boxShadow, padding and margin. "
             "Use those measured properties to assess typography, navigation styling, section treatment, visual consistency and text contrast. "
             "Do not use not_visible when these measurements are sufficient. "
@@ -696,6 +696,8 @@ def main():
         # Recompute affected factor severities after deterministic cue corrections;
         # otherwise the answer JSON and factor score can disagree.
         recomputed,_,_=review.cue_factor_severities(cue_answers)
+        if hero_text_packet.get("status") in {"captioned","no_hero_media_detected"}:
+            response.setdefault("answers",{}).setdefault("hero_imagery",{"choice":recomputed.get("hero_imagery","none"),"confidence":None,"probabilities":{},"evidence":""})
         for factor_name in ("design_freshness","readability","layout_mobile","hero_imagery"):
             hero_is_assessable=(factor_name!="hero_imagery" or hero_text_packet.get("status") in {"captioned","no_hero_media_detected"})
             if hero_is_assessable and (factor_name=="hero_imagery" or factor_name in (response.get("answers") or {})) and recomputed.get(factor_name):
