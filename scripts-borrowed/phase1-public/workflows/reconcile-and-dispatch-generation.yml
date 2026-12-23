@@ -1,0 +1,61 @@
+name: Reconcile and dispatch generation inbox
+
+on:
+  push:
+    branches: [chatgpt-worker]
+    paths:
+      - ".github/workflows/reconcile-and-dispatch-generation.yml"
+      - "chatgpt_worker/scripts/reconcile_and_dispatch.py"
+      - "chatgpt_worker/git_store.py"
+      - "chatgpt_worker/queue.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: generation-inbox-dispatch
+  cancel-in-progress: false
+
+jobs:
+  reconcile-and-dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out dispatcher implementation
+        uses: actions/checkout@v5
+        with:
+          ref: chatgpt-worker
+          path: worker-code
+          persist-credentials: false
+
+      - name: Check out private generation queue
+        uses: actions/checkout@v5
+        with:
+          repository: hometownredesign/git-content-private
+          ref: chatgpt-worker
+          path: private-worker
+          token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Reconcile intake and dispatch one eligible customer
+        env:
+          PYTHONPATH: worker-code
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth_header="$(git -C private-worker config --local --get http.https://github.com/.extraheader)"
+          if [[ -z "$auth_header" ]]; then
+            echo "Private queue checkout did not provide Git credentials."
+            exit 1
+          fi
+          export PRIVATE_GIT_AUTH_HEADER="$auth_header"
+          unset auth_header
+          python worker-code/chatgpt_worker/scripts/reconcile_and_dispatch.py
+
+# Queue refresh trigger for private image-policy requeue batch 4f0638aa-a239-53d8-b90e-67474e2a547c (2026-12-20).

@@ -1,0 +1,105 @@
+name: Hand off completed generation jobs to content-post
+
+on:
+  push:
+    branches: [chatgpt-worker]
+    paths:
+      - ".github/workflows/handoff-completed-jobs.yml"
+      - "chatgpt_worker/scripts/handoff_completed_jobs.py"
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Verify worker evidence and finalize job"]
+    types: [completed]
+    branches: [worker-evidence-ready]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: completed-generation-content-post-handoff
+  cancel-in-progress: false
+
+jobs:
+  handoff:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the handoff implementation
+        uses: actions/checkout@v5
+        with:
+          ref: chatgpt-worker
+          path: worker-code
+          persist-credentials: false
+
+      - name: Check out the private generation queue
+        uses: actions/checkout@v5
+        with:
+          repository: hometownredesign/git-content-private
+          ref: chatgpt-worker
+          path: private-worker
+          token: ${{ secrets.PRIVATE_RESULTS_TOKEN }}
+          fetch-depth: 1
+
+      - name: Check out the content-post batch inbox
+        uses: actions/checkout@v5
+        with:
+          repository: hometownredesign/content-post
+          ref: main
+          path: content-post
+          token: ${{ secrets.CONTENT_POST_DISPATCH_TOKEN }}
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Verify private queue and content-post write permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe_branch="credential-probe-${GITHUB_RUN_ID}"
+          cleanup() {
+            git -C private-worker push origin --delete "${probe_branch}" >/dev/null 2>&1 || true
+            git -C content-post push origin --delete "${probe_branch}" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          git -C private-worker -c user.name="GitHub Actions" -c user.email="actions@users.noreply.github.com" commit --allow-empty -m "Temporary credential permission probe"
+          git -C private-worker push origin "HEAD:refs/heads/${probe_branch}"
+          echo "PRIVATE_RESULTS_TOKEN: private repository write permission confirmed."
+          git -C content-post -c user.name="GitHub Actions" -c user.email="actions@users.noreply.github.com" commit --allow-empty -m "Temporary credential permission probe"
+          git -C content-post push origin "HEAD:refs/heads/${probe_branch}"
+          echo "CONTENT_POST_DISPATCH_TOKEN: content-post write permission confirmed."
+
+      - name: Configure private queue Git credentials and hand off verified jobs
+        env:
+          PYTHONPATH: worker-code
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth_header="$(git -C private-worker config --local --get http.https://github.com/.extraheader)"
+          if [[ -z "$auth_header" ]]; then
+            echo "Private queue checkout did not provide Git credentials."
+            exit 1
+          fi
+          export PRIVATE_GIT_AUTH_HEADER="$auth_header"
+          unset auth_header
+          python worker-code/chatgpt_worker/scripts/handoff_completed_jobs.py \
+            --private-root private-worker \
+            --content-post-dir content-post
+
+      - name: Reconcile intake and dispatch the next generation customer
+        env:
+          PYTHONPATH: worker-code
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth_header="$(git -C private-worker config --local --get http.https://github.com/.extraheader)"
+          if [[ -z "$auth_header" ]]; then
+            echo "Private queue checkout did not provide Git credentials for dispatch."
+            exit 1
+          fi
+          export PRIVATE_GIT_AUTH_HEADER="$auth_header"
+          unset auth_header
+          python worker-code/chatgpt_worker/scripts/reconcile_and_dispatch.py
