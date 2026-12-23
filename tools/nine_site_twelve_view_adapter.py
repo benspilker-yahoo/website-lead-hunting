@@ -559,13 +559,41 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
               const x=r.left+r.width/2, y=r.top+r.height/2;
               const hit=r.width>1&&r.height>1&&x>=0&&x<innerWidth&&y>=0&&y<innerHeight
                 ? document.elementFromPoint(x,y) : null;
+              const href=el.getAttribute('href')||'';
+              const target=href.startsWith('#')&&href.length>1?document.querySelector(href):null;
               return {index,tag:el.tagName,text:(el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,100),
-                href:el.getAttribute('href'),rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)},
+                href,target_found:!!target,rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)},
                 visible:s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0,
+                enabled:!el.disabled,pointer_events:s.pointerEvents,aria_hidden:el.getAttribute('aria-hidden')==='true',
+                in_viewport:r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight,
                 center_in_viewport:x>=0&&x<innerWidth&&y>=0&&y<innerHeight,
                 hit_test_is_control_or_child:!!hit&&(hit===el||el.contains(hit))};
             })""")
-            return {"status": "no_actionable_toggle_in_viewport" if count else "no_collapse_toggle_found",
+            anchor_candidates = [item for item in nav_controls
+                if item.get("href", "").startswith("#") and item.get("target_found")]
+            anchor = _select_visible_navigation_candidate(anchor_candidates)
+            if anchor:
+                link_locator = page.locator("nav a, nav button, header a, header button, [role='navigation'] a, [role='navigation'] button").nth(anchor["index"])
+                before_nav = {"url": page.url, "hash": await page.evaluate("() => location.hash"),
+                              "scroll_y": await page.evaluate("() => Math.round(scrollY)")}
+                try:
+                    await link_locator.click(timeout=3000)
+                    await page.wait_for_timeout(250)
+                    after_nav = {"url": page.url, "hash": await page.evaluate("() => location.hash"),
+                                 "scroll_y": await page.evaluate("() => Math.round(scrollY)")}
+                    return {"status": "clicked_visible_navigation_link",
+                            "selection_basis": "visible_enabled_nonzero_geometry_center_hit_test",
+                            "selected_navigation_control": anchor,
+                            "visible_navigation_controls": nav_controls,
+                            "before": before_nav, "after": after_nav,
+                            "observable_navigation_change": before_nav["hash"] != after_nav["hash"] or
+                                before_nav["scroll_y"] != after_nav["scroll_y"]}
+                except Exception as error:
+                    return {"status": "visible_navigation_link_click_failed",
+                            "selected_navigation_control": anchor,
+                            "visible_navigation_controls": nav_controls,
+                            "error": str(error)[:500]}
+            return {"status": "no_actionable_toggle_or_anchor_in_viewport" if count else "no_collapse_toggle_found",
                     "toggle_count": count, "candidate_inventory": inventory,
                     "visible_navigation_controls": nav_controls}
         button = candidates.nth(chosen["index"])
@@ -659,9 +687,11 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
           const el = entry.target, box = entry.contentRect;
           const size = {width: round(box.width), height: round(box.height)};
           const prior = el.__layoutAuditPrior;
-          if (!prior || Math.abs(prior.height-size.height)>1 || Math.abs(prior.width-size.width)>1) {
+          // ResizeObserver emits an initial notification for every observed element.
+          // Store that as a baseline, but record only subsequent measured size changes.
+          if (prior && (Math.abs(prior.height-size.height)>1 || Math.abs(prior.width-size.width)>1)) {
             if (state.resizes.length < 600) state.resizes.push({t: round(performance.now()-state.startedAt),
-              before: prior || null, after: size, element: describe(el)});
+              before: prior, after: size, element: describe(el)});
           }
           el.__layoutAuditPrior = size;
         }
