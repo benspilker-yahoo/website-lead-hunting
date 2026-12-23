@@ -504,17 +504,51 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
     async def inspect_and_click():
         candidates = page.locator(selector)
         count = await candidates.count()
-        if not count:
-            return {"status": "no_collapse_toggle_found", "toggle_count": 0}
-        button = candidates.first
+        inventory = await candidates.evaluate_all("""items => items.map((el, index) => {
+          const r = el.getBoundingClientRect();
+          const x = Math.max(0, Math.min(innerWidth - 1, r.left + r.width / 2));
+          const y = Math.max(0, Math.min(innerHeight - 1, r.top + r.height / 2));
+          const hit = r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth &&
+            r.bottom > 0 && r.top < innerHeight ? document.elementFromPoint(x, y) : null;
+          const targetId = el.getAttribute('data-target') || el.getAttribute('href') ||
+            (el.getAttribute('aria-controls') ? '#' + el.getAttribute('aria-controls') : '');
+          const target = targetId ? document.querySelector(targetId) : null;
+          const style = getComputedStyle(el);
+          return {index, tag: el.tagName,
+            label: (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().slice(0,100),
+            aria_label: el.getAttribute('aria-label'), aria_expanded: el.getAttribute('aria-expanded'),
+            target_id: targetId, target_found: !!target,
+            target_display: target ? getComputedStyle(target).display : null,
+            rect: {x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height)},
+            in_viewport: r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight,
+            visible: style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0,
+            enabled: !el.disabled, pointer_events: style.pointerEvents,
+            hit_test_tag: hit ? hit.tagName : null, hit_test_id: hit ? hit.id : null,
+            hit_test_class: hit ? String(hit.className || '').slice(0,120) : null,
+            hit_test_is_control_or_child: !!hit && (hit === el || el.contains(hit))};
+        })""")
+        # Prefer the real accessible navigation control; never mistake an unrelated
+        # close button labelled "X" for the navbar toggle.
+        preferred = [x for x in inventory if
+            ('toggle navigation' in (x.get('label') or '').lower() or
+             'toggle navigation' in (x.get('aria_label') or '').lower())]
+        visible = [x for x in inventory if x.get('visible') and x.get('enabled') and
+                   x.get('in_viewport') and x.get('hit_test_is_control_or_child')]
+        chosen = (preferred[0] if preferred else (visible[0] if visible else None))
+        if not chosen:
+            return {"status": "no_actionable_toggle_in_viewport" if count else "no_collapse_toggle_found",
+                    "toggle_count": count, "candidate_inventory": inventory}
+        button = candidates.nth(chosen["index"])
         before = await button.evaluate("""el => {
+          const r = el.getBoundingClientRect();
           const targetId = el.getAttribute('data-target') || el.getAttribute('href') ||
             (el.getAttribute('aria-controls') ? '#' + el.getAttribute('aria-controls') : '');
           const target = targetId ? document.querySelector(targetId) : null;
           return {tag: el.tagName, text: (el.innerText || el.getAttribute('aria-label') || '').trim().slice(0,100),
             aria_expanded: el.getAttribute('aria-expanded'), target_id: targetId,
             target_found: !!target, target_class: target ? target.className : null,
-            target_display: target ? getComputedStyle(target).display : null};
+            target_display: target ? getComputedStyle(target).display : null,
+            rect: {x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height)}};
         }""")
         try:
             await button.click(timeout=3000)
@@ -530,11 +564,12 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
             changed = (before.get("aria_expanded") != after.get("aria_expanded") or
                        before.get("target_class") != after.get("target_class") or
                        before.get("target_display") != after.get("target_display"))
-            return {"status": "clicked", "toggle_count": count, "before": before,
+            return {"status": "clicked", "toggle_count": count, "selected_index": chosen["index"],
+                    "candidate_inventory": inventory, "before": before,
                     "after": after, "observable_state_change": changed}
         except Exception as error:
-            return {"status": "click_failed", "toggle_count": count,
-                    "before": before, "error": str(error)[:240]}
+            return {"status": "click_failed", "toggle_count": count, "selected_index": chosen["index"],
+                    "candidate_inventory": inventory, "before": before, "error": str(error)[:500]}
     try:
         await page.goto(url, wait_until="domcontentloaded", timeout=30000)
         await page.wait_for_timeout(1000)
@@ -576,6 +611,57 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     }
     await guard_public_requests(context, network_audit)
     page = await context.new_page()
+    await context.add_init_script("""() => {
+      const state = window.__layoutAudit = {startedAt: performance.now(), mutations: [], resizes: [], observed: 0};
+      const seen = new WeakSet();
+      const round = value => Math.round(value * 10) / 10;
+      const describe = el => {
+        if (!(el instanceof Element)) return null;
+        const r = el.getBoundingClientRect();
+        return {tag: el.tagName, id: el.id || null, class: String(el.className || '').slice(0,180),
+          text: (el.innerText || el.textContent || '').trim().replace(/\\s+/g,' ').slice(0,100),
+          rect: {x: round(r.x), y: round(r.y + scrollY), width: round(r.width), height: round(r.height)},
+          html: el.outerHTML.slice(0,260)};
+      };
+      const ro = new ResizeObserver(entries => {
+        for (const entry of entries) {
+          const el = entry.target, box = entry.contentRect;
+          const size = {width: round(box.width), height: round(box.height)};
+          const prior = el.__layoutAuditPrior;
+          if (!prior || Math.abs(prior.height-size.height)>1 || Math.abs(prior.width-size.width)>1) {
+            if (state.resizes.length < 600) state.resizes.push({t: round(performance.now()-state.startedAt),
+              before: prior || null, after: size, element: describe(el)});
+          }
+          el.__layoutAuditPrior = size;
+        }
+      });
+      const observe = root => {
+        if (!(root instanceof Element)) return;
+        const nodes = [root, ...root.querySelectorAll('*')];
+        for (const el of nodes) if (!seen.has(el)) {
+          seen.add(el); state.observed++;
+          if (state.observed <= 2500) ro.observe(el);
+        }
+      };
+      const start = () => {
+        observe(document.documentElement);
+        const mo = new MutationObserver(records => {
+          for (const record of records) {
+            if (state.mutations.length < 600) state.mutations.push({t: round(performance.now()-state.startedAt),
+              type: record.type, attribute: record.attributeName || null,
+              target: describe(record.target instanceof Element ? record.target : record.target.parentElement),
+              added: Array.from(record.addedNodes).filter(n=>n instanceof Element).slice(0,8).map(describe),
+              removed: Array.from(record.removedNodes).filter(n=>n instanceof Element).slice(0,8).map(describe)});
+            for (const node of record.addedNodes) if (node instanceof Element) observe(node);
+          }
+        });
+        mo.observe(document.documentElement, {subtree:true, childList:true, attributes:true,
+          attributeFilter:['class','style','hidden','aria-expanded','src']});
+        state.observerStarted = true;
+      };
+      if (document.documentElement) start();
+      else document.addEventListener('DOMContentLoaded', start, {once:true});
+    }""")
     page.on("requestfailed", lambda request: _record_network_event(
         network_audit, "failed_requests", {
             "url": _safe_resource_ref(request.url),
@@ -678,6 +764,22 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     ))
     metrics["scroll_height_after_capture_px"] = final_height
     metrics["height_changed_during_capture"] = final_height != int(metrics["scrollHeight"])
+    metrics["layout_dom_audit"] = await page.evaluate("""() => {
+      const state = window.__layoutAudit || {};
+      const largest = Array.from(document.querySelectorAll('body *')).map(el => {
+        const r = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return {tag: el.tagName, id: el.id || null, class: String(el.className || '').slice(0,160),
+          text: (el.innerText || '').trim().replace(/\\s+/g,' ').slice(0,100),
+          y: Math.round(r.y + scrollY), width: Math.round(r.width), height: Math.round(r.height),
+          display: style.display, position: style.position, overflow: style.overflow};
+      }).filter(x => x.width > 0 && x.height > 20).sort((a,b) => b.height-a.height).slice(0,35);
+      return {observer_started: !!state.observerStarted, observed_element_count: state.observed || 0,
+        mutation_count: (state.mutations || []).length, resize_count: (state.resizes || []).length,
+        mutations: (state.mutations || []).slice(0,600), resizes: (state.resizes || []).slice(0,600),
+        largest_elements_at_end: largest,
+        note: 'Mutation/ResizeObserver diagnostic. Records are bounded and may include unrelated dynamic content; correlate timestamps and element geometry with the first height transition.'};
+    }""")
     metrics["desktop_height_drift"] = {
         "initial_height_px": int(metrics["scrollHeight"]),
         "prewarm_height_px": int((layout_stability.get("height_samples") or [{}])[-1].get("after_scroll_px") or metrics["scrollHeight"]),
