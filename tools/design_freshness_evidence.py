@@ -1,0 +1,203 @@
+"""Evidence collector for six-dimension website design-freshness review.
+
+This module measures observable DOM/CSS and viewport facts. It deliberately
+produces evidence inventories, not an age prediction, severity, or score.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from statistics import median
+
+
+DIMENSIONS = (
+    "visual_hierarchy_composition",
+    "typography",
+    "component_consistency",
+    "layout_conventions",
+    "color_visual_consistency",
+    "contemporary_presentation_patterns",
+)
+
+
+def _number(value):
+    match = re.search(r"-?\d+(?:\.\d+)?", str(value or ""))
+    return float(match.group(0)) if match else None
+
+
+def _style(item):
+    return item.get("computedStyle") or item.get("style") or item.get("parentStyle") or item
+
+
+def _box(item):
+    return item.get("box") or item.get("rendered") or {}
+
+
+def _viewport(snapshot):
+    return snapshot.get("viewport") or {}
+
+
+def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dict | None = None) -> dict:
+    """Return six independent evidence areas with explicit coverage and limits."""
+    dom_snapshots = dom_snapshots or {}
+    by_viewport = {}
+    observations = {name: [] for name in DIMENSIONS}
+
+    for viewport_name in ("desktop", "mobile"):
+        snapshot = dom_snapshots.get(viewport_name) or {}
+        headings = snapshot.get("headings") or []
+        blocks = snapshot.get("text_blocks") or []
+        links = snapshot.get("links") or []
+        navs = snapshot.get("navs") or []
+        sections = snapshot.get("sections") or []
+        images = snapshot.get("images") or []
+        controls = [item for item in links
+                    if str(item.get("tag") or "").upper() in
+                    {"A", "BUTTON", "INPUT", "TEXTAREA", "SELECT"}]
+        width = _number(_viewport(snapshot).get("width"))
+        doc_width = _number((snapshot.get("document") or {}).get("width"))
+        doc_height = _number((snapshot.get("document") or {}).get("height"))
+
+        font_sizes = [_number(_style(item).get("fontSize")) for item in headings + blocks]
+        font_sizes = [value for value in font_sizes if value and value > 0]
+        line_ratios = []
+        for item in blocks:
+            style = _style(item)
+            size, line = _number(style.get("fontSize")), _number(style.get("lineHeight"))
+            if size and line and size > 0:
+                line_ratios.append(round(line / size, 3))
+        families = Counter(
+            re.sub(r"""["']""", "", str(_style(item).get("fontFamily") or "").split(",")[0]).strip().casefold()
+            for item in headings + blocks if _style(item).get("fontFamily")
+        )
+        contrast = [_number(item.get("contrastRatio")) for item in blocks]
+        contrast = [value for value in contrast if value is not None]
+        nav_links = [link for nav in navs for link in (nav.get("links") or [])]
+        if not nav_links:
+            # Preserve evidence from non-semantic navigation rows.
+            rows = {}
+            for item in links:
+                box = _box(item)
+                if str(item.get("tag") or "").upper() == "A" and _number(box.get("y")) is not None:
+                    y = _number(box.get("y"))
+                    if y <= (width or 0) * 0.45:
+                        rows.setdefault(round(y / 20), []).append(item)
+            nav_links = max(rows.values(), key=len, default=[])
+        container_widths = [_number(_box(item).get("width")) for item in sections]
+        container_widths = [value for value in container_widths if value and value > 0]
+        control_styles = []
+        for item in controls:
+            style = _style(item)
+            control_styles.append({
+                "background": str(style.get("background") or style.get("backgroundColor") or "").strip().lower(),
+                "border": str(style.get("border") or "").strip().lower(),
+                "radius": str(style.get("borderRadius") or "").strip().lower(),
+                "shadow": str(style.get("boxShadow") or "").strip().lower(),
+                "padding": str(style.get("padding") or "").strip().lower(),
+            })
+        style_signatures = Counter(tuple(sorted(item.items())) for item in control_styles)
+        repeated_control_styles = max(style_signatures.values(), default=0)
+        image_boxes = [_box(item) for item in images]
+        rendered_images = sum(1 for box in image_boxes
+                              if (_number(box.get("width")) or 0) > 0 and (_number(box.get("height")) or 0) > 0)
+
+        viewport_data = {
+            "viewport_width": width,
+            "document_width": doc_width,
+            "document_height": doc_height,
+            "heading_count": len(headings),
+            "text_block_count": len(blocks),
+            "section_count": len(sections),
+            "navigation_link_count": len(nav_links),
+            "control_count": len(controls),
+            "rendered_image_count": rendered_images,
+            "font_size_sample_count": len(font_sizes),
+            "font_size_min_px": min(font_sizes) if font_sizes else None,
+            "font_size_median_px": round(median(font_sizes), 2) if font_sizes else None,
+            "font_size_max_px": max(font_sizes) if font_sizes else None,
+            "font_family_distribution": dict(families.most_common(8)),
+            "line_height_ratio_median": round(median(line_ratios), 3) if line_ratios else None,
+            "contrast_sample_count": len(contrast),
+            "contrast_below_4_5_count": sum(1 for value in contrast if value < 4.5),
+            "section_container_width_sample_count": len(container_widths),
+            "section_container_width_median_px": round(median(container_widths), 1) if container_widths else None,
+            "control_style_signature_count": len(style_signatures),
+            "most_common_control_style_share": round(repeated_control_styles / len(control_styles), 3) if control_styles else None,
+            "horizontal_overflow_px": max(0, (doc_width or 0) - (width or 0)) if width and doc_width else None,
+        }
+        by_viewport[viewport_name] = viewport_data
+
+        if len(headings) >= 2 and len(font_sizes) >= 6:
+            observations["visual_hierarchy_composition"].append({
+                "viewport": viewport_name,
+                "finding": "heading_and_body_typography_samples_available",
+                "evidence": f"{len(headings)} headings and {len(font_sizes)} measured text elements; font-size range {min(font_sizes):g}–{max(font_sizes):g}px.",
+                "measurements": {"heading_count": len(headings), "font_size_sample_count": len(font_sizes)},
+            })
+        if len(font_sizes) >= 6:
+            observations["typography"].append({
+                "viewport": viewport_name,
+                "finding": "computed_typography_sample",
+                "evidence": f"{len(font_sizes)} elements; median font size {median(font_sizes):.1f}px; {len(families)} first-choice font families.",
+                "measurements": {"font_sizes_px": font_sizes[:100], "font_families": dict(families)},
+            })
+        if len(control_styles) >= 3:
+            observations["component_consistency"].append({
+                "viewport": viewport_name,
+                "finding": "interactive_control_style_sample",
+                "evidence": f"{len(control_styles)} controls expose computed style signatures; most common signature covers {repeated_control_styles / len(control_styles):.0%}.",
+                "measurements": {"control_count": len(control_styles), "style_signature_count": len(style_signatures),
+                                 "most_common_style_share": round(repeated_control_styles / len(control_styles), 3)},
+            })
+        if width and doc_width:
+            observations["layout_conventions"].append({
+                "viewport": viewport_name,
+                "finding": "viewport_and_document_geometry",
+                "evidence": f"Viewport {width:g}px; document width {doc_width:g}px; horizontal overflow {max(0, doc_width-width):g}px.",
+                "measurements": {"viewport_width": width, "document_width": doc_width,
+                                 "horizontal_overflow_px": max(0, doc_width-width)},
+            })
+        if contrast:
+            observations["color_visual_consistency"].append({
+                "viewport": viewport_name,
+                "finding": "computed_text_contrast_sample",
+                "evidence": f"{len(contrast)} text blocks have computed contrast ratios; {sum(1 for value in contrast if value < 4.5)} are below 4.5:1.",
+                "measurements": {"contrast_sample_count": len(contrast),
+                                 "below_4_5_count": sum(1 for value in contrast if value < 4.5),
+                                 "minimum_contrast": min(contrast)},
+            })
+        if headings or nav_links or sections or rendered_images:
+            observations["contemporary_presentation_patterns"].append({
+                "viewport": viewport_name,
+                "finding": "page_presentation_inventory",
+                "evidence": f"Captured {len(headings)} headings, {len(nav_links)} navigation links, {len(sections)} section containers, and {rendered_images} rendered images.",
+                "measurements": {"headings": len(headings), "navigation_links": len(nav_links),
+                                 "sections": len(sections), "rendered_images": rendered_images},
+            })
+
+    dimensions = {}
+    for name in DIMENSIONS:
+        items = observations[name]
+        dimensions[name] = {
+            "status": "evidence_available" if items else "insufficient_evidence",
+            "observation_count": len(items),
+            "observations": items,
+        }
+    available = [name for name, value in dimensions.items() if value["status"] == "evidence_available"]
+    return {
+        "schema_version": "design_freshness_evidence_v1",
+        "status": "evidence_collected" if available else "insufficient_evidence",
+        "assessment": "not_scored",
+        "calibration": {"status": "not_calibrated", "human_labeled_reference_count": 0},
+        "dimension_count": len(DIMENSIONS),
+        "dimensions_with_evidence": len(available),
+        "dimensions": dimensions,
+        "by_viewport": by_viewport,
+        "capture_view_count": len((capture_metadata or {}).get("views") or []),
+        "evidence_sources": ["browser_dom", "computed_css", "desktop_mobile_geometry"],
+        "limits": (
+            "This collector inventories measurable design evidence; it does not infer design age, "
+            "freshness severity, aesthetic quality, or a numeric score. Modernity requires human-labeled "
+            "calibration and contextual visual review. Individual CSS choices are not inherently dated."
+        ),
+    }
