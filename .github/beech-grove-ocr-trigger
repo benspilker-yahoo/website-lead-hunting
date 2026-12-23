@@ -20,3 +20,4 @@ regional-ocr-compaction-regression-tested-run-2026-12-23T01:16Z
 fix-stale-seven-view-regression-test-for-12-view-protocol-2026-12-23T01:24Z
 fix-final-image-sentinel-12-view-protocol-2026-12-23T01:40Z
 hero-image-local-blip-captions-whole-and-panels-text-only-nim-no-image-payload-2026-12-23T02:22Z
+hero-caption-tests-brace-fix-and-relevance-decision-gate-2026-12-23T02:31Z
