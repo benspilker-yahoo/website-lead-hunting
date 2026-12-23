@@ -346,6 +346,24 @@ def main():
     with target_csv.open("w",encoding="utf-8",newline="") as h:
         w=csv.DictWriter(h,fieldnames=["business","location","website","human_label","human_review_note"])
         w.writeheader(); w.writerow(TARGET)
+    # Public-host validation is intentionally retained. Retry only transient DNS
+    # resolution failures; never bypass the evaluator's public-host safety check.
+    original_safe_url=capture.safe_url
+    def safe_url_with_dns_retry(value):
+        last_error=None
+        for attempt in range(3):
+            try:
+                return original_safe_url(value)
+            except ValueError as exc:
+                if "not publicly resolvable" not in str(exc):
+                    raise
+                last_error=exc
+                print(json.dumps({"event":"capture_dns_retry","attempt":attempt+1,
+                    "max_attempts":3,"host":urlsplit(value).hostname}),flush=True)
+                if attempt<2:
+                    time.sleep(2**(attempt+1))
+        raise last_error
+    capture.safe_url=safe_url_with_dns_retry
     asyncio.run(capture.capture_run(argparse.Namespace(targets_csv=target_csv,labels_csv=None,run_dir=run_dir,
         target_url=None,blind_identifiers=True)))
     ledger=run_dir/"CANDIDATE_LEDGER.jsonl"
