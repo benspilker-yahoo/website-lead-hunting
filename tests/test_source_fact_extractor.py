@@ -10,6 +10,7 @@ class ExtractorTests(unittest.TestCase):
         self.assertEqual(p.headings[0]["text"],"Garage Doors")
         self.assertIn("3175551212",p.contact["phones"])
         self.assertIn("info@example.com",p.contact["emails"])
+        self.assertIn("info@example.com",p.contact["emails"])
         self.assertEqual(len(p.forms),1)
         self.assertGreaterEqual(len(p.images),3)
         self.assertEqual(p.images[0]["url"],"https://example.com/hero.jpg")
