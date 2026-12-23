@@ -15,6 +15,14 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(design["evidence_gate"]["reason"],
                          "no_affirmative_modern_design_evidence")
 
+    def test_generic_clean_label_without_evidence_becomes_uncertain(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        replicate["factors"]["readability"]["evidence"] = "Evidence packet contained no positive cue."
+        apply_evidence_gates([replicate], {})
+        self.assertEqual(replicate["factors"]["readability"]["state"], "uncertain")
+        self.assertEqual(replicate["factors"]["readability"]["evidence_gate"]["reason"],
+                         "clean_result_without_cue_level_evidence")
+
     def test_image_quality_proxy_metrics_do_not_establish_quality(self):
         replicate = {"replicate": 1, "factors": self.factors()}
         apply_evidence_gates([replicate], {"image_region_metrics": {
@@ -33,6 +41,8 @@ class EvidenceAwareScoringTests(unittest.TestCase):
 
     def test_score_is_withheld_when_any_required_factor_is_unassessed(self):
         replicate = {"replicate": 1, "factors": self.factors()}
+        replicate["factors"]["interactions"]["state"] = "not_applicable"
+        replicate["factors"]["interactions"]["severity"] = None
         apply_evidence_gates([replicate], {})
         result = score_replicate(replicate,
             {"hero_imagery":50,"image_quality":50,"design_freshness":60,"readability":50,
