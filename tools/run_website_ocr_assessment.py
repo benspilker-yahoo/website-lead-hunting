@@ -363,6 +363,31 @@ def main():
         screenshot_dir,packet,candidate.get("business_name") or TARGET["business"])
     packet["hero_visual_evidence"]=hero_visual_evidence
     derived_signals["hero_visual_evidence"]=hero_visual_evidence
+    # Fetch original DOM assets and analyze full-resolution bytes locally. The module
+    # validates public hosts and every redirect, enforces size limits, and never
+    # attaches image bytes to the text-only NIM request.
+    from local_image_asset_evidence import collect_local_image_asset_evidence
+    local_asset_evidence=collect_local_image_asset_evidence(
+        packet.get("browser_dom_ground_truth") or {},
+        screenshot_dir/"local-image-assets",
+        candidate.get("business_name") or TARGET["business"],
+        candidate.get("location") or TARGET["location"])
+    packet["local_image_asset_evidence"]=local_asset_evidence
+    derived_signals["local_image_asset_evidence"]={
+        "status":local_asset_evidence["status"],
+        "candidate_count":local_asset_evidence["candidate_count"],
+        "unique_asset_count":local_asset_evidence["unique_asset_count"],
+        "duplicate_content_count":local_asset_evidence["duplicate_content_count"],
+        "retrieval_error_count":local_asset_evidence["retrieval_error_count"],
+        "assets":[{"asset_id":item["asset_id"],"alt":item["alt"],
+                   "caption":item["semantic_subject_evidence"]["caption"],
+                   "caption_status":item["semantic_subject_evidence"]["caption_status"],
+                   "technical_quality_screening":item["technical_quality_screening"],
+                   "aesthetic_screening":item["aesthetic_screening"]}
+                  for item in local_asset_evidence["assets"][:30]],
+        "captioner":local_asset_evidence["captioner"],
+        "image_bytes_sent_to_nim":False,
+        "limits":local_asset_evidence["limits"]}
     structural_checks=ocr_rubric.collect_structural_evidence(final_url)
     packet["ocr_structural_checks"]=structural_checks
     mobile_dom=(packet.get("browser_dom_ground_truth") or {}).get("mobile") or {}
