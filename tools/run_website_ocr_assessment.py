@@ -155,7 +155,8 @@ def derive_visual_signals(screenshot_dir,packet):
     hero_flat=any(region["cv"]["dominant_quantized_color_share"]>=0.94 and region["cv"]["edge_density"]<0.01
                   for region in hero_regions)
     hero_placeholder_state="no" if hero_regions and not hero_flat else "yes" if hero_flat else "not_visible"
-    signals["image_region_metrics"]={"status":"measured" if image_regions else "no_regions_mapped",\n        "mapping_diagnostics":mapping_diagnostics,
+    signals["image_region_metrics"]={"status":"measured" if image_regions else "no_regions_mapped",
+        "mapping_diagnostics":mapping_diagnostics,
         "region_count":len(image_regions),"regions":image_regions[:80],
         "site_median_sharpness_proxy":round(median_sharpness,2),
         "quality_review_candidates":quality_candidates,
