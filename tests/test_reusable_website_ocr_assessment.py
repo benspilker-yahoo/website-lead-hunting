@@ -18,6 +18,16 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertNotIn('host!="', source)
         self.assertTrue(any(isinstance(node, ast.FunctionDef) and node.name == "main" for node in tree.body))
 
+    def test_runner_integrates_uncalibrated_six_dimension_design_evidence(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("collect_design_freshness_evidence", source)
+        self.assertIn('packet["design_freshness_evidence"]', source)
+        self.assertIn('"design_freshness_evidence":design_freshness_evidence', source)
+        self.assertIn("collector is uncalibrated", source)
+        scoring = (ROOT / "tools" / "evidence_aware_scoring.py").read_text(encoding="utf-8")
+        self.assertIn('"status") == "validated"', scoring)
+        self.assertIn("no_affirmative_modern_design_evidence", scoring)
+
     def test_runner_preserves_twelve_view_and_text_only_contract(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("Twelve-view evidence coverage failed", source)
