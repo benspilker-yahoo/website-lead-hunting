@@ -1,0 +1,79 @@
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+from local_image_asset_evidence import collect_local_image_asset_evidence
+
+
+def png_bytes():
+    image = Image.new("RGB", (320, 180), (80, 120, 160))
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+class LocalImageAssetEvidenceTests(unittest.TestCase):
+    def dom(self):
+        return {
+            "desktop": {"images": [
+                {"src": "https://cdn.example.test/photo.png?size=large", "alt": "service photo",
+                 "naturalWidth": 320, "naturalHeight": 180,
+                 "rendered": {"width": 640, "height": 360}},
+                {"src": "https://cdn.example.test/photo.png?size=large", "alt": "same photo",
+                 "naturalWidth": 320, "naturalHeight": 180,
+                 "rendered": {"width": 320, "height": 180}},
+            ]},
+            "mobile": {"images": [
+                {"src": "https://cdn.example.test/copy.png", "alt": "mobile duplicate",
+                 "naturalWidth": 320, "naturalHeight": 180,
+                 "rendered": {"width": 300, "height": 169}},
+            ]},
+        }
+
+    @patch("local_image_asset_evidence._fetch_image")
+    def test_fetches_full_asset_deduplicates_content_and_records_upscale(self, fetch):
+        payload = png_bytes()
+        fetch.return_value = (payload, "image/png", "https://cdn.example.test/photo.png")
+        with tempfile.TemporaryDirectory() as temp:
+            result = collect_local_image_asset_evidence(
+                self.dom(), Path(temp) / "assets", "Example Services", "Indianapolis",
+                captioner=lambda image: "a technician repairing equipment")
+            self.assertEqual(result["unique_asset_count"], 1)
+            self.assertEqual(result["duplicate_content_count"], 1)
+            asset = result["assets"][0]
+            self.assertEqual(asset["natural_dimensions_px"], {"width": 320, "height": 180})
+            self.assertEqual(asset["upscale_ratio"]["width"], 2.0)
+            self.assertEqual(asset["semantic_subject_evidence"]["caption_status"], "complete")
+            self.assertEqual(result["captioner"]["image_bytes_sent_to_nim"], False)
+            self.assertTrue((Path(temp) / asset["local_file"]).is_file())
+
+    @patch("local_image_asset_evidence._fetch_image")
+    def test_retrieval_failure_is_an_evidence_gap_not_a_clean_result(self, fetch):
+        fetch.side_effect = TimeoutError("test timeout")
+        with tempfile.TemporaryDirectory() as temp:
+            result = collect_local_image_asset_evidence(
+                self.dom(), Path(temp) / "assets", captioner=lambda image: "photo")
+            self.assertEqual(result["unique_asset_count"], 0)
+            self.assertEqual(result["status"], "no_assets_retrieved")
+            self.assertGreater(result["retrieval_error_count"], 0)
+
+    @patch("local_image_asset_evidence._fetch_image")
+    def test_semantic_and_aesthetic_paths_are_separate(self, fetch):
+        fetch.return_value = (png_bytes(), "image/png", "https://cdn.example.test/photo.png")
+        with tempfile.TemporaryDirectory() as temp:
+            result = collect_local_image_asset_evidence(
+                self.dom(), Path(temp) / "assets", "Roofing contractor",
+                captioner=lambda image: "a house with a roof")
+            asset = result["assets"][0]
+            self.assertIn("caption", asset["semantic_subject_evidence"])
+            self.assertEqual(asset["aesthetic_screening"]["status"], "descriptive_metrics_only")
+            self.assertIn("do not establish aesthetic quality",
+                          asset["aesthetic_screening"]["note"])
+
+
+if __name__ == "__main__":
+    unittest.main()
