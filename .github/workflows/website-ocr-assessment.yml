@@ -67,7 +67,6 @@ jobs:
       - name: Capture and assess supplied public website
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-        env:
           SITE_URL: ${{ inputs.url || 'https://lawsonflooringin.com/' }}
           BUSINESS_NAME: ${{ inputs.business || 'Lawson Flooring' }}
           SITE_LOCATION: ${{ inputs.location || 'Noblesville, Indiana' }}
