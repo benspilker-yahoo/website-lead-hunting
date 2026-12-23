@@ -8,7 +8,7 @@ from nine_site_twelve_view_adapter import (
     VIEWS, SCHEMA_VERSION, sha256, safe_http_url,
     PRIMARY_VIEWPORT_VIEWS, BOTTOM_DETAIL_VIEWS, DERIVED_ONLY_VIEWS,
     OCR_INPUT_VIEWS, _prepare_pilot_evidence, _safe_resource_ref, _scroll_positions,
-    _scroll_position_for_fraction,
+    _scroll_position_for_fraction, _select_visible_navigation_candidate,
 )
 
 
@@ -187,3 +187,31 @@ def test_capture_positions_are_recomputed_from_latest_height():
     assert _scroll_position_for_fraction(4854, 900, 0.34) == 1344
     assert _scroll_position_for_fraction(4854, 900, 1.0) == 3954
     assert _scroll_position_for_fraction(844, 900, 0.68) == 0
+
+
+def test_navigation_selection_uses_visible_measured_geometry_not_accessible_label():
+    inventory = [
+        {"index": 0, "label": "X", "rect": {"x": 0, "y": 0, "width": 0, "height": 0},
+         "visible": True, "enabled": True, "in_viewport": False, "center_in_viewport": False,
+         "pointer_events": "auto", "hit_test_is_control_or_child": False},
+        {"index": 1, "label": "Toggle navigation", "rect": {"x": 1300, "y": 20, "width": 40, "height": 32},
+         "visible": False, "enabled": True, "in_viewport": True, "center_in_viewport": True,
+         "pointer_events": "auto", "hit_test_is_control_or_child": True},
+        {"index": 2, "label": "Menu", "rect": {"x": 1100, "y": 20, "width": 48, "height": 40},
+         "visible": True, "enabled": True, "in_viewport": True, "center_in_viewport": True,
+         "pointer_events": "auto", "hit_test_is_control_or_child": True},
+    ]
+    chosen = _select_visible_navigation_candidate(inventory)
+    assert chosen["index"] == 2
+
+
+def test_navigation_selection_rejects_occluded_or_zero_size_controls():
+    inventory = [
+        {"index": 0, "rect": {"x": 100, "y": 10, "width": 40, "height": 30},
+         "visible": True, "enabled": True, "in_viewport": True, "center_in_viewport": True,
+         "pointer_events": "auto", "hit_test_is_control_or_child": False},
+        {"index": 1, "rect": {"x": 100, "y": 10, "width": 0, "height": 30},
+         "visible": True, "enabled": True, "in_viewport": True, "center_in_viewport": True,
+         "pointer_events": "auto", "hit_test_is_control_or_child": True},
+    ]
+    assert _select_visible_navigation_candidate(inventory) is None
