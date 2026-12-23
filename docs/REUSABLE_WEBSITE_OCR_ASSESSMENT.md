@@ -29,6 +29,10 @@ Run **Reusable website OCR assessment** using workflow dispatch. Supply the URL 
 - HTTP/HTTPS public URLs only; host resolution and browser requests are checked against public IP space, including redirects and embedded resources.
 - The twelve capture views are hashed and recorded in `capture-manifest.json`.
 - OCR, DOM, computed styles, mobile geometry, image-region CV metrics, and locally generated image captions are retained in evidence artifacts.
+- Original DOM image assets are retrieved locally with public-host and redirect validation, a 12 MiB per-asset limit, content-hash deduplication, and explicit retrieval-gap records. Original image bytes never enter NIM requests.
+- Technical quality screening uses full-resolution local assets and records dimensions, upscaling, sharpness, edge density, brightness, saturation, and color concentration as uncalibrated proxies.
+- Semantic subject evidence is kept separate (local caption, alt text, business/location context); captions are clues for review, not verified relevance judgments.
+- Aesthetic screening is kept separate and descriptive only; no aesthetic rating or factor severity is inferred from brightness, saturation, or edge metrics.
 - Screenshot and image bytes remain local to the runner. NIM receives text-only evidence; no image payload is attached.
 - Artifacts include `evidence-full.json`, `audit.json`, per-replicate diagnostics, `question-parity.json`, `summary.md`, and the final report.
 - Up to three independent NIM replicates are supported.
@@ -37,7 +41,8 @@ Run **Reusable website OCR assessment** using workflow dispatch. Supply the URL 
 
 - A factor is not scoreable merely because the model returned a severity. Missing factors, `uncertain`, and `not_applicable` states remain explicit.
 - A clean `design_freshness=none` requires affirmative, calibrated modern-design evidence across independent areas. No dated cue observed is not proof of a current design.
-- `image_quality` remains uncertain until local image-quality measurements are calibrated against labeled examples; sharpness, upscaling, edge and color metrics are screening proxies.
+- `image_quality` remains uncertain until full-resolution local image-quality measurements are calibrated against labeled examples; sharpness, upscaling, edge and color metrics remain screening proxies.
+- Semantic relevance and aesthetic quality are independent evidence dimensions and do not inherit technical-quality findings.
 - The aggregate diagnostic score is withheld unless all seven required factors have sufficient evidence. A partial diagnostic may be retained for transparency, but is not an overall score or verdict.
 - This does not claim equivalence to the unavailable screenshot/vision production evaluator. No v25 factor weights are changed.
 
