@@ -359,6 +359,13 @@ def main():
     packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name"),
         "capture_metadata":manifest,"evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False})
     derived_signals=derive_visual_signals(screenshot_dir,packet)
+    # Six-dimension evidence inventory; explicitly not a freshness classifier.
+    from design_freshness_evidence import collect_design_freshness_evidence
+    design_freshness_evidence=collect_design_freshness_evidence(
+        packet.get("browser_dom_ground_truth") or {},
+        packet.get("capture_metadata") or {})
+    packet["design_freshness_evidence"]=design_freshness_evidence
+    derived_signals["design_freshness_evidence"]=design_freshness_evidence
     hero_visual_evidence=hero_imagery_evidence.collect_hero_visual_evidence(
         screenshot_dir,packet,candidate.get("business_name") or TARGET["business"])
     packet["hero_visual_evidence"]=hero_visual_evidence
@@ -430,6 +437,12 @@ def main():
             "Evaluate overall visual age, typography/branding, navigation/controls, section presentation, color/surface treatment, "
             "and consistency, but do not require three decorative legacy effects. A zero must be supported by observable current "
             "design signals; lack of visual evidence is NOT_VISIBLE, not NO. "
+            "The packet includes design_freshness_evidence with six independent dimensions: visual hierarchy/composition, typography, "
+            "component consistency, layout conventions, color/visual consistency, and contemporary presentation patterns. "
+            "Treat it as a measured evidence inventory, not a design-age verdict. Use only listed DOM/CSS/viewport observations; "
+            "no individual CSS choice is inherently dated. Keep missing dimensions uncertain. A nonzero freshness severity requires "
+            "multiple contextual, independent positive observations; a clean result requires affirmative calibrated evidence. "
+            "The collector is uncalibrated and must not itself produce a design_freshness severity or make scoring eligible. "
             "Answer every cue ID in the active OCR rubric exactly once; cite only the twelve exact view keys. "
             "The DOM packet now includes computed fontFamily, fontSize, contrastRatio, background, border, borderRadius, boxShadow, padding and margin. "
             "Use those measured properties to assess typography, navigation styling, section treatment, visual consistency and text contrast. "
@@ -834,7 +847,9 @@ def main():
         "uncertain_factors":uncertain_factors,"replicates":replicates,
         "evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
         "nim_request_count":len(REQUEST_LOG),"nim_requests":REQUEST_LOG,
-        "derived_visual_signals":derived_signals,"ocr_structural_checks":structural_checks,
+        "derived_visual_signals":derived_signals,
+        "design_freshness_evidence":design_freshness_evidence,
+        "ocr_structural_checks":structural_checks,
         "captured_views":list(VIEWS),"capture_view_count":len(VIEWS),
         "capture_coverage":manifest.get("capture_coverage"),
         "question_parity":{"status":question_parity["comparison_status"],
