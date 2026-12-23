@@ -1,2 +1,2 @@
-Run Lawson-only repeatability pilot with iframe readiness, Bootstrap candidate hit-testing, and DOM/ResizeObserver height-drift attribution. No NIM, no cohort expansion.
-Desktop navbar selector correction and 85px DOM mutation/resize audit: 2026-12-23T18:10Z
+Run Lawson-only repeatability pilot with verified MutationObserver/ResizeObserver installation, geometry-only visible navbar toggle selection, and 85px height-drift attribution. No NIM, no cohort expansion.
+Observer IIFE/installation verification and center-point hit-test selector correction: 2026-12-23T18:25Z
