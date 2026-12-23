@@ -37,6 +37,22 @@ Run **Reusable website OCR assessment** using workflow dispatch. Supply the URL 
 - Artifacts include `evidence-full.json`, `audit.json`, per-replicate diagnostics, `question-parity.json`, `summary.md`, and the final report.
 - Up to three independent NIM replicates are supported.
 
+## Design-freshness evidence collection
+
+The runner now emits `design_freshness_evidence`, a six-dimension evidence inventory:
+- Visual hierarchy and composition
+- Typography
+- Component consistency
+- Layout conventions and desktop/mobile geometry
+- Color and visual consistency (including measured text-contrast samples)
+- Contemporary presentation-pattern inventory
+
+The collector records DOM/computed-style measurements, viewport geometry, sample counts, and evidence notes independently by desktop/mobile viewport. Missing samples remain `insufficient_evidence`. It does not infer a site's age, assign freshness severity, judge aesthetics, or produce a numeric freshness score. A single CSS choice is never treated as inherently dated.
+
+The inventory is passed in the text-only evidence packet and retained in `evidence-full.json` and the final report. It is explicitly marked `not_calibrated`; the existing evidence-aware scoring gate remains in force. No design-freshness factor can become scoreable from this collector alone.
+
+Calibration is a separate next stage: create a human-reviewed reference set spanning clearly dated, contemporary, traditional-but-maintained, minimalist, and inconsistent/recently redesigned sites; record dimension-level labels and supporting observations; then compare automated assessments against those labels before changing any production scoring gate.
+
 ## Evidence-aware scoring
 
 - A factor is not scoreable merely because the model returned a severity. Missing factors, `uncertain`, and `not_applicable` states remain explicit.
