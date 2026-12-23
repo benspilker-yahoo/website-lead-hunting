@@ -73,14 +73,7 @@ jobs:
           SITE_LOCATION: ${{ inputs.location || 'Noblesville, Indiana' }}
           REPLICATE_COUNT: ${{ inputs.replicates || '3' }}
         run: |
-          python tools/run_website_ocr_assessment.py \\
-            --url "$SITE_URL" \\
-            --business "$BUSINESS_NAME" \\
-            --location "$SITE_LOCATION" \\
-            --replicates "$REPLICATE_COUNT" \\
-            --run-dir website-ocr-artifacts/capture \\
-            --output website-ocr-artifacts/report.json \\
-            --evaluator-root evaluator-v25
+          python tools/run_website_ocr_assessment.py --url "$SITE_URL" --business "$BUSINESS_NAME" --location "$SITE_LOCATION" --replicates "$REPLICATE_COUNT" --run-dir website-ocr-artifacts/capture --output website-ocr-artifacts/report.json --evaluator-root evaluator-v25
       - name: Upload website assessment
         if: always()
         uses: actions/upload-artifact@v6
