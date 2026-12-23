@@ -59,11 +59,13 @@ jobs:
           python -m py_compile tools/nim_text_evidence_adapter.py
           python -m py_compile tools/nim_hero_imagery_evidence.py
           python -m py_compile tools/nim_ocr_text_rubric_v1.py
+          python -m py_compile tools/build_evidence_gap_matrix.py
           python -m py_compile evaluator-v25/tools/nim_visual_review.py
           python -m py_compile evaluator-v25/tools/visual_factor_scoring.py
           python -m py_compile evaluator-v25/tools/run_nim_visual_review.py
           python -m unittest tests.test_nim_hero_imagery_evidence
           python -m unittest tests.test_nine_site_twelve_view_adapter
+          python -m unittest tests.test_evidence_gap_matrix
       - name: Capture and assess supplied public website
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
@@ -80,6 +82,14 @@ jobs:
             --run-dir website-ocr-artifacts/capture \
             --output website-ocr-artifacts/report.json \
             --evaluator-root evaluator-v25
+      - name: Build evidence-gap matrix and non-activating interaction audit
+        if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
+        env:
+          SITE_URL: ${{ inputs.url || 'https://lawsonflooringin.com/' }}
+        run: |
+          python tools/build_evidence_gap_matrix.py \
+            --artifact-dir website-ocr-artifacts \
+            --url "$SITE_URL"
       - name: Upload website assessment
         if: always()
         uses: actions/upload-artifact@v6
