@@ -1,0 +1,82 @@
+name: Nine-site twelve-view capture and OCR
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_url:
+        description: "Optional single-site URL for a controlled parity pilot; blank captures the verified nine-site cohort"
+        required: false
+        type: string
+      audit_version:
+        description: "Versioned audit folder"
+        required: true
+        default: "2026-12-23-v2"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  capture-ocr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+      options: --user root
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check out verified private nine-site cohort
+        if: \${{ inputs.site_url == '' }}
+        uses: actions/checkout@v5
+        with:
+          repository: benspilker-yahoo/website-lead-hunting-operations
+          ref: duckai-chatgpt
+          token: \${{ secrets.PRIVATE_RESULTS_TOKEN }}
+          persist-credentials: false
+          path: private-results
+      - name: Install Python and OCR dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          apt-get update
+          apt-get install -y --no-install-recommends tesseract-ocr
+      - name: Run capture/OCR contract tests
+        env:
+          PYTHONPATH: tools
+        run: python -m pytest -q tests/test_nine_site_twelve_view_adapter.py
+      - name: Capture and OCR selected site or verified cohort
+        env:
+          SITE_URL: \${{ inputs.site_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/nine-site-evidence
+          if [[ -n "$SITE_URL" ]]; then
+            python tools/nine_site_twelve_view_adapter.py --url "$SITE_URL" \\
+              --business "single-site parity pilot" \\
+              --output-dir "artifacts/nine-site-evidence/single-site"
+          else
+            python - <<'PY'
+          import csv, subprocess
+          from pathlib import Path
+          source = Path("private-results/config/duckai_verified_9site_calibration.csv")
+          if not source.exists():
+              raise SystemExit("Verified cohort source is not available in this checkout.")
+          with source.open(encoding="utf-8-sig", newline="") as f:
+              rows = list(csv.DictReader(f))
+          if len(rows) != 9:
+              raise SystemExit(f"Expected exactly 9 cohort rows, found {len(rows)}")
+          for i, row in enumerate(rows, 1):
+              url = row.get("website", "").strip()
+              business = row.get("business", "").strip()
+              if not url:
+                  raise SystemExit(f"Missing website URL in cohort row {i}")
+              out = Path("artifacts/nine-site-evidence") / f"{i:02d}"
+              subprocess.run(["python", "tools/nine_site_twelve_view_adapter.py",
+                  "--url", url, "--business", business, "--output-dir", str(out)], check=True)
+          PY
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nine-site-twelve-view-ocr-\${{ github.run_id }}
+          path: artifacts/nine-site-evidence/
+          if-no-files-found: error
+          retention-days: 7
