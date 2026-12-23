@@ -15,6 +15,7 @@ import socket
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
+from statistics import mean
 
 from PIL import Image
 from playwright.async_api import async_playwright
@@ -31,7 +32,235 @@ VIEWPORTS = {
     "desktop": {"width": 1440, "height": 900},
     "mobile": {"width": 390, "height": 844},
 }
+
 SCHEMA_VERSION = "nine-site-twelve-view-capture-v1"
+
+PRIMARY_VIEWPORT_VIEWS = (
+    "desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
+    "mobile_top", "mobile_mid", "mobile_lower", "mobile_bottom",
+)
+BOTTOM_DETAIL_VIEWS = ("desktop_bottom_text_detail", "mobile_bottom_text_detail")
+DERIVED_ONLY_VIEWS = ("desktop_scroll_sequence", "mobile_scroll_sequence")
+OCR_INPUT_VIEWS = PRIMARY_VIEWPORT_VIEWS + BOTTOM_DETAIL_VIEWS
+REGION_LABELS = (
+    "viewport_top_band", "viewport_upper_middle_band",
+    "viewport_lower_middle_band", "viewport_bottom_band",
+)
+
+
+def _confidence_summary(words: list[dict]) -> dict:
+    values = [float(word["confidence"]) for word in words
+              if isinstance(word, dict) and word.get("confidence") is not None]
+    return {
+        "word_count": len(values),
+        "mean_confidence": round(mean(values), 1) if values else None,
+        "low_confidence_word_count_lt_50": sum(value < 50 for value in values),
+        "high_confidence_word_count_ge_80": sum(value >= 80 for value in values),
+        "low_confidence_share": round(sum(value < 50 for value in values) / len(values), 3)
+            if values else None,
+    }
+
+
+def _add_document_coordinates(record: dict, offset_y: int) -> None:
+    """Retain screenshot-local boxes and add page-document coordinates."""
+    record["document_offset_y_px"] = int(offset_y)
+    for word in record.get("ocr_words") or []:
+        box = word.get("box_px") or [0, 0, 0, 0]
+        if len(box) == 4:
+            word["viewport_box_px"] = list(box)
+            word["document_box_px"] = [int(box[0]), int(box[1]) + offset_y,
+                                       int(box[2]), int(box[3])]
+            word["document_y_px"] = int(box[1]) + offset_y
+    for crop in record.get("regional_crops") or []:
+        for word in crop.get("ocr_words") or []:
+            box = word.get("box_px") or [0, 0, 0, 0]
+            if len(box) == 4:
+                word["viewport_box_px"] = list(box)
+                word["document_box_px"] = [int(box[0]), int(box[1]) + offset_y,
+                                           int(box[2]), int(box[3])]
+                word["document_y_px"] = int(box[1]) + offset_y
+
+
+def _mobile_layout_geometry(snapshot: dict) -> dict:
+    viewport = snapshot.get("viewport") or {}
+    document = snapshot.get("document") or {}
+    width = int(viewport.get("width") or 0)
+    height = int(viewport.get("height") or 0)
+    document_width = int(document.get("width") or 0)
+    links = [item for item in (snapshot.get("links") or [])
+             if str(item.get("tag") or "").upper() in {"A", "BUTTON"}]
+    target_measurements = []
+    for item in links:
+        box = item.get("box") or {}
+        w, h = int(box.get("width") or 0), int(box.get("height") or 0)
+        target_measurements.append({
+            "tag": item.get("tag"), "text": str(item.get("text") or "")[:100],
+            "box": box, "below_44px_width_or_height": bool(w < 44 or h < 44),
+        })
+    content_boxes = []
+    for group_name in ("headings", "text_blocks", "sections"):
+        for item in snapshot.get(group_name) or []:
+            box = item.get("box") or {}
+            if box:
+                content_boxes.append({
+                    "source": group_name, "tag": item.get("tag"),
+                    "text": str(item.get("text") or "")[:120], "box": box,
+                })
+    return {
+        "status": "measured" if width and document_width else "incomplete",
+        "viewport_px": {"width": width, "height": height},
+        "document_px": {"width": document_width, "height": int(document.get("height") or 0)},
+        "horizontal_overflow_px": max(0, document_width - width),
+        "content_box_count": len(content_boxes),
+        "content_boxes": content_boxes[:80],
+        "interactive_target_count": len(target_measurements),
+        "interactive_targets_below_44px_width_or_height": sum(
+            item["below_44px_width_or_height"] for item in target_measurements),
+        "interactive_targets": target_measurements[:80],
+        "measurement_note": (
+            "Geometry only. The 44px comparison is a descriptive target-size check, "
+            "not a complete WCAG conformance determination."
+        ),
+    }
+
+
+def _prepare_pilot_evidence(packet: dict, audit: dict, manifest: dict,
+                            output_dir: Path) -> dict:
+    """Apply Lawson-pilot OCR selection, provenance, and structural measurements."""
+    packet["evidence_mode"] = "text_only_ocr_dom_cv_no_image_payloads"
+    packet["screenshots_sent_to_nim"] = False
+    packet["capture_view_inventory"] = list(VIEWS)
+    packet["views"] = packet.get("views") or {}
+
+    capture_records = {}
+    for device in ("desktop", "mobile"):
+        for item in (manifest.get(device) or {}).get("captures") or []:
+            capture_records[item.get("view")] = item
+    scroll_by_view = {
+        name: int((capture_records.get(name) or {}).get("scroll_y_px") or 0)
+        for name in PRIMARY_VIEWPORT_VIEWS
+    }
+
+    confidence_by_view = {}
+    for name in OCR_INPUT_VIEWS:
+        record = packet["views"].get(name)
+        if not isinstance(record, dict):
+            raise RuntimeError(f"Missing OCR evidence record for {name}")
+        raw_words = [item for item in (record.get("ocr_words") or [])
+                     if isinstance(item, dict)]
+        primary_words = [item for item in raw_words if item.get("ocr_pass") == "psm11"]
+        alternate_words = [item for item in raw_words if item.get("ocr_pass") == "psm6"]
+        record["raw_combined_ocr_word_count"] = record.get("ocr_word_count", len(raw_words))
+        record["ocr_pass_selection"] = {
+            "primary": "psm11",
+            "secondary_retained_for_audit_only": "psm6",
+            "reason": (
+                "The full-frame PSM6 pass added substantially more low-confidence tokens "
+                "on this pilot. PSM11 is the canonical full-frame transcript; crop-level "
+                "PSM6 remains available separately."
+            ),
+        }
+        record["alternate_ocr_pass"] = _confidence_summary(alternate_words)
+        record["alternate_ocr_words"] = alternate_words[:140]
+        record["ocr_words"] = primary_words
+        record["ocr_text"] = " ".join(str(item.get("text") or "") for item in primary_words)[:6000]
+        record["ocr_word_count"] = len(primary_words)
+        record["ocr_mean_confidence"] = _confidence_summary(primary_words)["mean_confidence"]
+        record["ocr_quality"] = _confidence_summary(primary_words)
+        record["ocr_passes"] = ["psm11_primary_full_frame", "psm6_regional_crops"]
+
+        dimensions = record.get("dimensions_px") or [0, 0]
+        height = int(dimensions[1] if len(dimensions) > 1 else 0)
+        if name in PRIMARY_VIEWPORT_VIEWS:
+            offset_y = scroll_by_view[name]
+            for index, crop in enumerate(record.get("regional_crops") or []):
+                crop["crop_id"] = REGION_LABELS[min(index, len(REGION_LABELS) - 1)]
+                crop["region_type"] = "fixed_viewport_band_not_semantic_element"
+                crop["overlap_policy"] = (
+                    "Intentional overlapping viewport bands. Labels describe image coordinates, "
+                    "not inferred page semantics."
+                )
+            confidence_by_view[name] = record["ocr_quality"]
+        else:
+            parent = name.replace("_text_detail", "")
+            parent_scroll = scroll_by_view.get(parent, 0)
+            offset_y = parent_scroll + round(height * (0.58 / 0.42))
+            # The detail image is the lower 42% of its parent viewport. Its single
+            # full-frame OCR region is more honest than reusing header/hero labels.
+            record["regional_crops"] = [{
+                "crop_id": "bottom_detail_full_frame",
+                "parent_view": parent,
+                "bounds_px": [0, 0, int(dimensions[0]), height],
+                "region_type": "derived_bottom_detail",
+                "ocr_word_count": len(primary_words),
+                "ocr_mean_confidence": record["ocr_mean_confidence"] or 0,
+                "ocr_text": record["ocr_text"][:3500],
+                "ocr_words": primary_words[:180],
+            }]
+            record["regional_crop_count"] = 1
+            confidence_by_view[name] = record["ocr_quality"]
+        record["document_offset_y_px"] = offset_y
+        _add_document_coordinates(record, offset_y)
+
+    for name in DERIVED_ONLY_VIEWS:
+        path = output_dir / f"{name}.jpg"
+        with Image.open(path) as image:
+            width, height = image.size
+        packet["views"][name] = {
+            "view": name, "dimensions_px": [width, height],
+            "ocr_status": "excluded_derived_contact_sheet",
+            "source_views": [
+                name.replace("_scroll_sequence", "_top"),
+                name.replace("_scroll_sequence", "_mid"),
+                name.replace("_scroll_sequence", "_lower"),
+                name.replace("_scroll_sequence", "_bottom"),
+            ],
+            "ocr_text": "", "ocr_word_count": 0, "ocr_words": [],
+            "ocr_mean_confidence": None, "regional_crop_count": 0,
+            "regional_crops": [],
+            "limits": (
+                "Derived 2x2 contact sheet retained for human visual review only. "
+                "It is not OCR-processed because downscaled repeated panels created "
+                "low-confidence duplicate text."
+            ),
+        }
+
+    all_primary_words = [
+        word for name in PRIMARY_VIEWPORT_VIEWS
+        for word in (packet["views"][name].get("ocr_words") or [])
+    ]
+    aggregate_quality = _confidence_summary(all_primary_words)
+    packet["ocr_structural_checks"] = {
+        "status": "measured",
+        "primary_view_count": len(PRIMARY_VIEWPORT_VIEWS),
+        "bottom_detail_view_count": len(BOTTOM_DETAIL_VIEWS),
+        "derived_contact_sheets_excluded_from_ocr": list(DERIVED_ONLY_VIEWS),
+        "all_primary_views_present": all(name in packet["views"] for name in PRIMARY_VIEWPORT_VIEWS),
+        "primary_full_frame_ocr_pass": "psm11",
+        "secondary_full_frame_pass": "psm6 retained in alternate_ocr_words, not canonical transcript",
+        "regional_ocr_pass": "psm6",
+        "primary_view_confidence": confidence_by_view,
+        "aggregate_primary_view_quality": aggregate_quality,
+        "region_labels_are_coordinate_bands_not_semantic_claims": True,
+        "document_coordinates_added": True,
+    }
+    mobile_dom = (packet.get("browser_dom_ground_truth") or {}).get("mobile") or {}
+    packet["mobile_layout_geometry"] = _mobile_layout_geometry(mobile_dom)
+    packet["derived_visual_signals"] = {
+        key: audit.get(key) for key in (
+            "broken_images", "copyright_footer_signal", "hero_media",
+            "visual_page_flow", "mobile_layout_overflow", "signals",
+        )
+    }
+    packet["audit_signals"] = audit
+    packet.setdefault("interpretation_rules", []).extend([
+        "The desktop/mobile scroll-sequence contact sheets are visual-review aids only and are excluded from OCR transcripts.",
+        "OCR primary full-frame transcript uses PSM11; PSM6 full-frame tokens are retained separately as alternatives, not merged into the canonical transcript.",
+        "Regional crop IDs identify fixed viewport-coordinate bands, not semantic page elements. Use DOM text and element geometry for semantic attribution.",
+        "Word records retain viewport-local boxes and document-coordinate boxes; use document coordinates to recognize repeated content across overlapping scroll captures.",
+        "Mobile layout geometry contains measurements, not a WCAG pass/fail verdict.",
+    ])
+    return packet
 
 
 def sha256(path: Path) -> str:
@@ -212,10 +441,10 @@ def main() -> int:
     (output / "capture-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    packet, audit = build_text_evidence(output, VIEWS, manifest["final_url"])
+    packet, audit = build_text_evidence(output, OCR_INPUT_VIEWS, manifest["final_url"])
     packet["business_name"] = args.business
     packet["capture_metadata"] = manifest
-    packet["capture_view_inventory"] = list(VIEWS)
+    packet = _prepare_pilot_evidence(packet, audit, manifest, output)
     compact = compact_evidence_packet(packet)
     compact["audit_signals"] = audit
     compact["transport_policy"] = {
