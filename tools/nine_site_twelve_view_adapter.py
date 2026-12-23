@@ -570,7 +570,9 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
                 hit_test_is_control_or_child:!!hit&&(hit===el||el.contains(hit))};
             })""")
             anchor_candidates = [item for item in nav_controls
-                if item.get("href", "").startswith("#") and item.get("target_found")]
+                if item.get("href", "").startswith("#") and item.get("target_found")
+                and str(item.get("text") or "").strip()
+                and str(item.get("href") or "") != "#home-section"]
             anchor = _select_visible_navigation_candidate(anchor_candidates)
             if anchor:
                 link_locator = page.locator("nav a, nav button, header a, header button, [role='navigation'] a, [role='navigation'] button").nth(anchor["index"])
@@ -708,16 +710,22 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
         observe(document.documentElement);
         const mo = new MutationObserver(records => {
           for (const record of records) {
-            if (state.mutations.length < 600) state.mutations.push({t: round(performance.now()-state.startedAt),
-              type: record.type, attribute: record.attributeName || null,
-              target: describe(record.target instanceof Element ? record.target : record.target.parentElement),
-              added: Array.from(record.addedNodes).filter(n=>n instanceof Element).slice(0,8).map(describe),
-              removed: Array.from(record.removedNodes).filter(n=>n instanceof Element).slice(0,8).map(describe)});
+            if (state.mutations.length < 600) {
+              const target = record.target instanceof Element ? record.target : record.target.parentElement;
+              state.mutations.push({t: round(performance.now()-state.startedAt),
+                type: record.type, attribute: record.attributeName || null,
+                old_value: record.oldValue == null ? null : String(record.oldValue).slice(0,220),
+                new_value: record.attributeName && target ? target.getAttribute(record.attributeName) : null,
+                document_height_px: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
+                target: describe(target),
+                added: Array.from(record.addedNodes).filter(n=>n instanceof Element).slice(0,8).map(describe),
+                removed: Array.from(record.removedNodes).filter(n=>n instanceof Element).slice(0,8).map(describe)});
+            }
             for (const node of record.addedNodes) if (node instanceof Element) observe(node);
           }
         });
         mo.observe(document.documentElement, {subtree:true, childList:true, attributes:true,
-          attributeFilter:['class','style','hidden','aria-expanded','src']});
+          attributeOldValue:true, attributeFilter:['class','style','hidden','aria-expanded','src']});
         state.mutationObserverConnected = true;
         state.resizeObserverConnected = true;
         state.observerStarted = true;
