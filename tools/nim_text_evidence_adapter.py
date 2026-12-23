@@ -77,6 +77,65 @@ def _image_features(path: Path) -> dict:
                 if not duplicate:
                     words.append(candidate)
         words.sort(key=lambda item:(item["box_px"][1],item["box_px"][0]))
+        # Regional OCR pass: overlapping semantic bands preserve small text that is
+        # diluted in full-page/contact-sheet views. Crops stay local; only text,
+        # confidence, and coordinates are added to the text evidence packet.
+        crop_specs = [
+            ("header_navigation", 0.00, 0.00, 1.00, 0.25),
+            ("hero", 0.00, 0.13, 1.00, 0.52),
+            ("content", 0.00, 0.42, 1.00, 0.84),
+            ("footer_contact", 0.00, 0.74, 1.00, 1.00),
+        ]
+        regional_crops = []
+        regional_text_parts = []
+        regional_seen = set()
+        for crop_id, fx0, fy0, fx1, fy1 in crop_specs:
+            x0, y0 = int(width * fx0), int(height * fy0)
+            x1, y1 = int(width * fx1), int(height * fy1)
+            if x1 - x0 < 80 or y1 - y0 < 60:
+                continue
+            region = image.crop((x0, y0, x1, y1))
+            rw, rh = region.size
+            scale_factor = 1.5 if max(rw, rh) < 1500 else 1.0
+            gray_region = region.convert("L")
+            if scale_factor != 1.0:
+                gray_region = gray_region.resize(
+                    (int(rw * scale_factor), int(rh * scale_factor)),
+                    Image.Resampling.LANCZOS)
+            crop_words = []
+            crop_data = pytesseract.image_to_data(
+                gray_region, output_type=Output.DICT,
+                config="--psm 6 preserve_interword_spaces=1")
+            for j, raw in enumerate(crop_data.get("text", [])):
+                token = str(raw or "").strip()
+                try:
+                    confidence = float(crop_data["conf"][j])
+                except (ValueError, TypeError):
+                    confidence = -1
+                if not token or confidence < 0:
+                    continue
+                cx = x0 + int(round(int(crop_data["left"][j]) / scale_factor))
+                cy = y0 + int(round(int(crop_data["top"][j]) / scale_factor))
+                cw = max(1, int(round(int(crop_data["width"][j]) / scale_factor)))
+                ch = max(1, int(round(int(crop_data["height"][j]) / scale_factor)))
+                crop_words.append({"text": token, "confidence": round(confidence, 1),
+                    "box_px": [cx, cy, cw, ch], "crop_id": crop_id})
+            crop_words.sort(key=lambda item: (item["box_px"][1], item["box_px"][0]))
+            crop_text = " ".join(item["text"] for item in crop_words)
+            for item in crop_words:
+                key = re.sub(r"[^a-z0-9]+", "", item["text"].casefold())
+                if key and key not in regional_seen:
+                    regional_seen.add(key)
+                    regional_text_parts.append(item["text"])
+            regional_crops.append({
+                "crop_id": crop_id, "parent_view": path.stem,
+                "viewport_px": [width, height],
+                "bounds_px": [x0, y0, x1 - x0, y1 - y0],
+                "overlap_policy": "intentional_12_percent_or_greater_overlap_with_adjacent_semantic_bands",
+                "ocr_scale": scale_factor, "ocr_word_count": len(crop_words),
+                "ocr_mean_confidence": round(float(np.mean([w["confidence"] for w in crop_words])), 1) if crop_words else 0,
+                "ocr_text": crop_text[:3500], "ocr_words": crop_words[:180],
+            })
         rgb = np.asarray(image)
         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
@@ -105,6 +164,9 @@ def _image_features(path: Path) -> dict:
             "ocr_text": " ".join(item["text"] for item in words)[:6000],
             "ocr_word_count": len(words), "ocr_words": words[:140],
             "ocr_passes": ["psm11_original", "psm6_grayscale_upscaled_1_5x"],
+            "regional_crop_count": len(regional_crops),
+            "regional_crops": regional_crops,
+            "regional_ocr_text": " ".join(regional_text_parts)[:9000],
             "ocr_mean_confidence": round(float(np.mean([w["confidence"] for w in words])), 1) if words else 0,
             "typography": {
                 "median_word_height_px": round(float(np.median(heights)), 1) if heights else 0,
