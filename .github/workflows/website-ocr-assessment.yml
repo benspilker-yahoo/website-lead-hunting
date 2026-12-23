@@ -51,7 +51,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends tesseract-ocr
           python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
-          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy transformers==4.46.3
+          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy transformers==4.46.3 pytest==8.3.5
       - name: Compile and test reusable assessment
         env:
           PYTHONPATH: tools
@@ -64,8 +64,7 @@ jobs:
           python -m py_compile evaluator-v25/tools/nim_visual_review.py
           python -m py_compile evaluator-v25/tools/visual_factor_scoring.py
           python -m py_compile evaluator-v25/tools/run_nim_visual_review.py
-          python -m unittest tests.test_nim_hero_imagery_evidence
-          python -m unittest tests.test_nine_site_twelve_view_adapter
+          python -m pytest -q tests/test_nim_hero_imagery_evidence.py tests/test_nine_site_twelve_view_adapter.py tests/test_reusable_website_ocr_assessment.py
       - name: Capture and assess supplied public website
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
