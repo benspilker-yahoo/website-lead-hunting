@@ -36,7 +36,7 @@ class PageParser(HTMLParser):
         a=dict(attrs); tag=tag.lower()
         if tag in ("h1","h2","h3","h4") : self._heading={"tag":tag,"text":""}
         if tag=="a" and a.get("href"):
-            href=urljoin(self.base_url,a["href"]); self.links.append({"url":href,"text":""})
+            href=urljoin(self.base_url,a["href"]); self.links.append(href)
             if "contact" in href.lower(): self.contact["contact_urls"].append(href)
             if any(x in (urlsplit(href).hostname or "") for x in ("facebook.","instagram.","linkedin.","youtube.","x.com","twitter.")): self.contact["social_links"].append(href)
             if href.startswith("mailto:"): self.contact["emails"].append(href[7:].split("?")[0])
