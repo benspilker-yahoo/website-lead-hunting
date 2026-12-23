@@ -7,7 +7,7 @@ import nine_site_twelve_view_adapter as adapter
 from nine_site_twelve_view_adapter import (
     VIEWS, SCHEMA_VERSION, sha256, safe_http_url,
     PRIMARY_VIEWPORT_VIEWS, BOTTOM_DETAIL_VIEWS, DERIVED_ONLY_VIEWS,
-    OCR_INPUT_VIEWS, _prepare_pilot_evidence, _safe_resource_ref, _scroll_positions,
+    OCR_INPUT_VIEWS, _prepare_pilot_evidence, _safe_resource_ref, _scroll_positions,\n    _scroll_position_for_fraction,
 )
 
 
@@ -179,3 +179,10 @@ def test_scroll_positions_cover_top_mid_lower_and_true_bottom():
     assert positions[0] == 0
     assert positions[-1] == 2809
     assert positions == sorted(positions)
+
+
+def test_capture_positions_are_recomputed_from_latest_height():
+    assert _scroll_position_for_fraction(4939, 900, 0.34) == 1373
+    assert _scroll_position_for_fraction(4854, 900, 0.34) == 1344
+    assert _scroll_position_for_fraction(4854, 900, 1.0) == 3954
+    assert _scroll_position_for_fraction(844, 900, 0.68) == 0
