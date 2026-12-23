@@ -482,6 +482,27 @@ def _scroll_positions(scroll_height: int, viewport_height: int) -> list[int]:
             for fraction in (0.0, 0.34, 0.68, 1.0)]
 
 
+def _select_visible_navigation_candidate(inventory: list[dict]) -> dict | None:
+    """Select only a visible, enabled, hit-testable control using measured geometry."""
+    eligible = []
+    for item in inventory:
+        rect = item.get("rect") or {}
+        try:
+            x, y = float(rect["x"]), float(rect["y"])
+            width, height = float(rect["width"]), float(rect["height"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        center_x, center_y = x + width / 2, y + height / 2
+        if (width <= 1 or height <= 1 or not item.get("visible")
+                or not item.get("enabled") or not item.get("in_viewport")
+                or item.get("pointer_events") == "none"
+                or not item.get("hit_test_is_control_or_child")
+                or not item.get("center_in_viewport") or item.get("aria_hidden")):
+            continue
+        eligible.append((center_y, center_x, int(item.get("index", 0)), item))
+    return min(eligible, key=lambda row: (row[0], row[1], row[2]))[3] if eligible else None
+
+
 async def wait_for_page(page) -> None:
     await page.goto(page.url, wait_until="domcontentloaded", timeout=30000)
     await page.wait_for_timeout(900)
@@ -506,10 +527,11 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
         count = await candidates.count()
         inventory = await candidates.evaluate_all("""items => items.map((el, index) => {
           const r = el.getBoundingClientRect();
-          const x = Math.max(0, Math.min(innerWidth - 1, r.left + r.width / 2));
-          const y = Math.max(0, Math.min(innerHeight - 1, r.top + r.height / 2));
-          const hit = r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth &&
-            r.bottom > 0 && r.top < innerHeight ? document.elementFromPoint(x, y) : null;
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          const centerInViewport = x >= 0 && x < innerWidth && y >= 0 && y < innerHeight;
+          const hit = r.width > 1 && r.height > 1 && centerInViewport
+            ? document.elementFromPoint(x, y) : null;
           const targetId = el.getAttribute('data-target') || el.getAttribute('href') ||
             (el.getAttribute('aria-controls') ? '#' + el.getAttribute('aria-controls') : '');
           const target = targetId ? document.querySelector(targetId) : null;
@@ -520,24 +542,32 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
             target_id: targetId, target_found: !!target,
             target_display: target ? getComputedStyle(target).display : null,
             rect: {x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height)},
-            in_viewport: r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight,
+            in_viewport: r.width > 1 && r.height > 1 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight,
+            center_in_viewport: centerInViewport,
             visible: style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0,
+            aria_hidden: el.getAttribute('aria-hidden') === 'true',
             enabled: !el.disabled, pointer_events: style.pointerEvents,
             hit_test_tag: hit ? hit.tagName : null, hit_test_id: hit ? hit.id : null,
             hit_test_class: hit ? String(hit.className || '').slice(0,120) : null,
             hit_test_is_control_or_child: !!hit && (hit === el || el.contains(hit))};
         })""")
-        # Prefer the real accessible navigation control; never mistake an unrelated
-        # close button labelled "X" for the navbar toggle.
-        preferred = [x for x in inventory if
-            ('toggle navigation' in (x.get('label') or '').lower() or
-             'toggle navigation' in (x.get('aria_label') or '').lower())]
-        visible = [x for x in inventory if x.get('visible') and x.get('enabled') and
-                   x.get('in_viewport') and x.get('hit_test_is_control_or_child')]
-        chosen = (preferred[0] if preferred else (visible[0] if visible else None))
+        # No label can override measured visibility or hit-test geometry.
+        chosen = _select_visible_navigation_candidate(inventory)
         if not chosen:
+            nav_controls = await page.locator("nav a, nav button, header a, header button, [role='navigation'] a, [role='navigation'] button").evaluate_all("""items => items.map((el,index) => {
+              const r=el.getBoundingClientRect(), s=getComputedStyle(el);
+              const x=r.left+r.width/2, y=r.top+r.height/2;
+              const hit=r.width>1&&r.height>1&&x>=0&&x<innerWidth&&y>=0&&y<innerHeight
+                ? document.elementFromPoint(x,y) : null;
+              return {index,tag:el.tagName,text:(el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,100),
+                href:el.getAttribute('href'),rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)},
+                visible:s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0,
+                center_in_viewport:x>=0&&x<innerWidth&&y>=0&&y<innerHeight,
+                hit_test_is_control_or_child:!!hit&&(hit===el||el.contains(hit))};
+            })""")
             return {"status": "no_actionable_toggle_in_viewport" if count else "no_collapse_toggle_found",
-                    "toggle_count": count, "candidate_inventory": inventory}
+                    "toggle_count": count, "candidate_inventory": inventory,
+                    "visible_navigation_controls": nav_controls}
         button = candidates.nth(chosen["index"])
         before = await button.evaluate("""el => {
           const r = el.getBoundingClientRect();
@@ -565,6 +595,7 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
                        before.get("target_class") != after.get("target_class") or
                        before.get("target_display") != after.get("target_display"))
             return {"status": "clicked", "toggle_count": count, "selected_index": chosen["index"],
+                    "selection_basis": "visible_enabled_nonzero_geometry_center_hit_test",
                     "candidate_inventory": inventory, "before": before,
                     "after": after, "observable_state_change": changed}
         except Exception as error:
@@ -611,7 +642,7 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     }
     await guard_public_requests(context, network_audit)
     page = await context.new_page()
-    await context.add_init_script("""() => {
+    await context.add_init_script("""(() => {
       const state = window.__layoutAudit = {startedAt: performance.now(), mutations: [], resizes: [], observed: 0};
       const seen = new WeakSet();
       const round = value => Math.round(value * 10) / 10;
@@ -657,11 +688,13 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
         });
         mo.observe(document.documentElement, {subtree:true, childList:true, attributes:true,
           attributeFilter:['class','style','hidden','aria-expanded','src']});
+        state.mutationObserverConnected = true;
+        state.resizeObserverConnected = true;
         state.observerStarted = true;
       };
       if (document.documentElement) start();
       else document.addEventListener('DOMContentLoaded', start, {once:true});
-    }""")
+    })();""")
     page.on("requestfailed", lambda request: _record_network_event(
         network_audit, "failed_requests", {
             "url": _safe_resource_ref(request.url),
@@ -683,6 +716,18 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     ))
     await page.goto(url, wait_until="domcontentloaded", timeout=30000)
     await page.wait_for_timeout(900)
+    observer_installation = await page.evaluate("""() => {
+      const state = window.__layoutAudit;
+      return {state_present: !!state, observer_started: !!(state && state.observerStarted),
+        mutation_observer_connected: !!(state && state.mutationObserverConnected),
+        resize_observer_connected: !!(state && state.resizeObserverConnected),
+        observed_element_count: state ? (state.observed || 0) : 0};
+    }""")
+    if not (observer_installation["observer_started"] and
+            observer_installation["mutation_observer_connected"] and
+            observer_installation["resize_observer_connected"] and
+            observer_installation["observed_element_count"] > 0):
+        raise RuntimeError(f"Layout observers failed installation/verification: {observer_installation}")
     await page.evaluate("""async () => {
       for (const image of Array.from(document.images)) image.loading = 'eager';
       await Promise.all(Array.from(document.images).map(i => i.decode().catch(() => {})));
@@ -774,7 +819,11 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
           y: Math.round(r.y + scrollY), width: Math.round(r.width), height: Math.round(r.height),
           display: style.display, position: style.position, overflow: style.overflow};
       }).filter(x => x.width > 0 && x.height > 20).sort((a,b) => b.height-a.height).slice(0,35);
-      return {observer_started: !!state.observerStarted, observed_element_count: state.observed || 0,
+      return {observer_started: !!state.observerStarted,
+        mutation_observer_connected: !!state.mutationObserverConnected,
+        resize_observer_connected: !!state.resizeObserverConnected,
+        installation_verification: observer_installation,
+        observed_element_count: state.observed || 0,
         mutation_count: (state.mutations || []).length, resize_count: (state.resizes || []).length,
         mutations: (state.mutations || []).slice(0,600), resizes: (state.resizes || []).slice(0,600),
         largest_elements_at_end: largest,
