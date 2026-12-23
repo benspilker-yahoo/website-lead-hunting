@@ -9,7 +9,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import ipaddress
 import json
+import socket
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -40,11 +42,55 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def is_public_host(host: str) -> bool:
+    """Require every resolved address to be globally routable (SSRF guard)."""
+    try:
+        literal = ipaddress.ip_address(host)
+        return literal.is_global
+    except ValueError:
+        pass
+    try:
+        addresses = {item[4][0] for item in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)}
+    except (OSError, socket.gaierror):
+        return False
+    if not addresses:
+        return False
+    try:
+        return all(ipaddress.ip_address(address).is_global for address in addresses)
+    except ValueError:
+        return False
+
+
 def safe_http_url(value: str) -> str:
+    value = value.strip()
     parts = urlsplit(value)
-    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
+    if (parts.scheme not in {"http", "https"} or not parts.hostname
+            or parts.username or parts.password):
         raise ValueError(f"Invalid target URL: {value!r}")
+    if not is_public_host(parts.hostname):
+        raise ValueError(f"Target host is not globally routable: {parts.hostname}")
     return value
+
+
+async def guard_public_requests(context) -> None:
+    """Block private, loopback, link-local, reserved, and unresolved request hosts."""
+    host_cache: dict[str, bool] = {}
+
+    async def check_request(route):
+        request_url = route.request.url
+        parts = urlsplit(request_url)
+        host = (parts.hostname or "").lower()
+        allowed = False
+        if parts.scheme in {"http", "https"} and host and not parts.username and not parts.password:
+            if host not in host_cache:
+                host_cache[host] = await asyncio.to_thread(is_public_host, host)
+            allowed = host_cache[host]
+        if allowed:
+            await route.continue_()
+        else:
+            await route.abort("blockedbyclient")
+
+    await context.route("**/*", check_request)
 
 
 async def wait_for_page(page) -> None:
@@ -62,6 +108,7 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     context = await browser.new_context(viewport=dimensions, device_scale_factor=1,
                                         is_mobile=(viewport_name == "mobile"),
                                         has_touch=(viewport_name == "mobile"))
+    await guard_public_requests(context)
     page = await context.new_page()
     await page.goto(url, wait_until="domcontentloaded", timeout=30000)
     await page.wait_for_timeout(900)
@@ -70,6 +117,8 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
       await Promise.all(Array.from(document.images).map(i => i.decode().catch(() => {})));
       await document.fonts.ready.catch(() => {});
     }""")
+    final_url = await page.evaluate("() => location.href")
+    safe_http_url(final_url)
     metrics = await page.evaluate("""() => ({
       url: location.href, title: document.title,
       scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
