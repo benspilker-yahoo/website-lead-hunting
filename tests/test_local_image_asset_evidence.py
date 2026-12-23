@@ -34,8 +34,9 @@ class LocalImageAssetEvidenceTests(unittest.TestCase):
             ]},
         }
 
+    @patch("local_image_asset_evidence._public_url", side_effect=lambda value: value)
     @patch("local_image_asset_evidence._fetch_image")
-    def test_fetches_full_asset_deduplicates_content_and_records_upscale(self, fetch):
+    def test_fetches_full_asset_deduplicates_content_and_records_upscale(self, fetch, public_url):
         payload = png_bytes()
         fetch.return_value = (payload, "image/png", "https://cdn.example.test/photo.png")
         with tempfile.TemporaryDirectory() as temp:
@@ -51,8 +52,9 @@ class LocalImageAssetEvidenceTests(unittest.TestCase):
             self.assertEqual(result["captioner"]["image_bytes_sent_to_nim"], False)
             self.assertTrue((Path(temp) / asset["local_file"]).is_file())
 
+    @patch("local_image_asset_evidence._public_url", side_effect=lambda value: value)
     @patch("local_image_asset_evidence._fetch_image")
-    def test_retrieval_failure_is_an_evidence_gap_not_a_clean_result(self, fetch):
+    def test_retrieval_failure_is_an_evidence_gap_not_a_clean_result(self, fetch, public_url):
         fetch.side_effect = TimeoutError("test timeout")
         with tempfile.TemporaryDirectory() as temp:
             result = collect_local_image_asset_evidence(
@@ -61,8 +63,9 @@ class LocalImageAssetEvidenceTests(unittest.TestCase):
             self.assertEqual(result["status"], "no_assets_retrieved")
             self.assertGreater(result["retrieval_error_count"], 0)
 
+    @patch("local_image_asset_evidence._public_url", side_effect=lambda value: value)
     @patch("local_image_asset_evidence._fetch_image")
-    def test_semantic_and_aesthetic_paths_are_separate(self, fetch):
+    def test_semantic_and_aesthetic_paths_are_separate(self, fetch, public_url):
         fetch.return_value = (png_bytes(), "image/png", "https://cdn.example.test/photo.png")
         with tempfile.TemporaryDirectory() as temp:
             result = collect_local_image_asset_evidence(
