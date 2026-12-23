@@ -25,6 +25,19 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict) -> list[
         cue_answers = replicate.get("cue_answers") or {}
         cue_evidence = replicate.get("cue_evidence") or {}
 
+        # Generic model-generated clean labels without cue-level grounding are not evidence.
+        for factor_name in ("hero_imagery", "image_quality", "readability", "layout_mobile"):
+            value = factors.get(factor_name)
+            evidence = str((value or {}).get("evidence") or "").strip().casefold()
+            if value and value.get("state") == "assessed" and value.get("severity") == "none" and (
+                not evidence or "no positive cue" in evidence or "no evidence note" in evidence
+                or evidence in {"none", "not provided", "no issues found"}
+            ):
+                _uncertain(
+                    value, "clean_result_without_cue_level_evidence",
+                    "A clean factor result requires affirmative evidence that the relevant checks were observable; an empty or generic no-positive-cue response is not proof of absence.",
+                )
+
         design = factors.get("design_freshness")
         if design and design.get("state") == "assessed":
             severity = design.get("severity")
