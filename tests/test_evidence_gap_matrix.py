@@ -17,7 +17,8 @@ class EvidenceGapMatrixTests(unittest.TestCase):
         self.assertEqual(matrix["question_count"],1)
         self.assertEqual(row["candidate_replicates_answered"],3)
         self.assertEqual(row["reference_status"],"awaiting_reference")
-        self.assertIn("non-activating",row["gap_recommendation"])
+        self.assertIn("read-only",row["gap_recommendation"])
+        self.assertIn("never auto-submit",row["gap_recommendation"])
         self.assertTrue(row["evidence_coverage_is_not_validation"])
 
     def test_semantic_vision_gap_is_not_claimed_as_solved(self):
