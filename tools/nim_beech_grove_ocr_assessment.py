@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import numpy as np, cv2
 from PIL import Image
+import nim_hero_imagery_evidence as hero_imagery_evidence
 TARGET={"business":"Beech Grove Garage Door","location":"Indiana","website":"http://beechgrovegaragedoorin.com/","human_label":"high","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 MODEL="nvidia/nemotron-3.5-super-120b-a12b"
@@ -363,6 +364,10 @@ def main():
     packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name") or TARGET["business"],
         "capture_metadata":manifest,"evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False})
     derived_signals=derive_visual_signals(screenshot_dir,packet)
+    hero_visual_evidence=hero_imagery_evidence.collect_hero_visual_evidence(
+        screenshot_dir,packet,candidate.get("business_name") or TARGET["business"])
+    packet["hero_visual_evidence"]=hero_visual_evidence
+    derived_signals["hero_visual_evidence"]=hero_visual_evidence
     structural_checks=ocr_rubric.collect_structural_evidence(final_url)
     packet["ocr_structural_checks"]=structural_checks
     mobile_dom=(packet.get("browser_dom_ground_truth") or {}).get("mobile") or {}
@@ -399,8 +404,9 @@ def main():
         return prompt + (
             "\\n\\nEXPERIMENTAL V10 DESIGN-FRESHNESS RULES FOR TEXT-ONLY FALLBACK: "
             "Assess holistic design freshness only from supported OCR, DOM geometry/style facts, and numeric CV signals. "
-            "Do not claim to see images, photos, graphics, colors, or visual polish that the text packet cannot establish. "
-            "Use NOT_VISIBLE when the requested visual property cannot be established from OCR/DOM/CV. "
+            "Do not claim to see pixels directly. The packet includes locally generated image-to-text captions for hero-image crops; "
+            "use those captions as fallible textual visual observations, not as ground truth, and compare whole-image and panel captions. "
+            "Use NOT_VISIBLE for subject/relevance only when local captions are absent or inconclusive. "
             "Evaluate overall visual age, typography/branding, navigation/controls, section presentation, color/surface treatment, "
             "and consistency, but do not require three decorative legacy effects. A zero must be supported by observable current "
             "design signals; lack of visual evidence is NOT_VISIBLE, not NO. "
@@ -429,6 +435,13 @@ def main():
         response=original_request(request_key,None,None)
         cue_answers=response.setdefault("cue_answers",{})
         cue_evidence=response.setdefault("cue_evidence",{})
+        hero_text_packet=derived_signals.get("hero_visual_evidence") or {}
+        if hero_text_packet.get("status")=="no_hero_media_detected":
+            cue_answers["no_hero_image"]="yes"
+            cue_evidence["no_hero_image"]="Local desktop/mobile first-viewport scan found no prominent rendered image or CSS-background hero media."
+        elif hero_text_packet.get("status")=="captioned":
+            cue_answers["no_hero_image"]="no"
+            cue_evidence["no_hero_image"]="A prominent first-viewport image was cropped and captioned locally; see hero_visual_evidence for subject captions, OCR, and rendered geometry. No image bytes were sent to NIM."
         dom_snapshots=packet.get("browser_dom_ground_truth") or {}
         mobile_snapshot=dom_snapshots.get("mobile") or {}
         # Resolve visual questions when local CV/DOM measurements are decisive.
@@ -683,8 +696,9 @@ def main():
         # Recompute affected factor severities after deterministic cue corrections;
         # otherwise the answer JSON and factor score can disagree.
         recomputed,_,_=review.cue_factor_severities(cue_answers)
-        for factor_name in ("design_freshness","readability","layout_mobile"):
-            if factor_name in (response.get("answers") or {}) and recomputed.get(factor_name):
+        for factor_name in ("design_freshness","readability","layout_mobile","hero_imagery"):
+            hero_is_assessable=(factor_name!="hero_imagery" or hero_text_packet.get("status") in {"captioned","no_hero_media_detected"})
+            if hero_is_assessable and (factor_name=="hero_imagery" or factor_name in (response.get("answers") or {})) and recomputed.get(factor_name):
                 response["answers"][factor_name]["choice"]=recomputed[factor_name]
                 response["answers"][factor_name]["evidence"]="; ".join(
                     str(cue_evidence.get(cue_id) or "") for group in review.CUE_QUESTIONS.values()
@@ -693,8 +707,9 @@ def main():
                         review.CUE_QUESTIONS.get("design_freshness_desktop",[]),
                         review.CUE_QUESTIONS.get("design_freshness_mobile",[]))) or
                          (factor_name=="readability" and group is review.CUE_QUESTIONS.get("readability")) or
-                         (factor_name=="layout_mobile" and group is review.CUE_QUESTIONS.get("layout_mobile")))
-                )[:1800] or response["answers"][factor_name].get("evidence","")
+                         (factor_name=="layout_mobile" and group is review.CUE_QUESTIONS.get("layout_mobile")) or
+                         (factor_name=="hero_imagery" and group is review.CUE_QUESTIONS.get("hero_imagery")))
+                )[:1800] or (hero_text_packet.get("text_evidence","")[:1600] if factor_name=="hero_imagery" else response["answers"][factor_name].get("evidence",""))
         response["factor_severities"]={name:item.get("choice") for name,item in (response.get("answers") or {}).items()}
         return response
     review.request_nim=request_with_render_validation

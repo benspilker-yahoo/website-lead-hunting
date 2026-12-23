@@ -11,6 +11,11 @@ CUE_QUESTIONS.setdefault("readability",[]).extend([
  ("mobile_headline_clipping","Using the structured mobile heading_geometry and OCR/DOM comparison, is a primary heading clipped by its container or viewport? YES only with measured intersection/clipping evidence; cite heading text, viewport, and dimensions. If geometry is absent, NOT_VISIBLE."),
  ("accessibility_widget_obstruction","Does a fixed/floating accessibility widget overlap important text, navigation, or a primary control? YES only when the supplied overlap audit identifies both the widget and covered content with intersecting rectangles. A widget merely present at an edge is NO."),
 ])
+CUE_QUESTIONS.setdefault("hero_imagery",[]).extend([
+ ("hero_business_relevance_mismatch","Using the locally generated whole-image and panel captions in hero_visual_evidence, does the prominent hero imagery depict subjects materially unrelated to the named business or its services? YES only when the captioned subject is clearly mismatched; do not infer from filenames or alt text. Cite the caption and business context. If captions are absent or vague, NOT_VISIBLE."),
+ ("hero_composition_fragmented","Do the whole-image and left/right panel captions show a hero banner combining distinct, weakly related subjects or competing panels that dilute the business's primary service message? YES only with explicit panel-caption evidence; two complementary views of the same service are NO. Cite the panels."),
+ ("hero_embedded_text_dominant","Does OCR extracted locally from the hero image show embedded text occupying or obscuring a substantial part of the image, weakening the photographic subject? YES only when OCR text and its measured word-box coverage support this; a short brand/service label is NO. Cite the OCR and coverage."),
+])
 CUE_QUESTIONS.setdefault("layout_mobile",[]).extend([
  ("mobile_headline_clipping_layout","Does measured mobile heading geometry show a primary headline extending outside its clipping container or viewport? Cite exact measured bounds; do not infer from OCR omission alone."),
  ("accessibility_widget_obstruction_layout","Does a floating accessibility widget measurably obstruct important mobile content or controls? Require positive rectangle intersection and identify both elements."),
@@ -18,7 +23,20 @@ CUE_QUESTIONS.setdefault("layout_mobile",[]).extend([
 ])
 # Alias cue IDs to the same factor question inventory so parser/scorer counts them.
 def cue_factor_severities(answers):
-    return BASE_FACTOR_SEVERITIES(answers)
+    factors,desktop,mobile=BASE_FACTOR_SEVERITIES(answers)
+    hero_ids=[cue_id for cue_id,_ in CUE_QUESTIONS["hero_imagery"]]
+    yes_count=sum(1 for cue_id in hero_ids if str(answers.get(cue_id,"no")).strip().lower()=="yes")
+    moderate_ids={"no_hero_image","hero_promo_overlay","dated_nav_buttons","image_text_obstruction","hero_business_relevance_mismatch"}
+    if yes_count>=3:
+        hero_severity="severe"
+    elif yes_count>=2 or any(answers.get(cue_id)=="yes" for cue_id in moderate_ids):
+        hero_severity="moderate"
+    elif yes_count==1:
+        hero_severity="minor"
+    else:
+        hero_severity="none"
+    factors["hero_imagery"]=hero_severity
+    return factors,desktop,mobile
 
 def make_cue_prompt(business, website, page_flow_context):
     old=v10.CUE_QUESTIONS
@@ -33,10 +51,10 @@ You receive no screenshots or image payloads. Do not claim to see photographic s
 Use OCR text, DOM facts, computed styles, measured geometry, resource results, and local CV descriptors.
 For every cue return yes/no/not_visible plus a specific evidence note. not_visible means the required evidence is genuinely unavailable; it is not a clean NO. Do not use not_visible when a measured DOM/CV signal can answer the question.
 Do not penalize a site for not using Bootstrap. Bootstrap integrity is a failure only when dependency evidence is present and its resource or initialization fails.
-Do not infer image quality or hero subject from filenames, alt text, or OCR. Distinguish absence of meaningful hero media from quality of media that exists.
+Do not infer hero subject or business relevance from filenames or alt text alone. The packet includes local BLIP image-to-text captions for the whole hero and, for wide banners, overlapping left/right panels. Use these captions with business context and local OCR/geometry to assess subject relevance and composition; captions are fallible, so use not_visible if they are vague or contradictory. Distinguish absence of hero media from the quality or relevance of media that exists. Raw screenshots and image bytes are never sent to NIM.
 Mobile headline clipping requires measured heading/container/viewport geometry; OCR omission alone is only a candidate clue.
 Accessibility obstruction requires intersecting widget and important-content rectangles; a floating widget at the edge is not automatically obstructive.
-Assess design freshness using measured typography, navigation styling, component/section treatment, color surfaces, spacing and responsive geometry. A holistic overall-age YES needs two independent structural patterns across two named areas; a NO requires affirmative modern-style evidence. Use not_visible only when measurements are insufficient. Semantic photo subject/relevance and aesthetic judgments that cannot be grounded in measured evidence remain not_visible.
+Assess design freshness using measured typography, navigation styling, component/section treatment, color surfaces, spacing and responsive geometry. A holistic overall-age YES needs two independent structural patterns across two named areas; a NO requires affirmative modern-style evidence. Use not_visible only when measurements are insufficient. Semantic photo subject/relevance may be assessed from the local image captions and their panel comparisons, but not from filenames or alt text alone. Aesthetic judgments not grounded in captions or measurements remain not_visible. If a usable caption is present, do not mark the hero subject not_visible merely because no raw image is attached.
 """
 def collect_structural_evidence(url):
     result={"desktop":{},"mobile":{}}

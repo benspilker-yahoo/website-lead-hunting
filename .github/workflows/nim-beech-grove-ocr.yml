@@ -30,10 +30,13 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends tesseract-ocr
-          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy
+          python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy transformers==4.46.3
       - name: Compile OCR runner, rubric, and pinned evaluator
         run: |
           python -m py_compile tools/nim_beech_grove_ocr_assessment.py
+          python -m py_compile tools/nim_hero_imagery_evidence.py
+          python -m unittest tests.test_nim_hero_imagery_evidence
           python -m py_compile tools/nim_ocr_text_rubric_v1.py
           python -m py_compile tools/nim_text_evidence_adapter.py
           python -m py_compile tools/nim_feature_parity.py

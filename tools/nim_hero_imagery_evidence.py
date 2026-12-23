@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Convert rendered hero-image pixels into compact text evidence before NIM."""
+from __future__ import annotations
+import os
+from pathlib import Path
+from typing import Callable
+from PIL import Image
+
+MODEL_ID = "Salesforce/blip-image-captioning-base"
+
+class LocalBlipCaptioner:
+    """Small CPU captioner; image bytes never leave this process."""
+    def __init__(self, model_id: str = MODEL_ID):
+        import torch
+        from transformers import BlipForConditionalGeneration, BlipProcessor
+        torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
+        self.processor = BlipProcessor.from_pretrained(model_id)
+        self.model = BlipForConditionalGeneration.from_pretrained(model_id)
+        self.model.eval()
+        self.torch = torch
+    def __call__(self, image: Image.Image) -> str:
+        inputs = self.processor(images=image.convert("RGB"), return_tensors="pt")
+        with self.torch.inference_mode():
+            output = self.model.generate(**inputs, max_new_tokens=40, num_beams=3)
+        return self.processor.decode(output[0], skip_special_tokens=True).strip()
+
+def _box(item: dict, key: str) -> dict:
+    value = item.get(key) or {}
+    return {k: int(value.get(k) or 0) for k in ("x", "y", "width", "height")}
+
+def _ocr_crop(image: Image.Image) -> dict:
+    try:
+        import pytesseract
+        from pytesseract import Output
+        data = pytesseract.image_to_data(image.convert("L"), output_type=Output.DICT,
+                                         config="--psm 6 preserve_interword_spaces=1")
+        words, covered = [], 0
+        area = max(1, image.width * image.height)
+        for i, raw in enumerate(data.get("text", [])):
+            token = str(raw or "").strip()
+            try: confidence = float(data["conf"][i])
+            except (ValueError, TypeError): confidence = -1
+            if not token or confidence < 35: continue
+            x, y, w, h = (int(data[k][i]) for k in ("left", "top", "width", "height"))
+            covered += max(0, w) * max(0, h)
+            words.append({"text": token, "confidence": round(confidence, 1), "box_px": [x, y, w, h]})
+        return {"text": " ".join(x["text"] for x in words)[:1200], "words": words[:80],
+                "word_box_area_percent": round(min(100.0, covered * 100 / area), 2), "status": "complete"}
+    except Exception as exc:
+        return {"text": "", "words": [], "word_box_area_percent": None,
+                "status": "unavailable", "error_type": type(exc).__name__}
+
+def _caption_regions(image: Image.Image):
+    regions = [("whole", image)]
+    if image.width >= 700 and image.width / max(1, image.height) >= 2.2:
+        regions.extend([
+            ("left_panel", image.crop((0, 0, min(image.width, int(image.width * .62)), image.height))),
+            ("right_panel", image.crop((max(0, int(image.width * .38)), 0, image.width, image.height))),
+        ])
+    return regions
+
+def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_name: str,
+                                 captioner: Callable[[Image.Image], str] | None = None) -> dict:
+    """Find first-viewport hero media, crop it locally, and convert pixels to text."""
+    screenshots = Path(screenshot_dir)
+    dom = packet.get("browser_dom_ground_truth") or {}
+    candidates = []
+    for viewport in ("desktop", "mobile"):
+        snapshot = dom.get(viewport) or {}
+        vp = snapshot.get("viewport") or {}
+        vh = int(vp.get("height") or (900 if viewport == "desktop" else 844))
+        vw = int(vp.get("width") or (1440 if viewport == "desktop" else 390))
+        for kind, items, key in (("img", snapshot.get("images") or [], "rendered"),
+                                 ("css_background", snapshot.get("css_background_images") or [], "box")):
+            for index, item in enumerate(items):
+                b = _box(item, key)
+                visible_h = max(0, min(b["y"] + b["height"], vh) - max(0, b["y"]))
+                visible_w = max(0, min(b["x"] + b["width"], vw) - max(0, b["x"]))
+                area_pct = 100 * visible_w * visible_h / max(1, vw * vh)
+                if b["y"] >= vh or area_pct < 4 or b["width"] < 80 or b["height"] < 40:
+                    continue
+                candidates.append({"viewport": viewport, "kind": kind, "index": index, "box": b,
+                    "area_percent": round(area_pct, 2), "src": str(item.get("src") or item.get("url") or "")[:300],
+                    "alt": str(item.get("alt") or "")[:180],
+                    "natural_dimensions_px": {"width": int(item.get("naturalWidth") or 0),
+                                              "height": int(item.get("naturalHeight") or 0)}})
+    candidates.sort(key=lambda x: (x["viewport"] != "desktop", -x["area_percent"]))
+    if not candidates:
+        return {"status": "no_hero_media_detected", "business_name": business_name,
+                "candidate_count": 0, "images": [],
+                "transport_invariant": "No screenshot or image bytes are sent to NIM."}
+    # Caption only the largest rendered hero per viewport. This avoids spending
+    # inference time on small badges/icons while retaining responsive crop evidence.
+    selected = []
+    for viewport in ("desktop", "mobile"):
+        match = next((x for x in candidates if x["viewport"] == viewport), None)
+        if match:
+            selected.append(match)
+    model = captioner
+    captioner_status = "injected_test_captioner" if model else "not_loaded"
+    results = []
+    crop_dir = screenshots / "hero-image-text-evidence"
+    crop_dir.mkdir(parents=True, exist_ok=True)
+    for number, candidate in enumerate(selected, 1):
+        viewport = candidate["viewport"]
+        shot_path = screenshots / f"{viewport}_top.jpg"
+        if not shot_path.is_file():
+            candidate["capture_status"] = "top_screenshot_missing"
+            results.append(candidate)
+            continue
+        with Image.open(shot_path) as shot:
+            frame = shot.convert("RGB")
+            b = candidate["box"]
+            x0, y0 = max(0, b["x"]), max(0, b["y"])
+            x1, y1 = min(frame.width, b["x"] + b["width"]), min(frame.height, b["y"] + b["height"])
+            if x1 - x0 < 24 or y1 - y0 < 24:
+                candidate["capture_status"] = "hero_crop_outside_screenshot"
+                results.append(candidate)
+                continue
+            hero = frame.crop((x0, y0, x1, y1))
+        crop_name = f"hero-{number}-{viewport}.jpg"
+        hero_path = crop_dir / crop_name
+        hero.save(hero_path, format="JPEG", quality=92, optimize=True)
+        candidate["crop_file"] = str(hero_path.relative_to(screenshots))
+        candidate["rendered_crop_dimensions_px"] = {"width": hero.width, "height": hero.height}
+        candidate["ocr"] = _ocr_crop(hero)
+        if model is None:
+            try:
+                model = LocalBlipCaptioner()
+                captioner_status = "loaded"
+            except Exception as exc:
+                captioner_status = "unavailable"
+                candidate["caption_error_type"] = type(exc).__name__
+        captions = []
+        if model is not None:
+            for region_name, region_image in _caption_regions(hero):
+                try:
+                    caption = str(model(region_image) or "").strip()
+                    captions.append({"region": region_name, "caption": caption[:500],
+                                     "status": "complete" if caption else "empty"})
+                except Exception as exc:
+                    captions.append({"region": region_name, "caption": "",
+                                     "status": "error", "error_type": type(exc).__name__})
+        successes = sum(1 for x in captions if x["status"] == "complete")
+        candidate["captions"] = captions
+        candidate["caption_status"] = ("complete" if successes == len(captions) and successes else
+                                       "partial" if successes else "unavailable")
+        candidate["caption_model"] = MODEL_ID if model is not None and captioner is None else "injected_test_captioner" if captioner else None
+        candidate["capture_status"] = "complete"
+        results.append(candidate)
+    completed = [x for x in results if x.get("capture_status") == "complete"]
+    captions_ok = bool(completed) and all(x.get("caption_status") in {"complete", "partial"} for x in completed)
+    text_lines = [
+        f"{x['viewport']} {x['kind']} hero ({x['area_percent']}% of viewport); "
+        f"alt={x.get('alt') or '[none]'}; source={x.get('src') or '[inline/unknown]'}; "
+        f"OCR={x.get('ocr', {}).get('text') or '[no legible embedded text]'}; "
+        f"OCR_word_box_area_percent={x.get('ocr', {}).get('word_box_area_percent')}; captions=" +
+        __import__("json").dumps(x.get("captions") or [], ensure_ascii=False)
+        for x in completed
+    ]
+    return {"status": "captioned" if captions_ok else "captions_incomplete" if completed else "capture_incomplete",
+        "business_name": business_name, "candidate_count": len(candidates), "images": results,
+        "text_evidence": "\n".join(text_lines)[:7000],
+        "captioner": {"model": MODEL_ID, "status": captioner_status, "execution": "local_cpu",
+                      "image_bytes_sent_to_nim": False},
+        "transport_invariant": "Rendered image crops are analyzed locally; only captions, OCR, and geometry are placed in the NIM text request."}

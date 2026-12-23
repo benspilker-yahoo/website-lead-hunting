@@ -1,0 +1,58 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import nim_hero_imagery_evidence as evidence
+from nim_ocr_text_rubric_v1 import cue_factor_severities
+
+class HeroEvidenceTests(unittest.TestCase):
+    def test_caption_and_ocr_are_text_only_and_keep_view_geometry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frame = Image.new("RGB", (1440, 900), "white")
+            frame.paste(Image.new("RGB", (1000, 300), "#789abc"), (220, 102))
+            frame.save(root / "desktop_top.jpg")
+            packet = {"browser_dom_ground_truth": {"desktop": {
+                "viewport": {"width": 1440, "height": 900},
+                "images": [{"alt": "Business hero", "src": "https://example.test/hero.jpg",
+                    "naturalWidth": 1000, "naturalHeight": 300,
+                    "rendered": {"x": 220, "y": 102, "width": 1000, "height": 300}}]}}
+            calls = []
+            def captioner(image):
+                calls.append(image.size)
+                return "a residential house with a garage door"
+            result = evidence.collect_hero_visual_evidence(root, packet, "Garage Door Service", captioner)
+            self.assertEqual(result["status"], "captioned")
+            self.assertEqual(result["images"][0]["area_percent"], 23.15)
+            self.assertEqual(result["images"][0]["captions"][0]["caption"], "a residential house with a garage door")
+            self.assertFalse(result["captioner"]["image_bytes_sent_to_nim"])
+            self.assertIn("garage door", result["text_evidence"])
+            self.assertTrue((root / result["images"][0]["crop_file"]).is_file())
+            self.assertEqual(len(calls), 3)
+
+    def test_missing_hero_media_is_explicit_not_a_caption_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = evidence.collect_hero_visual_evidence(Path(tmp), {"browser_dom_ground_truth": {}},
+                "Test business", lambda image: "unused")
+            self.assertEqual(result["status"], "no_hero_media_detected")
+            self.assertEqual(result["candidate_count"], 0)
+
+    def test_hero_factor_severity_uses_new_evidence_cues(self):
+        base = {"no_hero_image": "no", "generic_stock_photo": "no",
+                "hero_promo_overlay": "no", "dated_nav_buttons": "no",
+                "image_text_obstruction": "no", "hero_business_relevance_mismatch": "no",
+                "hero_composition_fragmented": "no", "hero_embedded_text_dominant": "no"}
+        self.assertEqual(cue_factor_severities(base)[0]["hero_imagery"], "none")
+        one = dict(base, hero_composition_fragmented="yes")
+        self.assertEqual(cue_factor_severities(one)[0]["hero_imagery"], "minor")
+        two = dict(base, hero_business_relevance_mismatch="yes")
+        self.assertEqual(cue_factor_severities(two)[0]["hero_imagery"], "moderate")
+        three = dict(base, hero_composition_fragmented="yes", hero_embedded_text_dominant="yes",
+                     generic_stock_photo="yes")
+        self.assertEqual(cue_factor_severities(three)[0]["hero_imagery"], "severe")
+
+if __name__ == "__main__":
+    unittest.main()
