@@ -53,6 +53,8 @@ jobs:
           python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
           python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy transformers==4.46.3
       - name: Compile and test reusable assessment
+        env:
+          PYTHONPATH: tools
         run: |
           python -m py_compile tools/run_website_ocr_assessment.py
           python -m py_compile tools/nine_site_twelve_view_adapter.py
@@ -72,13 +74,13 @@ jobs:
           SITE_LOCATION: ${{ inputs.location || 'Noblesville, Indiana' }}
           REPLICATE_COUNT: ${{ inputs.replicates || '3' }}
         run: |
-          python tools/run_website_ocr_assessment.py \
-            --url "$SITE_URL" \
-            --business "$BUSINESS_NAME" \
-            --location "$SITE_LOCATION" \
-            --replicates "$REPLICATE_COUNT" \
-            --run-dir website-ocr-artifacts/capture \
-            --output website-ocr-artifacts/report.json \
+          python tools/run_website_ocr_assessment.py \\
+            --url "$SITE_URL" \\
+            --business "$BUSINESS_NAME" \\
+            --location "$SITE_LOCATION" \\
+            --replicates "$REPLICATE_COUNT" \\
+            --run-dir website-ocr-artifacts/capture \\
+            --output website-ocr-artifacts/report.json \\
             --evaluator-root evaluator-v25
       - name: Upload website assessment
         if: always()
