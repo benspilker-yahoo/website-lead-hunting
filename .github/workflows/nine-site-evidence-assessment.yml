@@ -6,6 +6,7 @@ on:
       - "config/nine_site_evidence_cohort.json"
       - "tools/run_nine_site_evidence_assessment.py"
       - "tools/fetch_source_facts.py"
+      - "tests/test_refined_source_fact_extractor.py"
       - "tools/image_inventory.py"
       - "tools/inspect_image_assets.py"
       - ".github/workflows/nine-site-evidence-assessment.yml"
@@ -30,6 +31,9 @@ jobs:
           tools/image_inventory.py
           tools/inspect_image_assets.py
           tools/run_nine_site_evidence_assessment.py
+          tests/test_refined_source_fact_extractor.py
+      - name: Run extractor regression tests
+        run: python -m unittest tests.test_refined_source_fact_extractor -v
       - name: Run nine-site evidence extraction and local image inspection
         run: python tools/run_nine_site_evidence_assessment.py
       - name: Upload complete per-site evidence and summary

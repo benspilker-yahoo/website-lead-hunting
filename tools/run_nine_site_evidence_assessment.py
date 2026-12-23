@@ -111,7 +111,7 @@ def main() -> int:
         }), flush=True)
 
     summary = {
-        "benchmark": "independent-nine-site-source-and-image-evidence-v1",
+        "benchmark": "independent-nine-site-source-and-image-evidence-v2",
         "cohort_id": cohort["cohort_id"],
         "cohort_source": cohort["source"],
         "purpose": cohort["purpose"],
@@ -128,6 +128,11 @@ def main() -> int:
             "historical_classifications_modified": False,
             "image_bytes_sent_to_nim": False,
             "image_bytes_persisted_in_output": False,
+            "visible_text_filtering": True,
+            "off_domain_redirect_policy": "reject_page_and_record_redirect",
+            "contact_validation": "syntactic_email_and_NANP_phone_validation",
+            "structured_metadata_separate_from_visible_text": True,
+            "image_pipeline_independent_of_text_filtering": True,
         },
         "sites": results,
         "totals": {
@@ -136,6 +141,7 @@ def main() -> int:
                 x.get("crawl", {}).get("pages_successful", 0) > 0 for x in results
             ),
             "sites_completed": sum(x.get("assessment_status") == "completed" for x in results),
+            "off_domain_redirects_rejected": sum(len(x.get("source_facts", {}).get("redirects_rejected", [])) for x in results),
             "pages_attempted": sum(x.get("crawl", {}).get("pages_attempted", 0) for x in results),
             "pages_successful": sum(x.get("crawl", {}).get("pages_successful", 0) for x in results),
             "structured_facts": sum(x.get("extraction_summary", {}).get("structured_fact_count", 0) for x in results),
@@ -144,6 +150,9 @@ def main() -> int:
         },
         "limitations": [
             "Static HTML extraction only; JavaScript-rendered and consent-gated content may be absent.",
+            "Visible-text filtering removes script/style/template/SVG/canvas and explicitly hidden elements; CSS-hidden content controlled only by external stylesheets may still be present.",
+            "Email and phone validation is syntactic and NANP-oriented; it cannot establish ownership, reachability, or business association.",
+            "Off-domain redirect destinations are recorded and rejected rather than crawled; legitimate third-party booking/contact destinations are not followed as same-site content.",
             "Crawl is bounded to eight same-site pages per business; unvisited pages are not evidence of absence.",
             "Image inspection measures bytes, dimensions, and low-level visual properties; semantic subject relevance and actual hero placement are not established.",
             "No browser-rendered twelve-view OCR capture is included in this extraction-only assessment.",
