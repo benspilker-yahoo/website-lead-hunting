@@ -34,3 +34,5 @@ jobs:
           path: live-site-validation-results.json
           if-no-files-found: warn
           retention-days: 7
+
+# Trigger verification: live-site integration validation workflow.
