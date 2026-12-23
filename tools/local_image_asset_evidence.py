@@ -134,8 +134,12 @@ def collect_local_image_asset_evidence(dom_snapshots: dict, output_dir: Path,
                     "viewport": candidate["viewport"], "dom_index": candidate["dom_index"]})
                 continue
             with Image.open(io.BytesIO(data)) as source:
+                if source.width * source.height > 40_000_000:
+                    raise ValueError("image_exceeds_pixel_limit")
                 source.verify()
             with Image.open(io.BytesIO(data)) as source:
+                if source.width * source.height > 40_000_000:
+                    raise ValueError("image_exceeds_pixel_limit")
                 image = source.convert("RGB")
                 image.load()
             asset_path = output_dir / (digest + ".jpg")
