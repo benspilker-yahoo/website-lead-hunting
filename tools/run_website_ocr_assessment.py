@@ -809,7 +809,6 @@ def main():
         "score_eligibility":{"eligible":mean_score is not None,"required_factor_count":7,
             "blocked_factors":sorted({name for row in replicate_scores for name in row["excluded_factors"]}),
             "replicate_gates":evidence_gate_results},
-        "partial_diagnostic_score":mean_partial_score,
         "unscored_reason":None if mean_score is not None else "Aggregate score withheld: one or more required factors lack sufficient evidence.",
         "uncertain_factors":uncertain_factors,"replicates":replicates,
         "evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
