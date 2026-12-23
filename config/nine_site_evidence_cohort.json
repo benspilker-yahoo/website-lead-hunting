@@ -1,0 +1,67 @@
+{
+  "cohort_id": "indiana-nine-site-evidence-validation-2026-12-23",
+  "source": {
+    "repository": "benspilker-yahoo/website-lead-hunting-operations",
+    "branch": "git-chatgpt",
+    "path": "scores/SCORING_MASTER.csv",
+    "blob_sha": "33267a55caa8750427801c8eb077aaabd41484cb"
+  },
+  "purpose": "Validate independent source-fact and image extraction against nine previously assessed small-business websites. Historical classifications are reference metadata only and must not be recalculated or changed.",
+  "sites": [
+    {
+      "name": "Lawson Flooring",
+      "url": "https://lawsonflooringin.com/",
+      "historical_classification": "high",
+      "historical_score": 100
+    },
+    {
+      "name": "Creative Stone and Woodwork",
+      "url": "https://www.creativestoneandwoodwork.com/",
+      "historical_classification": "high",
+      "historical_score": 100,
+      "historical_record_note": "The standard master row is partial/retry-needed; the separate NIM scoring master contains a completed 100-point assessment. Preserve this distinction."
+    },
+    {
+      "name": "Total Home Design Greenwood",
+      "url": "https://totalhomedesigngreenwood.com/",
+      "historical_classification": "high",
+      "historical_score": 95
+    },
+    {
+      "name": "Outer Limits Construction",
+      "url": "https://outerlimitsconstruction.com/",
+      "historical_classification": "medium",
+      "historical_score": 72
+    },
+    {
+      "name": "Coomer Roofing",
+      "url": "https://www.coomerroofing.com/",
+      "historical_classification": "medium",
+      "historical_score": 57
+    },
+    {
+      "name": "Beyers Concrete Construction",
+      "url": "https://www.beyersconcreteconstruction.com/",
+      "historical_classification": "medium",
+      "historical_score": 57
+    },
+    {
+      "name": "Power Source Indy",
+      "url": "https://powersourceindy.com/",
+      "historical_classification": "pass",
+      "historical_score": 25
+    },
+    {
+      "name": "Beyond 702 Interiors",
+      "url": "https://www.beyond702interiors.com/",
+      "historical_classification": "pass",
+      "historical_score": 12
+    },
+    {
+      "name": "Bestway Contractors",
+      "url": "https://bestwaycontractors.com/",
+      "historical_classification": "pass",
+      "historical_score": 12
+    }
+  ]
+}
