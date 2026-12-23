@@ -23,7 +23,9 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn("Twelve-view evidence coverage failed", source)
         self.assertIn('"image_payloads_sent_to_nim":False', source)
         self.assertIn('"evidence_mode":"ocr_dom_cv_text_only"', source)
-        self.assertIn('"coverage_adjusted_diagnostic_v1"', source)
+        self.assertIn('"evidence_gated_partial_diagnostic_v2"', source)
+        self.assertIn("apply_evidence_gates(replicates,derived_signals)", source)
+        self.assertIn("Aggregate score withheld", source)
 
 if __name__ == "__main__":
     unittest.main()
