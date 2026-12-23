@@ -74,21 +74,21 @@ jobs:
           SITE_LOCATION: ${{ inputs.location || 'Noblesville, Indiana' }}
           REPLICATE_COUNT: ${{ inputs.replicates || '3' }}
         run: |
-          python tools/run_website_ocr_assessment.py \\
-            --url "$SITE_URL" \\
-            --business "$BUSINESS_NAME" \\
-            --location "$SITE_LOCATION" \\
-            --replicates "$REPLICATE_COUNT" \\
-            --run-dir website-ocr-artifacts/capture \\
-            --output website-ocr-artifacts/report.json \\
+          python tools/run_website_ocr_assessment.py \
+            --url "$SITE_URL" \
+            --business "$BUSINESS_NAME" \
+            --location "$SITE_LOCATION" \
+            --replicates "$REPLICATE_COUNT" \
+            --run-dir website-ocr-artifacts/capture \
+            --output website-ocr-artifacts/report.json \
             --evaluator-root evaluator-v25
       - name: Build evidence-gap matrix and non-activating interaction audit
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
         env:
           SITE_URL: ${{ inputs.url || 'https://lawsonflooringin.com/' }}
         run: |
-          python tools/build_evidence_gap_matrix.py \\
-            --artifact-dir website-ocr-artifacts \\
+          python tools/build_evidence_gap_matrix.py \
+            --artifact-dir website-ocr-artifacts \
             --url "$SITE_URL"
       - name: Upload website assessment
         if: always()
