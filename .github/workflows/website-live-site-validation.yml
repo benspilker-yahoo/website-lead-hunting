@@ -1,0 +1,36 @@
+name: Live website evidence validation
+on:
+  push:
+    branches: [duckai-chatgpt]
+    paths:
+      - "tools/fetch_source_facts.py"
+      - "tools/image_inventory.py"
+      - "tools/inspect_image_assets.py"
+      - "tests/live_site_smoke.py"
+      - ".github/workflows/website-live-site-validation.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live-site-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install local image inspection dependency
+        run: python -m pip install Pillow
+      - name: Compile pipeline
+        run: python -m py_compile tools/fetch_source_facts.py tools/image_inventory.py tools/inspect_image_assets.py tests/live_site_smoke.py
+      - name: Crawl live public websites and inspect real image bytes locally
+        run: python tests/live_site_smoke.py
+      - name: Upload per-site evidence and coverage summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-website-evidence-validation
+          path: live-site-validation-results.json
+          if-no-files-found: warn
+          retention-days: 7
