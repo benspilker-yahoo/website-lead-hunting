@@ -18,7 +18,7 @@ python tools/run_website_ocr_assessment.py \
   --evaluator-root evaluator-v25
 ```
 
-Only `--url` is required. Business name and location are optional context. The runner captures the twelve-view desktop/mobile set, builds OCR/DOM/CV evidence, performs local hero-image captioning where dependencies/model availability permit, and runs the existing OCR text rubric and coverage-adjusted diagnostic scoring path.
+Only `--url` is required. Business name and location are optional context. The runner captures the twelve-view desktop/mobile set, builds OCR/DOM/CV evidence, performs local hero-image captioning where dependencies/model availability permit, and runs the OCR text rubric and evidence-gated diagnostic path.
 
 ## GitHub Actions
 
@@ -33,9 +33,13 @@ Run **Reusable website OCR assessment** using workflow dispatch. Supply the URL 
 - Artifacts include `evidence-full.json`, `audit.json`, per-replicate diagnostics, `question-parity.json`, `summary.md`, and the final report.
 - Up to three independent NIM replicates are supported.
 
-## Scoring caveat
+## Evidence-aware scoring
 
-This reuses the current OCR-specific rubric and coverage-adjusted diagnostic score. It does not claim equivalence to the unavailable screenshot/vision production evaluator, and its score must not be relabeled as a production fixed-factor score. The scoring rubric and aggregation are intentionally unchanged in this implementation. A later rubric adjustment requires separate evidence-quality validation.
+- A factor is not scoreable merely because the model returned a severity. Missing factors, `uncertain`, and `not_applicable` states remain explicit.
+- A clean `design_freshness=none` requires affirmative, calibrated modern-design evidence across independent areas. No dated cue observed is not proof of a current design.
+- `image_quality` remains uncertain until local image-quality measurements are calibrated against labeled examples; sharpness, upscaling, edge and color metrics are screening proxies.
+- The aggregate diagnostic score is withheld unless all seven required factors have sufficient evidence. A partial diagnostic may be retained for transparency, but is not an overall score or verdict.
+- This does not claim equivalence to the unavailable screenshot/vision production evaluator. No v25 factor weights are changed.
 
 ## Pilot and cohort policy
 
