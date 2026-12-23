@@ -1,1 +1,1 @@
-Retry Lawson three-repeat capture after fixing literal backslash-n syntax in test import. Tests must pass before capture.
+Run Lawson-only repeatability pilot with iframe readiness and local Bootstrap SRI audit enabled. No NIM, no cohort expansion.
