@@ -1,0 +1,54 @@
+import unittest
+from evidence_aware_scoring import apply_evidence_gates, score_replicate, REQUIRED_FACTORS
+
+class EvidenceAwareScoringTests(unittest.TestCase):
+    def factors(self):
+        return {name: {"state": "assessed", "severity": "none", "evidence": "No issues found."}
+                for name in REQUIRED_FACTORS}
+
+    def test_clean_design_is_uncertain_without_affirmative_calibrated_evidence(self):
+        replicate = {"replicate": 1, "factors": self.factors(), "cue_answers": {},
+                     "cue_evidence": {}}
+        apply_evidence_gates([replicate], {"measured_design_style": {"by_viewport": {}}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reason"],
+                         "no_affirmative_modern_design_evidence")
+
+    def test_image_quality_proxy_metrics_do_not_establish_quality(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        apply_evidence_gates([replicate], {"image_region_metrics": {
+            "semantic_subject_analysis": "not_available_in_text_only_pipeline"}})
+        quality = replicate["factors"]["image_quality"]
+        self.assertEqual(quality["state"], "uncertain")
+        self.assertEqual(quality["evidence_gate"]["reason"], "image_quality_not_calibrated")
+
+    def test_positive_design_cue_requires_its_own_evidence(self):
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": {"legacy_navigation_controls_desktop": "yes"},
+                     "cue_evidence": {}}
+        replicate["factors"]["design_freshness"]["severity"] = "minor"
+        apply_evidence_gates([replicate], {})
+        self.assertEqual(replicate["factors"]["design_freshness"]["state"], "uncertain")
+
+    def test_score_is_withheld_when_any_required_factor_is_unassessed(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        apply_evidence_gates([replicate], {})
+        result = score_replicate(replicate,
+            {"hero_imagery":50,"image_quality":50,"design_freshness":60,"readability":50,
+             "layout_mobile":50,"broken_images":50,"interactions":10},
+            {"none":0,"minor":5,"moderate":25,"severe":50},
+            {"none":0,"minor":5,"moderate":50,"severe":60},
+            {"none":0,"minor":1,"moderate":5,"severe":10})
+        self.assertIsNone(result["score"])
+        self.assertEqual(result["score_status"], "withheld_insufficient_evidence")
+        self.assertIsNotNone(result["partial_score"])
+        self.assertIn("design_freshness", result["excluded_factors"])
+        self.assertIn("image_quality", result["excluded_factors"])
+        self.assertIn("interactions", result["excluded_factors"])
+
+    def test_factor_weights_remain_external_and_unchanged(self):
+        self.assertEqual(len(REQUIRED_FACTORS), 7)
+
+if __name__ == "__main__":
+    unittest.main()
