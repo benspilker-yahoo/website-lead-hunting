@@ -1,1 +1,1 @@
-Retry three-repeat Lawson capture after correcting regression test import syntax.
+Retry Lawson three-repeat capture after fixing literal backslash-n syntax in test import. Tests must pass before capture.
