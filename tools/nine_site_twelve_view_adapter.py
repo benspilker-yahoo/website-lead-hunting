@@ -389,9 +389,16 @@ async def settle_page_layout(page, viewport_height: int) -> dict:
     }
 
 
-def _scroll_positions(scroll_height: int, viewport_height: int) -> list[int]:
+def _scroll_position_for_fraction(scroll_height: int, viewport_height: int,
+                               fraction: float) -> int:
+    """Calculate a capture position from the latest measured document height."""
     max_scroll = max(0, int(scroll_height) - int(viewport_height))
-    return [0, round(max_scroll * 0.34), round(max_scroll * 0.68), max_scroll]
+    return round(max_scroll * min(1.0, max(0.0, float(fraction))))
+
+
+def _scroll_positions(scroll_height: int, viewport_height: int) -> list[int]:
+    return [_scroll_position_for_fraction(scroll_height, viewport_height, fraction)
+            for fraction in (0.0, 0.34, 0.68, 1.0)]
 
 
 async def wait_for_page(page) -> None:
@@ -458,21 +465,46 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
       })
     })""")
     metrics["layout_stability"] = layout_stability
-    positions = _scroll_positions(metrics["scrollHeight"], dimensions["height"])
     names = ["top", "mid", "lower", "bottom"]
+    fractions = (0.0, 0.34, 0.68, 1.0)
     records = []
-    for name, y in zip(names, positions):
-        await page.evaluate("(y) => window.scrollTo({top:y,left:0,behavior:'instant'})", y)
-        await page.wait_for_timeout(350)
+    for name, fraction in zip(names, fractions):
+        # Recompute from the live document height for every view. If scrolling
+        # triggers lazy layout changes, recalculate and settle before screenshot.
+        height_before = int(await page.evaluate(
+            "() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)"
+        ))
+        requested_y = _scroll_position_for_fraction(height_before, dimensions["height"], fraction)
+        recalc_count = 0
+        height_after = height_before
+        for attempt in range(3):
+            await page.evaluate("(y) => window.scrollTo({top:y,left:0,behavior:'instant'})", requested_y)
+            await page.wait_for_timeout(350)
+            height_after = int(await page.evaluate(
+                "() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)"
+            ))
+            recalculated_y = _scroll_position_for_fraction(
+                height_after, dimensions["height"], fraction
+            )
+            if recalculated_y == requested_y:
+                break
+            requested_y = recalculated_y
+            recalc_count += 1
+        actual_y = int(await page.evaluate("() => window.scrollY"))
         target = output / f"{viewport_name}_{name}.jpg"
         await page.screenshot(path=str(target), type="jpeg", quality=90,
                               full_page=False, animations="disabled")
         records.append({
             "view": f"{viewport_name}_{name}", "file": target.name,
-            "scroll_y_px": int(await page.evaluate("() => window.scrollY")),
-            "scroll_height_px_at_capture": int(await page.evaluate(
-                "() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)"
-            )),
+            "position_fraction": fraction,
+            "requested_scroll_y_px": requested_y,
+            "actual_scroll_y_px": actual_y,
+            "position_error_px": actual_y - requested_y,
+            "scroll_height_before_positioning_px": height_before,
+            "scroll_height_at_capture_px": height_after,
+            "position_recalculation_count": recalc_count,
+            "scroll_y_px": actual_y,
+            "scroll_height_px_at_capture": height_after,
             "sha256": sha256(target), "bytes": target.stat().st_size,
             "viewport": dimensions,
         })
