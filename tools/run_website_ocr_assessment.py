@@ -349,14 +349,6 @@ def main():
     run_dir=args.run_dir.resolve(); run_dir.mkdir(parents=True,exist_ok=True)
     capture_dir=run_dir/"capture"
     manifest=asyncio.run(capture_site(requested_url,capture_dir))
-    # Normalize capture records for the existing local image-region analyzer.
-    manifest["images"]=[
-        {"view":item.get("view"),"viewport":"desktop" if str(item.get("view","")).startswith("desktop_") else "mobile",
-         "source_top_px":item.get("actual_scroll_y_px",0)}
-        for item in (manifest.get("views") or [])
-        if str(item.get("view","")).startswith(("desktop_","mobile_"))
-        and not str(item.get("view","")).endswith(("_scroll_sequence","_bottom_text_detail"))
-    ]
     final_url=manifest.get("final_url") or requested_url
     final_url=safe_http_url(final_url)
     candidate={"candidate_id":"website-assessment","business_name":TARGET["business"],

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 from playwright.sync_api import sync_playwright
+from nine_site_twelve_view_adapter import safe_http_url
 import nim_visual_cue_calibration_v10 as v10
 
 BASE_FACTOR_SEVERITIES = v10.cue_factor_severities
@@ -62,6 +63,18 @@ def collect_structural_evidence(url):
         browser=p.chromium.launch()
         for name,width,height in (("desktop",1440,900),("mobile",390,844)):
             page=browser.new_page(viewport={"width":width,"height":height})
+            # Apply the same public-host/redirect policy to this supplementary DOM pass.
+            def guard_request(route):
+                request_url=route.request.url
+                if request_url.startswith(("http://","https://")):
+                    try:
+                        safe_http_url(request_url)
+                        route.continue_()
+                    except Exception:
+                        route.abort("blockedbyclient")
+                else:
+                    route.continue_()
+            page.route("**/*",guard_request)
             failures=[]; console_errors=[]
             page.on("requestfailed",lambda req, bucket=failures: bucket.append({"url":req.url[:300],"failure":str(req.failure)}))
             page.on("console",lambda msg,bucket=console_errors: bucket.append(msg.text[:300]) if msg.type=="error" else None)
