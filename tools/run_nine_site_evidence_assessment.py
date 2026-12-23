@@ -119,6 +119,7 @@ def main() -> int:
         "finished_at": utc_now(),
         "method": {
             "extractor": "tools.fetch_source_facts.fetch_source_facts",
+            "extractor_schema_version": "1.2",
             "image_inventory": "tools.image_inventory.inventory_from_facts",
             "local_image_inspection": "tools.inspect_image_assets.inspect_inventory",
             "max_pages_per_site": MAX_PAGES,
