@@ -1,2 +1,2 @@
-Run Lawson-only repeatability pilot with iframe readiness and local Bootstrap SRI audit enabled. No NIM, no cohort expansion.
-Bootstrap interaction and desktop height drift audit: 2026-12-23T18:00Z
+Run Lawson-only repeatability pilot with iframe readiness, Bootstrap candidate hit-testing, and DOM/ResizeObserver height-drift attribution. No NIM, no cohort expansion.
+Desktop navbar selector correction and 85px DOM mutation/resize audit: 2026-12-23T18:10Z
