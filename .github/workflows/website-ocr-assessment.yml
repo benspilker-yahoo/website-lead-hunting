@@ -1,7 +1,7 @@
 name: Reusable website OCR assessment
 on:
   push:
-    branches: [reusable-ocr-assessment]
+    branches: [duckai-chatgpt]
     paths: [.github/website-ocr-pilot-trigger]
   workflow_dispatch:
     inputs:
