@@ -351,6 +351,87 @@ async def guard_public_requests(context, events: dict | None = None) -> None:
     await context.route("**/*", check_request)
 
 
+async def wait_for_embedded_layout(page, viewport_name: str) -> dict:
+    """Wait for the Lawson Google Maps embed to be present and geometrically stable.
+
+    A missing iframe is recorded as a timeout, not silently treated as a stable page.
+    The embed remains third-party content; no cross-origin frame contents are inspected.
+    """
+    selector = 'iframe[src*="google.com/maps/embed"]'
+    started = datetime.now(timezone.utc)
+    present = False
+    try:
+        await page.locator(selector).first.wait_for(state="attached", timeout=12000)
+        present = True
+    except Exception:
+        pass
+    samples = []
+    stable = False
+    if present:
+        for _ in range(5):
+            sample = await page.locator(selector).first.evaluate("""frame => {
+              const r = frame.getBoundingClientRect();
+              return {width: Math.round(r.width), height: Math.round(r.height),
+                document_y: Math.round(r.y + scrollY), connected: frame.isConnected,
+                src: frame.src.split('?')[0]};
+            }""")
+            samples.append(sample)
+            await page.wait_for_timeout(500)
+            if len(samples) >= 2 and samples[-1] == samples[-2]:
+                stable = True
+                break
+    return {
+        "viewport": viewport_name,
+        "status": "present_and_geometry_stable" if present and stable else
+                  "present_but_unstable" if present else "not_present_timeout",
+        "present": present,
+        "geometry_stable": stable,
+        "wait_elapsed_ms": round((datetime.now(timezone.utc) - started).total_seconds() * 1000),
+        "samples": samples,
+        "note": "Iframe geometry only; cross-origin frame content and semantic map readiness are not inspected."
+    }
+
+
+async def audit_bootstrap_sri(page) -> dict:
+    """Compare the page's declared Bootstrap SRI digest with bytes fetched locally."""
+    selector = 'script[src*="bootstrap@4.6.2"][src*="bootstrap.min.js"], script[src*="bootstrap/4.6.2"][src*="bootstrap.min.js"], script[src*="bootstrap.min.js"]'
+    scripts = await page.locator(selector).evaluate_all("""items => items
+      .filter(item => /bootstrap\\.min\\.js(?:$|[?#])/.test(item.src))
+      .map(item => ({src: item.src, integrity: item.integrity || '',
+        crossorigin: item.crossOrigin || ''}))""")
+    results = []
+    for script in scripts:
+        record = {"src": _safe_resource_ref(script["src"]),
+                  "declared_integrity": script["integrity"],
+                  "crossorigin": script["crossorigin"]}
+        try:
+            response = await page.request.get(script["src"], timeout=20000)
+            body = await response.body()
+            digest = "sha384-" + __import__("base64").b64encode(
+                hashlib.sha384(body).digest()).decode("ascii")
+            declared = set((script["integrity"] or "").split())
+            record.update({
+                "fetch_status": response.status,
+                "response_url": _safe_resource_ref(response.url),
+                "content_type": response.headers.get("content-type", ""),
+                "response_bytes": len(body),
+                "computed_sha384": digest,
+                "declared_digest_matches_response": digest in declared,
+                "official_bootstrap_4_6_2_sha384_matches": digest ==
+                    "sha384-+sLIOodYLS7CIrQpBjl+C7nPvqq+FbNUBDunl/OZv93DB7Ln/533i8e/mZXLi/P+",
+            })
+        except Exception as error:
+            record.update({"fetch_error": str(error)[:300],
+                           "declared_digest_matches_response": None})
+        results.append(record)
+    return {
+        "status": "audited" if results else "no_matching_script_tag",
+        "script_count": len(results),
+        "scripts": results,
+        "method": "Playwright API response body hashed locally; response bytes are discarded and never added to evidence payloads."
+    }
+
+
 async def settle_page_layout(page, viewport_height: int) -> dict:
     """Prewarm lazy content and sample document height until two passes agree."""
     samples = []
@@ -450,7 +531,9 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     }""")
     final_url = await page.evaluate("() => location.href")
     safe_http_url(final_url)
+    embedded_layout = await wait_for_embedded_layout(page, viewport_name)
     layout_stability = await settle_page_layout(page, dimensions["height"])
+    bootstrap_sri = await audit_bootstrap_sri(page)
     metrics = await page.evaluate("""() => ({
       url: location.href, title: document.title,
       scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
@@ -465,6 +548,8 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
       })
     })""")
     metrics["layout_stability"] = layout_stability
+    metrics["embedded_layout_readiness"] = embedded_layout
+    metrics["bootstrap_sri_audit"] = bootstrap_sri
     names = ["top", "mid", "lower", "bottom"]
     fractions = (0.0, 0.34, 0.68, 1.0)
     records = []
