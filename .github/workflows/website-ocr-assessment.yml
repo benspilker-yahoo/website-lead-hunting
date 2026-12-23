@@ -57,7 +57,8 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/tools
         run: |
           python -m py_compile tools/run_website_ocr_assessment.py
-          python -m py_compile tools/evidence_aware_scoring.py\n          python -m py_compile tools/image_region_mapping.py
+          python -m py_compile tools/evidence_aware_scoring.py
+          python -m py_compile tools/image_region_mapping.py
           python -m py_compile tools/nine_site_twelve_view_adapter.py
           python -m py_compile tools/nim_text_evidence_adapter.py
           python -m py_compile tools/nim_hero_imagery_evidence.py
