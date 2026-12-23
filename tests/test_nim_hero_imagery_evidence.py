@@ -19,7 +19,7 @@ class HeroEvidenceTests(unittest.TestCase):
                 "viewport": {"width": 1440, "height": 900},
                 "images": [{"alt": "Business hero", "src": "https://example.test/hero.jpg",
                     "naturalWidth": 1000, "naturalHeight": 300,
-                    "rendered": {"x": 220, "y": 102, "width": 1000, "height": 300}}]}}
+                    "rendered": {"x": 220, "y": 102, "width": 1000, "height": 300}}]}}}
             calls = []
             def captioner(image):
                 calls.append(image.size)

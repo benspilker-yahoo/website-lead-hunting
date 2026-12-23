@@ -696,10 +696,13 @@ def main():
         # Recompute affected factor severities after deterministic cue corrections;
         # otherwise the answer JSON and factor score can disagree.
         recomputed,_,_=review.cue_factor_severities(cue_answers)
-        if hero_text_packet.get("status") in {"captioned","no_hero_media_detected"}:
+        hero_semantic_decision=str(cue_answers.get("hero_business_relevance_mismatch","")).strip().lower() in {"yes","no"}
+        hero_factor_assessable=(hero_text_packet.get("status")=="no_hero_media_detected" or
+                                (hero_text_packet.get("status")=="captioned" and hero_semantic_decision))
+        if hero_factor_assessable:
             response.setdefault("answers",{}).setdefault("hero_imagery",{"choice":recomputed.get("hero_imagery","none"),"confidence":None,"probabilities":{},"evidence":""})
         for factor_name in ("design_freshness","readability","layout_mobile","hero_imagery"):
-            hero_is_assessable=(factor_name!="hero_imagery" or hero_text_packet.get("status") in {"captioned","no_hero_media_detected"})
+            hero_is_assessable=(factor_name!="hero_imagery" or hero_factor_assessable)
             if hero_is_assessable and (factor_name=="hero_imagery" or factor_name in (response.get("answers") or {})) and recomputed.get(factor_name):
                 response["answers"][factor_name]["choice"]=recomputed[factor_name]
                 response["answers"][factor_name]["evidence"]="; ".join(

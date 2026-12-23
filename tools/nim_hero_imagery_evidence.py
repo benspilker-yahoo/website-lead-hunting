@@ -149,7 +149,7 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
         candidate["capture_status"] = "complete"
         results.append(candidate)
     completed = [x for x in results if x.get("capture_status") == "complete"]
-    captions_ok = bool(completed) and all(x.get("caption_status") in {"complete", "partial"} for x in completed)
+    captions_ok = any(x.get("caption_status") in {"complete", "partial"} for x in completed)
     text_lines = [
         f"{x['viewport']} {x['kind']} hero ({x['area_percent']}% of viewport); "
         f"alt={x.get('alt') or '[none]'}; source={x.get('src') or '[inline/unknown]'}; "
