@@ -84,6 +84,8 @@ jobs:
             --evaluator-root evaluator-v25
       - name: Build evidence-gap matrix and non-activating interaction audit
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
+        env:
+          SITE_URL: ${{ inputs.url || 'https://lawsonflooringin.com/' }}
         run: |
           python tools/build_evidence_gap_matrix.py \
             --artifact-dir website-ocr-artifacts \
