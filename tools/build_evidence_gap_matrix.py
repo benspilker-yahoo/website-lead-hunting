@@ -142,6 +142,12 @@ def main():
     report=read_json(root/"report.json")
     matrix=build_matrix(parity,evidence,report)
     (root/"evidence-gap-matrix.json").write_text(json.dumps(matrix,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
+    summary_path = root/"summary.md"
+    if summary_path.is_file():
+        summary = summary_path.read_text(encoding="utf-8")
+        summary = summary.replace("- Historical image-based score: **100 / 100 / 100**",
+            "- Historical image-based score: **Unavailable; no paired reference report supplied**")
+        summary_path.write_text(summary, encoding="utf-8")
     if args.url:
         audit=interaction_audit(args.url)
         (root/"interaction-audit.json").write_text(json.dumps(audit,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
