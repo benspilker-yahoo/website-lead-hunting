@@ -1,0 +1,129 @@
+"""Evidence-aware gates for OCR/DOM/CV diagnostic scoring.
+
+The OCR path may report observations for every factor, but an answer is not
+scoreable unless the required evidence capability is present. This module
+keeps v25 factor weights untouched and withholds the aggregate score whenever
+any required factor is unassessed.
+"""
+from __future__ import annotations
+
+REQUIRED_FACTORS = (
+    "hero_imagery", "image_quality", "design_freshness", "readability",
+    "layout_mobile", "broken_images", "interactions",
+)
+
+def _uncertain(factor: dict, reason: str, detail: str) -> None:
+    factor["state"] = "uncertain"
+    factor["severity"] = None
+    factor["evidence_gate"] = {"status": "blocked", "reason": reason, "detail": detail}
+
+def apply_evidence_gates(replicates: list[dict], derived_signals: dict) -> list[dict]:
+    """Downgrade unsupported clean/visual claims before any diagnostic scoring."""
+    gates = []
+    for replicate in replicates:
+        factors = replicate.setdefault("factors", {})
+        cue_answers = replicate.get("cue_answers") or {}
+        cue_evidence = replicate.get("cue_evidence") or {}
+
+        design = factors.get("design_freshness")
+        if design and design.get("state") == "assessed":
+            severity = design.get("severity")
+            positive_design_cues = [
+                cue_id for cue_id, answer in cue_answers.items()
+                if str(answer).strip().casefold() == "yes"
+                and ("design" in cue_id or "legacy_" in cue_id or "dated_" in cue_id
+                     or "visual_inconsistency" in cue_id)
+                and str(cue_evidence.get(cue_id) or "").strip()
+            ]
+            calibrated = (derived_signals.get("measured_design_style") or {}).get(
+                "calibration", {}
+            ).get("status") == "validated"
+            affirmative_modern = (derived_signals.get("measured_design_style") or {}).get(
+                "affirmative_modern_evidence", {}
+            ).get("status") == "sufficient"
+            if severity == "none" and not (calibrated and affirmative_modern):
+                _uncertain(
+                    design, "no_affirmative_modern_design_evidence",
+                    "A clean design-freshness result requires affirmative, calibrated modern-design evidence across independent areas. Absence of positive dated-design cues is not proof of a current design.",
+                )
+            elif severity != "none" and not positive_design_cues:
+                _uncertain(
+                    design, "dated_design_claim_not_grounded",
+                    "A non-zero design-freshness severity requires at least one positive design cue with its own evidence note.",
+                )
+            else:
+                design["evidence_gate"] = {
+                    "status": "passed",
+                    "basis": "calibrated_modern_evidence" if severity == "none" else "positive_design_cues",
+                    "supporting_cue_ids": positive_design_cues,
+                }
+
+        quality = factors.get("image_quality")
+        if quality and quality.get("state") == "assessed":
+            quality_validation = (derived_signals.get("image_region_metrics") or {}).get(
+                "quality_validation", {}
+            )
+            if quality_validation.get("status") != "calibrated":
+                _uncertain(
+                    quality, "image_quality_not_calibrated",
+                    "Sharpness, upscaling, color and edge metrics are screening proxies; semantic relevance and aesthetic quality have not been validated against labeled examples.",
+                )
+            else:
+                quality["evidence_gate"] = {
+                    "status": "passed", "basis": "calibrated_local_image_quality_validation"
+                }
+
+        for factor_name in REQUIRED_FACTORS:
+            value = factors.get(factor_name)
+            if value is None:
+                factors[factor_name] = {
+                    "state": "uncertain", "severity": None, "source": "evidence_gate",
+                    "evidence": "Required factor was not returned by the OCR assessment.",
+                    "evidence_gate": {"status": "blocked", "reason": "factor_missing"},
+                }
+
+        blocked = [
+            name for name in REQUIRED_FACTORS
+            if factors[name].get("state") != "assessed"
+            or factors[name].get("severity") not in {"none", "minor", "moderate", "severe"}
+        ]
+        replicate["evidence_coverage"] = {
+            "required_factor_count": len(REQUIRED_FACTORS),
+            "assessed_factor_count": len(REQUIRED_FACTORS) - len(blocked),
+            "assessed_factors": [name for name in REQUIRED_FACTORS if name not in blocked],
+            "blocked_factors": blocked,
+            "score_eligible": not blocked,
+        }
+        gates.append({"replicate": replicate.get("replicate"), **replicate["evidence_coverage"]})
+    return gates
+
+def score_replicate(replicate: dict, factor_max: dict, severity_points: dict,
+                    design_points: dict, interaction_points: dict) -> dict:
+    """Return a partial diagnostic for transparency, but no score without full factor coverage."""
+    factors = replicate.get("factors") or {}
+    assessed = {
+        name: value for name, value in factors.items()
+        if name in factor_max and value.get("state") == "assessed"
+        and value.get("severity") in severity_points
+    }
+    points = sum(
+        (design_points[value["severity"]] if name == "design_freshness" else
+         interaction_points[value["severity"]] if name == "interactions" else
+         severity_points[value["severity"]])
+        for name, value in assessed.items()
+    )
+    capacity = sum(factor_max[name] for name in assessed)
+    partial_score = round(100 * points / capacity, 1) if capacity else None
+    coverage = replicate.get("evidence_coverage") or {}
+    eligible = bool(coverage.get("score_eligible")) and len(assessed) == len(REQUIRED_FACTORS)
+    return {
+        "score": partial_score if eligible else None,
+        "partial_score": partial_score,
+        "score_status": "eligible" if eligible else "withheld_insufficient_evidence",
+        "assessed_factor_count": len(assessed),
+        "required_factor_count": len(REQUIRED_FACTORS),
+        "assessed_factors": sorted(assessed),
+        "excluded_factors": sorted(name for name in REQUIRED_FACTORS if name not in assessed),
+        "scored_points": points,
+        "available_points": capacity,
+    }
