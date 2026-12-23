@@ -21,5 +21,8 @@ This milestone improves structured evidence collection; it does not change NIM p
 
 Image bytes must be inspected locally if visual analysis is added. Only textual descriptions, derived measurements, confidence, and provenance may be passed to NIM—never image bytes or image payloads. The current extractor does not send images to NIM and does not yet claim semantic image understanding. JavaScript-rendered content, runtime currentSrc, consent-gated assets, and dynamically injected forms remain coverage gaps to measure in the next validation milestone.
 
+## CI validation
+The GitHub Actions workflow `.github/workflows/website-fact-extractor-tests.yml` compiles the extractor, inventory, and local image inspector, then runs the extractor/inventory and image-inspection unit tests on Python 3.12 with Pillow. This workflow validates code-level behavior only; it does not establish real-site extraction coverage.
+
 ## Acceptance gate before NIM integration
 Run against representative lead sites (static, CMS, responsive, lazy-loaded, CSS-background-heavy, and JS-heavy). Review missed pages/facts/assets manually; report per-site coverage and failure modes. Do not modify the existing NIM scoring rubric until the evidence package is adequate.
