@@ -17,7 +17,7 @@ class VisionPayloadTests(unittest.TestCase):
         images = [item for item in content if item.get("type") == "image_url"]
         self.assertEqual(len(images), 12)
         self.assertEqual(images[0]["image_url"]["url"], "data:image/jpeg;base64,encoded-0")
-        self.assertEqual(images[-1]["image_url"]["url"], "data:image/jpeg;base64,encoded-6")
+        self.assertEqual(images[-1]["image_url"]["url"], "data:image/jpeg;base64,encoded-11")
 
     def test_missing_image_bytes_fail_closed(self):
         state = {"screenshots": {"desktop_top": "missing-ref"}}
