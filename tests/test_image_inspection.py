@@ -10,6 +10,9 @@ class ImageInspectionTests(unittest.TestCase):
         self.assertEqual(features["width_px"],1200)
         self.assertEqual(features["height_px"],600)
         self.assertEqual(features["aspect_ratio"],2.0)
+        self.assertIsInstance(features["mean_saturation"],float)
+        self.assertGreater(features["mean_saturation"],0)
+        self.assertLessEqual(features["mean_saturation"],255)
         self.assertNotIn("bytes",features)
     def test_inventory_emits_privacy_contract_without_downloading_when_empty(self):
         result=inspect_inventory({"source_url":"https://example.com","assets":[]})
