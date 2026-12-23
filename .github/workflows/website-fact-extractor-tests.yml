@@ -5,7 +5,11 @@ on:
     paths:
       - "tools/fetch_source_facts.py"
       - "tools/image_inventory.py"
+      - "tools/inspect_image_assets.py"
       - "tests/test_source_fact_extractor.py"
+      - "tests/test_image_inspection.py"
+      - "schemas/**"
+      - "docs/**"
       - ".github/workflows/website-fact-extractor-tests.yml"
   workflow_dispatch:
 permissions:
@@ -18,7 +22,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Compile extractor and inventory
-        run: python -m py_compile tools/fetch_source_facts.py tools/image_inventory.py
+      - name: Install image inspection dependency
+        run: python -m pip install Pillow
+      - name: Compile extraction and inspection tools
+        run: python -m py_compile tools/fetch_source_facts.py tools/image_inventory.py tools/inspect_image_assets.py
       - name: Run extractor and inventory tests
-        run: python -m unittest tests.test_source_fact_extractor -v
+        run: python -m unittest tests.test_source_fact_extractor tests.test_image_inspection -v
