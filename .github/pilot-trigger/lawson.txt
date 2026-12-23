@@ -1,2 +1,2 @@
-Run Lawson-only repeatability pilot with verified MutationObserver/ResizeObserver installation, geometry-only visible navbar toggle selection, and 85px height-drift attribution. No NIM, no cohort expansion.
-Observer IIFE/installation verification and center-point hit-test selector correction: 2026-12-23T18:25Z
+Run Lawson-only repeatability pilot with verified MutationObserver/ResizeObserver installation, center-hit-tested desktop navbar anchor fallback, and changed-size-only ResizeObserver attribution. No NIM, no cohort expansion.
+Ignore initial ResizeObserver baselines; test visible Home/About/Services/FAQ/Contact navigation anchors when no desktop collapse toggle is rendered: 2026-12-23T18:30Z
