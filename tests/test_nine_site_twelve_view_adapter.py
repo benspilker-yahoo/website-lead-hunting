@@ -1,9 +1,14 @@
 from pathlib import Path
 import hashlib
-import json
+
+from PIL import Image
 
 import nine_site_twelve_view_adapter as adapter
-from nine_site_twelve_view_adapter import VIEWS, SCHEMA_VERSION, sha256, safe_http_url
+from nine_site_twelve_view_adapter import (
+    VIEWS, SCHEMA_VERSION, sha256, safe_http_url,
+    PRIMARY_VIEWPORT_VIEWS, BOTTOM_DETAIL_VIEWS, DERIVED_ONLY_VIEWS,
+    OCR_INPUT_VIEWS, _prepare_pilot_evidence,
+)
 
 
 def test_exact_twelve_view_contract():
@@ -47,3 +52,115 @@ def test_private_ip_literals_are_rejected():
             pass
         else:
             raise AssertionError(f"accepted non-public destination: {value}")
+
+
+def _synthetic_packet():
+    views = {}
+    for name in OCR_INPUT_VIEWS:
+        width, height = (1440, 900) if name.startswith("desktop") else (390, 844)
+        if name in BOTTOM_DETAIL_VIEWS:
+            height = round(height * 0.42)
+        views[name] = {
+            "view": name,
+            "dimensions_px": [width, height],
+            "ocr_text": "High Noise",
+            "ocr_word_count": 2,
+            "ocr_mean_confidence": 57.5,
+            "ocr_words": [
+                {"text": "High", "confidence": 90.0, "box_px": [10, 20, 30, 12], "ocr_pass": "psm11"},
+                {"text": "Noise", "confidence": 25.0, "box_px": [50, 40, 35, 12], "ocr_pass": "psm6"},
+            ],
+            "regional_crops": [
+                {"crop_id": f"old_region_{i}", "bounds_px": [0, i * 100, width, 200],
+                 "ocr_word_count": 1, "ocr_mean_confidence": 80.0,
+                 "ocr_text": "High", "ocr_words": [
+                     {"text": "High", "confidence": 80.0, "box_px": [10, 20, 30, 12]}
+                 ]}
+                for i in range(4)
+            ],
+            "regional_crop_count": 4,
+        }
+    return {
+        "evidence_mode": "legacy",
+        "views": views,
+        "browser_dom_ground_truth": {
+            "mobile": {
+                "viewport": {"width": 390, "height": 844},
+                "document": {"width": 390, "height": 1800},
+                "links": [
+                    {"tag": "A", "text": "Call", "box": {"x": 4, "y": 4, "width": 30, "height": 20}},
+                    {"tag": "BUTTON", "text": "Menu", "box": {"x": 5, "y": 30, "width": 48, "height": 48}},
+                ],
+                "headings": [{"tag": "H1", "text": "Title", "box": {"x": 10, "y": 100, "width": 300, "height": 30}}],
+                "text_blocks": [],
+                "sections": [],
+            }
+        },
+    }
+
+
+def _synthetic_manifest():
+    desktop = [{"view": f"desktop_{part}", "scroll_y_px": index * 100}
+               for index, part in enumerate(("top", "mid", "lower", "bottom"))]
+    mobile = [{"view": f"mobile_{part}", "scroll_y_px": index * 120}
+              for index, part in enumerate(("top", "mid", "lower", "bottom"))]
+    return {"desktop": {"captures": desktop}, "mobile": {"captures": mobile}}
+
+
+def test_pilot_selects_psm11_and_retains_psm6_as_alternative(tmp_path: Path):
+    packet = _synthetic_packet()
+    for name in DERIVED_ONLY_VIEWS:
+        Image.new("RGB", (100, 100), "white").save(tmp_path / f"{name}.jpg")
+    prepared = _prepare_pilot_evidence(packet, {"broken_images": {"state": "assessed"}},
+                                      _synthetic_manifest(), tmp_path)
+    view = prepared["views"]["desktop_mid"]
+    assert [word["text"] for word in view["ocr_words"]] == ["High"]
+    assert [word["text"] for word in view["alternate_ocr_words"]] == ["Noise"]
+    assert view["ocr_mean_confidence"] == 90.0
+    assert view["ocr_pass_selection"]["primary"] == "psm11"
+    assert view["regional_crops"][0]["crop_id"] == "viewport_top_band"
+    assert view["regional_crops"][0]["region_type"] == "fixed_viewport_band_not_semantic_element"
+
+
+def test_derived_contact_sheets_are_not_ocr_sources(tmp_path: Path):
+    packet = _synthetic_packet()
+    for name in DERIVED_ONLY_VIEWS:
+        Image.new("RGB", (100, 100), "white").save(tmp_path / f"{name}.jpg")
+    prepared = _prepare_pilot_evidence(packet, {}, _synthetic_manifest(), tmp_path)
+    for name in DERIVED_ONLY_VIEWS:
+        view = prepared["views"][name]
+        assert view["ocr_status"] == "excluded_derived_contact_sheet"
+        assert view["ocr_word_count"] == 0
+        assert view["regional_crops"] == []
+    assert prepared["capture_view_inventory"] == list(VIEWS)
+    assert prepared["ocr_structural_checks"]["derived_contact_sheets_excluded_from_ocr"] == list(DERIVED_ONLY_VIEWS)
+
+
+def test_document_coordinates_and_footer_detail_offset_are_preserved(tmp_path: Path):
+    packet = _synthetic_packet()
+    for name in DERIVED_ONLY_VIEWS:
+        Image.new("RGB", (100, 100), "white").save(tmp_path / f"{name}.jpg")
+    manifest = _synthetic_manifest()
+    prepared = _prepare_pilot_evidence(packet, {}, manifest, tmp_path)
+    desktop_mid = prepared["views"]["desktop_mid"]
+    assert desktop_mid["ocr_words"][0]["document_box_px"] == [10, 120, 30, 12]
+    desktop_detail = prepared["views"]["desktop_bottom_text_detail"]
+    expected_offset = 300 + round(desktop_detail["dimensions_px"][1] * (0.58 / 0.42))
+    assert desktop_detail["document_offset_y_px"] == expected_offset
+    assert desktop_detail["regional_crops"][0]["crop_id"] == "bottom_detail_full_frame"
+
+
+def test_mobile_geometry_and_derived_signals_are_populated(tmp_path: Path):
+    packet = _synthetic_packet()
+    for name in DERIVED_ONLY_VIEWS:
+        Image.new("RGB", (100, 100), "white").save(tmp_path / f"{name}.jpg")
+    audit = {"hero_media": {"status": "present"}, "broken_images": {"state": "assessed"}}
+    prepared = _prepare_pilot_evidence(packet, audit, _synthetic_manifest(), tmp_path)
+    geometry = prepared["mobile_layout_geometry"]
+    assert geometry["horizontal_overflow_px"] == 0
+    assert geometry["interactive_target_count"] == 2
+    assert geometry["interactive_targets_below_44px_width_or_height"] == 1
+    assert prepared["derived_visual_signals"]["hero_media"] == {"status": "present"}
+    assert prepared["evidence_mode"] == "text_only_ocr_dom_cv_no_image_payloads"
+    assert prepared["screenshots_sent_to_nim"] is False
+    assert prepared["transport_policy"]["image_payloads_sent_to_nim"] is False
