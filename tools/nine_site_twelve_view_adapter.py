@@ -822,13 +822,13 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
       return {observer_started: !!state.observerStarted,
         mutation_observer_connected: !!state.mutationObserverConnected,
         resize_observer_connected: !!state.resizeObserverConnected,
-        installation_verification: observer_installation,
         observed_element_count: state.observed || 0,
         mutation_count: (state.mutations || []).length, resize_count: (state.resizes || []).length,
         mutations: (state.mutations || []).slice(0,600), resizes: (state.resizes || []).slice(0,600),
         largest_elements_at_end: largest,
         note: 'Mutation/ResizeObserver diagnostic. Records are bounded and may include unrelated dynamic content; correlate timestamps and element geometry with the first height transition.'};
     }""")
+    metrics["layout_dom_audit"]["installation_verification"] = observer_installation
     metrics["desktop_height_drift"] = {
         "initial_height_px": int(metrics["scrollHeight"]),
         "prewarm_height_px": int((layout_stability.get("height_samples") or [{}])[-1].get("after_scroll_px") or metrics["scrollHeight"]),
