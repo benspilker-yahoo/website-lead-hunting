@@ -70,6 +70,14 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
             re.sub(r"""["']""", "", str(_style(item).get("fontFamily") or "").split(",")[0]).strip().casefold()
             for item in headings + blocks if _style(item).get("fontFamily")
         )
+        color_values = []
+        for item in headings + blocks + sections + controls:
+            style = _style(item)
+            for key in ("color", "backgroundColor", "background", "borderColor"):
+                value = str(style.get(key) or "").strip().lower()
+                if value and value not in {"transparent", "rgba(0, 0, 0, 0)", "none"}:
+                    color_values.append((key, value))
+        color_distribution = Counter(color_values)
         contrast = [_number(item.get("contrastRatio")) for item in blocks]
         contrast = [value for value in contrast if value is not None]
         nav_links = [link for nav in navs for link in (nav.get("links") or [])]
@@ -119,6 +127,9 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
             "line_height_ratio_median": round(median(line_ratios), 3) if line_ratios else None,
             "contrast_sample_count": len(contrast),
             "contrast_below_4_5_count": sum(1 for value in contrast if value < 4.5),
+            "computed_color_sample_count": len(color_values),
+            "computed_color_value_count": len(set(color_values)),
+            "computed_color_distribution": {key + ":" + value: count for (key, value), count in color_distribution.most_common(16)},
             "section_container_width_sample_count": len(container_widths),
             "section_container_width_median_px": round(median(container_widths), 1) if container_widths else None,
             "control_style_signature_count": len(style_signatures),
@@ -157,14 +168,19 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
                 "measurements": {"viewport_width": width, "document_width": doc_width,
                                  "horizontal_overflow_px": max(0, doc_width-width)},
             })
-        if contrast:
+        if contrast or len(color_values) >= 5:
             observations["color_visual_consistency"].append({
                 "viewport": viewport_name,
-                "finding": "computed_text_contrast_sample",
-                "evidence": f"{len(contrast)} text blocks have computed contrast ratios; {sum(1 for value in contrast if value < 4.5)} are below 4.5:1.",
-                "measurements": {"contrast_sample_count": len(contrast),
+                "finding": "computed_color_and_contrast_sample",
+                "evidence": (f"{len(color_values)} computed foreground/background/border color samples across "
+                             f"{len(set(color_values))} distinct values; {len(contrast)} text contrast samples, "
+                             f"{sum(1 for value in contrast if value < 4.5)} below 4.5:1."),
+                "measurements": {"color_sample_count": len(color_values),
+                                 "distinct_color_values": len(set(color_values)),
+                                 "color_distribution": {key + ":" + value: count for (key, value), count in color_distribution.most_common(16)},
+                                 "contrast_sample_count": len(contrast),
                                  "below_4_5_count": sum(1 for value in contrast if value < 4.5),
-                                 "minimum_contrast": min(contrast)},
+                                 "minimum_contrast": min(contrast) if contrast else None},
             })
         if headings or nav_links or sections or rendered_images:
             observations["contemporary_presentation_patterns"].append({
