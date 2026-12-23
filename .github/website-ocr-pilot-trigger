@@ -1,2 +1,3 @@
 Full-resolution local image asset retrieval, deduplication, technical screening, separate semantic caption evidence and aesthetic descriptors; guarded redirect/size handling; tests/docs updated; Lawson validation 2026-12-23T23:20:00Z
 Test-fixture correction: isolate safe public URL validation from mocked image retrieval in collector unit tests; rerun Lawson validation after full suite.
+Six-dimension design freshness evidence collector integrated: DOM/computed CSS inventory for hierarchy, typography, component consistency, layout geometry, color/contrast, and presentation patterns; uncalibrated/not scored; existing design freshness gate unchanged; compile/tests and Lawson validation requested 2026-12-23T23:55:00Z
