@@ -53,13 +53,17 @@ class PageParser(HTMLParser):
         if tag in ("h1","h2","h3","h4"): self._heading={"tag":tag,"text":""}
         if tag=="title": self._title=True
         if tag=="a" and a.get("href"):
-            href=absolute_http(self.base_url,a["href"])
-            if href:
-                self.links.append(href)
-                if "contact" in href.lower(): self.contact["contact_urls"].append(href)
-                if href.lower().startswith("mailto:"): self.contact["emails"].append(href[7:].split("?")[0])
-                if href.lower().startswith("tel:"): self.contact["phones"].append(href[4:].split("?")[0])
-                if any(x in (urlsplit(href).hostname or "").lower() for x in SOCIAL_HOSTS): self.contact["social_links"].append(href)
+            raw_href=a["href"].strip()
+            if raw_href.lower().startswith("mailto:"):
+                self.contact["emails"].append(raw_href[7:].split("?")[0])
+            elif raw_href.lower().startswith("tel:"):
+                self.contact["phones"].append(raw_href[4:].split("?")[0])
+            else:
+                href=absolute_http(self.base_url,raw_href)
+                if href:
+                    self.links.append(href)
+                    if "contact" in href.lower(): self.contact["contact_urls"].append(href)
+                    if any(x in (urlsplit(href).hostname or "").lower() for x in SOCIAL_HOSTS): self.contact["social_links"].append(href)
         if tag=="meta" and a.get("content"):
             self.meta.append({"name":a.get("name") or a.get("property") or a.get("itemprop") or "", "content":a["content"]})
         if tag=="link" and a.get("href") and "stylesheet" in (a.get("rel") or "").lower():
