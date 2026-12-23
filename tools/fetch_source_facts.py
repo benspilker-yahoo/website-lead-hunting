@@ -29,10 +29,10 @@ def valid_email(value):
  local,host=value.rsplit("@",1)
  if not local or len(local)>64 or host in BAD_EMAIL_HOSTS or "." not in host or ".." in value:return None
  if not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_\`{|}~-]+",local):return None
- if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}",host):return None
+ if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",host):return None
  return value
 def valid_phone(value):
- digits=re.sub(r"\\D","",value or "")
+ digits=re.sub(r"\D","",value or "")
  if len(digits)==11 and digits.startswith("1"):digits=digits[1:]
  if len(digits)!=10 or digits[0] in "01" or digits[3] in "01" or digits[3:6]=="555" or len(set(digits))==1:return None
  return digits
@@ -86,7 +86,7 @@ class PageParser(HTMLParser):
    self.images.append({"kind":"img","url":absolute_http(self.base_url,src),"raw_src":src,"srcset":a.get("srcset") or a.get("data-srcset"),"alt":a.get("alt",""),"width":a.get("width"),"height":a.get("height"),"loading":a.get("loading"),"class":a.get("class"),"id":a.get("id"),"discovery":"img"})
   if tag=="source" and (a.get("srcset") or a.get("src")):self.images.append({"kind":"source","url":absolute_http(self.base_url,a.get("src")),"srcset":a.get("srcset"),"media":a.get("media"),"type":a.get("type"),"discovery":"picture/source"})
   if tag=="video" and a.get("poster"):self.images.append({"kind":"video_poster","url":absolute_http(self.base_url,a["poster"]),"discovery":"video[poster]"})
-  for m in re.findall(r"""url\\(\\s*['"]?([^'")]+)""",a.get("style",""),re.I):self.images.append({"kind":"css_background","url":absolute_http(self.base_url,m),"discovery":"inline_style"})
+  for m in re.findall(r"""url\(\s*['"]?([^'")]+)""",a.get("style",""),re.I):self.images.append({"kind":"css_background","url":absolute_http(self.base_url,m),"discovery":"inline_style"})
   for attr in ("data-bg","data-background","data-background-image"):
    if a.get(attr):self.images.append({"kind":"lazy_background","url":absolute_http(self.base_url,a[attr]),"discovery":attr})
  def handle_endtag(self,tag):
@@ -115,13 +115,13 @@ class PageParser(HTMLParser):
   self.text.append(value)
   if self._heading is not None:self._heading["text"]+=" "+value
   if self._in_address:self.contact["addresses"].append(value)
-  for raw in re.findall(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}",data,re.I):
+  for raw in re.findall(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}",data,re.I):
    e=valid_email(raw)
    if e:self.contact["emails"].append(e)
-  for raw in re.findall(r"(?:\\+?1[ .-]?)?\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}",data):
+  for raw in re.findall(r"(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}",data):
    ph=valid_phone(raw)
    if ph:self.contact["phones"].append(ph)
-  if re.search(r"\\b(mon|tue|wed|thu|fri|sat|sun)(day)?\\b",value,re.I) and re.search(r"\\b(am|pm|closed|open)\\b",value,re.I):self.contact["hours"].append(value[:240])
+  if re.search(r"\b(mon|tue|wed|thu|fri|sat|sun)(day)?\b",value,re.I) and re.search(r"\b(am|pm|closed|open)\b",value,re.I):self.contact["hours"].append(value[:240])
 def fetch_bytes(url,timeout,limit=BYTE_LIMIT):
  req=Request(url,headers={"User-Agent":"Mozilla/5.0 (compatible; LeadEvidenceBot/1.2)"})
  with urlopen(req,timeout=timeout) as response:
@@ -147,7 +147,7 @@ def enrich_stylesheet_assets(page,timeout=10,max_stylesheets=5):
    final,headers,raw=fetch_bytes(css_url,timeout,1_000_000)
    if "css" not in headers.get("Content-Type","").lower() and not final.lower().endswith(".css"):continue
    css=raw.decode(headers.get_content_charset() or "utf-8",errors="replace")
-   for m in re.findall(r"""url\\(\\s*['"]?([^'")]+)""",css,re.I):
+   for m in re.findall(r"""url\(\s*['"]?([^'")]+)""",css,re.I):
     u=absolute_http(final,m)
     if u:discovered.append({"kind":"css_background","url":u,"discovery":"external_stylesheet","stylesheet_url":final})
   except Exception as exc:page.setdefault("extraction_warnings",[]).append({"url":css_url,"stage":"stylesheet","error_type":type(exc).__name__})
@@ -176,6 +176,6 @@ def fetch_source_facts(start_url,max_pages=PAGE_LIMIT,timeout=20):
 def main():
  ap=argparse.ArgumentParser(description=__doc__);ap.add_argument("url");ap.add_argument("--max-pages",type=int,default=PAGE_LIMIT);ap.add_argument("--timeout",type=int,default=20);ap.add_argument("--output");a=ap.parse_args();result=fetch_source_facts(a.url,a.max_pages,a.timeout);rendered=json.dumps(result,ensure_ascii=False,indent=2)
  if a.output:
-  with open(a.output,"w",encoding="utf-8") as f:f.write(rendered+"\\n")
+  with open(a.output,"w",encoding="utf-8") as f:f.write(rendered+"\n")
  else:print(rendered)
 if __name__=="__main__":main()
