@@ -531,8 +531,15 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     }""")
     final_url = await page.evaluate("() => location.href")
     safe_http_url(final_url)
-    embedded_layout = await wait_for_embedded_layout(page, viewport_name)
     layout_stability = await settle_page_layout(page, dimensions["height"])
+    embedded_layout = await wait_for_embedded_layout(page, viewport_name)
+    if not embedded_layout["present"]:
+        # A lazy third-party embed may only be injected after its section is visited.
+        # Re-prewarm once, then recheck; retain an explicit timeout if it stays absent.
+        retry_stability = await settle_page_layout(page, dimensions["height"])
+        embedded_layout["retry_layout_stability"] = retry_stability
+        embedded_layout = await wait_for_embedded_layout(page, viewport_name)
+        embedded_layout["initial_wait_status"] = "not_present_timeout"
     bootstrap_sri = await audit_bootstrap_sri(page)
     metrics = await page.evaluate("""() => ({
       url: location.href, title: document.title,
