@@ -29,7 +29,7 @@ def technical_features(image):
     edges=gray.filter(ImageFilter.FIND_EDGES)
     edge_mean=ImageStat.Stat(edges).mean[0]
     hsv=sample.convert("HSV")
-    saturation=ImageStat.Stat(hsv)[1]
+    saturation=ImageStat.Stat(hsv).mean[1]
     return {"width_px":width,"height_px":height,"aspect_ratio":round(width/max(1,height),4),
       "megapixels":round(width*height/1_000_000,3),"mean_rgb":[round(x,1) for x in stats.mean],
       "mean_brightness":round(ImageStat.Stat(gray).mean[0],1),
