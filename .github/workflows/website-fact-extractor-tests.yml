@@ -1,0 +1,24 @@
+name: Website fact extractor tests
+on:
+  push:
+    branches: [duckai-chatgpt]
+    paths:
+      - "tools/fetch_source_facts.py"
+      - "tools/image_inventory.py"
+      - "tests/test_source_fact_extractor.py"
+      - ".github/workflows/website-fact-extractor-tests.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Compile extractor and inventory
+        run: python -m py_compile tools/fetch_source_facts.py tools/image_inventory.py
+      - name: Run extractor and inventory tests
+        run: python -m unittest tests.test_source_fact_extractor -v
