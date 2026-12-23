@@ -546,6 +546,72 @@ def main():
         elif len(bottom_blocks)>=2:
             cue_answers["bottom_dark_text_legibility"]="no"
             cue_evidence["bottom_dark_text_legibility"]="Measured "+str(len(bottom_blocks))+" lower-page text blocks; all computed foreground/background contrast ratios are at least 4.5:1."
+        # Resolve typography and paragraph-density cues from measured DOM text blocks.
+        # These are conservative thresholds: borderline or sparse samples remain NOT_VISIBLE.
+        typography_blocks=[]
+        paragraph_blocks=[]
+        for viewport_name,snapshot in dom_snapshots.items():
+            for block in snapshot.get("text_blocks") or []:
+                raw_size=str(block.get("fontSize") or "")
+                raw_line=str(block.get("lineHeight") or "")
+                try: font_size=float(__import__("re").search(r"[0-9.]+",raw_size).group(0))
+                except (AttributeError,ValueError): font_size=None
+                try: line_height=float(__import__("re").search(r"[0-9.]+",raw_line).group(0))
+                except (AttributeError,ValueError): line_height=None
+                text_value=str(block.get("text") or "").strip()
+                box=block.get("box") or {}
+                if font_size is not None and text_value:
+                    typography_blocks.append({"viewport":viewport_name,"text":text_value[:100],
+                        "font_size_px":font_size,"line_height_px":line_height,"box":box})
+                if str(block.get("tag") or "").upper()=="P" and text_value and font_size and line_height and line_height>0:
+                    estimated_lines=max(1.0,float(box.get("height") or 0)/line_height)
+                    chars_per_line=len(text_value)/estimated_lines
+                    paragraph_blocks.append({"viewport":viewport_name,"text":text_value[:100],
+                        "font_size_px":font_size,"line_height_px":line_height,
+                        "line_height_ratio":line_height/font_size,"estimated_lines":round(estimated_lines,1),
+                        "characters_per_line":round(chars_per_line,1),"box":box})
+        small_text=[item for item in typography_blocks if item["font_size_px"]<14]
+        if len(typography_blocks)>=10 and len(small_text)/len(typography_blocks)>=0.60:
+            cue_answers["small_body_text"]="yes"
+            cue_evidence["small_body_text"]="At least 60% of "+str(len(typography_blocks))+" measured visible text blocks use computed font sizes below 14px: "+json.dumps(small_text[:8],ensure_ascii=False)
+        elif len(typography_blocks)>=10 and len(small_text)/len(typography_blocks)<=0.10:
+            cue_answers["small_body_text"]="no"
+            cue_evidence["small_body_text"]="Only "+str(len(small_text))+" of "+str(len(typography_blocks))+" measured visible text blocks use computed font sizes below 14px."
+        dense=[item for item in paragraph_blocks if item["estimated_lines"]>=4 and
+               item["characters_per_line"]>=75 and item["line_height_ratio"]<1.35 and item["font_size_px"]<=15]
+        if len(dense)>=3:
+            cue_answers["dense_paragraphs"]="yes"
+            cue_evidence["dense_paragraphs"]="At least three paragraph blocks combine 4+ estimated lines, 75+ characters per line, line-height below 1.35x font size, and font size <=15px: "+json.dumps(dense[:8],ensure_ascii=False)
+        elif len(paragraph_blocks)>=5 and not dense:
+            cue_answers["dense_paragraphs"]="no"
+            cue_evidence["dense_paragraphs"]="Measured "+str(len(paragraph_blocks))+" visible paragraph blocks; none meet the combined small-type, tight-leading and high-line-density threshold."
+        # A prominent hero is present only when rendered media occupies meaningful first-view area.
+        desktop_snapshot=dom_snapshots.get("desktop") or {}
+        desktop_height=int((desktop_snapshot.get("viewport") or {}).get("height") or 0)
+        desktop_width=int((desktop_snapshot.get("viewport") or {}).get("width") or 0)
+        hero_media_candidates=[]
+        for media_type,items,key in (("image",desktop_snapshot.get("images") or [],"rendered"),
+                                     ("background",desktop_snapshot.get("css_background_images") or [],"box"),
+                                     ("video",desktop_snapshot.get("videos") or [],"box")):
+            for item in items:
+                box=item.get(key) or {}
+                area=int(box.get("width") or 0)*int(box.get("height") or 0)
+                if int(box.get("y") or 0)<desktop_height and area>=0.08*desktop_width*desktop_height:
+                    hero_media_candidates.append({"type":media_type,"box":box,"area_percent":round(100*area/max(1,desktop_width*desktop_height),1)})
+        if desktop_width and desktop_height:
+            cue_answers["no_hero_image"]="no" if hero_media_candidates else "yes"
+            cue_evidence["no_hero_image"]=("Prominent first-view media is present: "+json.dumps(hero_media_candidates[:6],ensure_ascii=False)
+                if hero_media_candidates else "No rendered image, CSS background image, or video occupies at least 8% of the desktop first viewport.")
+        # A recurring readability problem requires multiple independent measured failures,
+        # not one isolated low-contrast element.
+        recurring_low=[item for item in contrast_blocks if item["contrast_ratio"]<4.5]
+        recurring_viewports={item["viewport"] for item in recurring_low}
+        if len(recurring_low)>=4 and len(recurring_viewports)>=2:
+            cue_answers["recurring_readability_problem"]="yes"
+            cue_evidence["recurring_readability_problem"]="At least four visible text blocks across desktop and mobile have computed contrast below 4.5:1: "+json.dumps(recurring_low[:8],ensure_ascii=False)
+        elif len(contrast_blocks)>=12 and not recurring_low:
+            cue_answers["recurring_readability_problem"]="no"
+            cue_evidence["recurring_readability_problem"]="At least 12 measured visible text blocks across the captured viewports meet or exceed 4.5:1 contrast."
         mobile_snapshot=dom_snapshots.get("mobile") or {}
         mobile_width=int((mobile_snapshot.get("viewport") or {}).get("width") or 0)
         tap_targets=[item for item in (mobile_snapshot.get("links") or [])
