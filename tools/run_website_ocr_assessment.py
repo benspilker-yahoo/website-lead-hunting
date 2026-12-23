@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 import numpy as np, cv2
 from PIL import Image
 import nim_hero_imagery_evidence as hero_imagery_evidence
+from evidence_aware_scoring import apply_evidence_gates, score_replicate
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 MODEL="nvidia/nemotron-3.5-super-120b-a12b"
@@ -759,6 +760,7 @@ def main():
             "model":item["model"],"uncertain_factors":[name for name,value in factor_assessments.items()
                 if value.get("state")=="uncertain"],"image_payloads_sent":False}),flush=True)
 
+    evidence_gate_results=apply_evidence_gates(replicates,derived_signals)
     uncertain_factors=sorted({name for item in replicates for name,value in item["factors"].items()
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
@@ -772,22 +774,13 @@ def main():
     interaction_points={"none":0,"minor":1,"moderate":5,"severe":10}
     replicate_scores=[]
     for item in replicates:
-        assessed={name:value for name,value in item["factors"].items()
-                  if value.get("state")=="assessed" and value.get("severity") in severity_points}
-        points=sum((design_points[value["severity"]] if name=="design_freshness" else
-                    interaction_points[value["severity"]] if name=="interactions" else
-                    severity_points[value["severity"]]) for name,value in assessed.items())
-        capacity=sum(factor_max[name] for name in assessed if name in factor_max)
-        score=round(100*points/capacity,1) if capacity else None
-        excluded=sorted(name for name,value in item["factors"].items() if value.get("state")!="assessed")
-        replicate_scores.append({"replicate":item["replicate"],"score":score,
-            "assessed_factor_count":len(assessed),"assessed_factors":sorted(assessed),
-            "excluded_factors":excluded,"scored_points":points,"available_points":capacity})
-        item["scoring"]={"method":"coverage_adjusted_diagnostic_v1","score":score,
-            "assessed_factor_count":len(assessed),"assessed_factors":sorted(assessed),
-            "excluded_factors":excluded,"scored_points":points,"available_points":capacity}
+        scoring=score_replicate(item,factor_max,severity_points,design_points,interaction_points)
+        item["scoring"]={"method":"evidence_gated_partial_diagnostic_v2",**scoring}
+        replicate_scores.append({"replicate":item["replicate"],**scoring})
     valid_scores=[row["score"] for row in replicate_scores if row["score"] is not None]
+    valid_partial_scores=[row["partial_score"] for row in replicate_scores if row["partial_score"] is not None]
     mean_score=round(sum(valid_scores)/len(valid_scores),1) if valid_scores else None
+    mean_partial_score=round(sum(valid_partial_scores)/len(valid_partial_scores),1) if valid_partial_scores else None
     score_verdict=("high" if mean_score>=75 else "medium" if mean_score>=50 else "pass") if mean_score is not None else None
     from nim_feature_parity import build_question_parity
     reference_report=json.loads(args.reference_report.read_text(encoding="utf-8")) if args.reference_report else None
@@ -804,14 +797,20 @@ def main():
         "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
         "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),
-        "replicate_scores":replicate_scores,"score":mean_score,"verdict":score_verdict,"mean_score":mean_score,
-        "score_type":"coverage_adjusted_diagnostic_not_comparable_to_fixed_factors_v25",
-        "score_method":{"version":"coverage_adjusted_diagnostic_v1",
-            "formula":"100 * assessed severity points / maximum possible points for assessed factors only",
-            "excluded":"uncertain factors are excluded from numerator and denominator, not scored as zero",
+        "replicate_scores":replicate_scores,"score":mean_score,"partial_diagnostic_score":mean_partial_score,"verdict":score_verdict,"mean_score":mean_score,
+        "score_type":"evidence_gated_diagnostic_not_comparable_to_fixed_factors_v25",
+        "score_method":{"version":"evidence_gated_partial_diagnostic_v2",
+            "formula":"partial diagnostic = 100 * assessed severity points / maximum possible points for assessed factors; publish score only when all seven required factors have sufficient evidence",
+            "score_eligibility":"all seven factors must be assessed; not_applicable and uncertain factors block the aggregate score",
+            "partial_score":"retained for transparency only; not an overall site score or verdict",
+            "excluded":"uncertain/not_applicable factors are never treated as zero",
             "factor_max_points":factor_max,"verdict_bands":{"pass":"0-49.9","medium":"50-74.9","high":"75-100"}},
         "assessment_status":"completed_scored" if mean_score is not None else "completed_unscored",
-        "unscored_reason":None if mean_score is not None else "No factors had sufficient evidence to score.",
+        "score_eligibility":{"eligible":mean_score is not None,"required_factor_count":7,
+            "blocked_factors":sorted({name for row in replicate_scores for name in row["excluded_factors"]}),
+            "replicate_gates":evidence_gate_results},
+        "partial_diagnostic_score":mean_partial_score,
+        "unscored_reason":None if mean_score is not None else "Aggregate score withheld: one or more required factors lack sufficient evidence.",
         "uncertain_factors":uncertain_factors,"replicates":replicates,
         "evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
         "nim_request_count":len(REQUEST_LOG),"nim_requests":REQUEST_LOG,
