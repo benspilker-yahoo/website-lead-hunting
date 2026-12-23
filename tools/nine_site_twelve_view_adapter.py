@@ -253,6 +253,12 @@ def _prepare_pilot_evidence(packet: dict, audit: dict, manifest: dict,
         )
     }
     packet["audit_signals"] = audit
+    packet["transport_policy"] = {
+        "screenshots_sent_to_nim": False,
+        "image_payloads_sent_to_nim": False,
+        "image_bytes_persisted_in_evidence_json": False,
+        "note": "Screenshots remain local artifacts. Only OCR text, DOM measurements, and numeric CV descriptors are represented in the text packet."
+    }
     packet.setdefault("interpretation_rules", []).extend([
         "The desktop/mobile scroll-sequence contact sheets are visual-review aids only and are excluded from OCR transcripts.",
         "OCR primary full-frame transcript uses PSM11; PSM6 full-frame tokens are retained separately as alternatives, not merged into the canonical transcript.",
