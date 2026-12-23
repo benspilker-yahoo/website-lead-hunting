@@ -7,7 +7,8 @@ import nine_site_twelve_view_adapter as adapter
 from nine_site_twelve_view_adapter import (
     VIEWS, SCHEMA_VERSION, sha256, safe_http_url,
     PRIMARY_VIEWPORT_VIEWS, BOTTOM_DETAIL_VIEWS, DERIVED_ONLY_VIEWS,
-    OCR_INPUT_VIEWS, _prepare_pilot_evidence, _safe_resource_ref, _scroll_positions,\n    _scroll_position_for_fraction,
+    OCR_INPUT_VIEWS, _prepare_pilot_evidence, _safe_resource_ref, _scroll_positions,
+    _scroll_position_for_fraction,
 )
 
 
