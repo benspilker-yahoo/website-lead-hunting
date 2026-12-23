@@ -33,7 +33,7 @@ VIEWPORTS = {
     "mobile": {"width": 390, "height": 844},
 }
 
-SCHEMA_VERSION = "nine-site-twelve-view-capture-v1"
+SCHEMA_VERSION = "nine-site-twelve-view-capture-v2"
 
 PRIMARY_VIEWPORT_VIEWS = (
     "desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
@@ -307,12 +307,29 @@ def safe_http_url(value: str) -> str:
     return value
 
 
-async def guard_public_requests(context) -> None:
+def _safe_resource_ref(value: str) -> str:
+    """Keep resource host/path for diagnostics while dropping query strings and fragments."""
+    parts = urlsplit(str(value or ""))
+    if not parts.scheme or not parts.netloc:
+        return str(value or "")[:240]
+    return f"{parts.scheme}://{parts.netloc}{parts.path}"[:400]
+
+
+def _record_network_event(events: dict, kind: str, item: dict) -> None:
+    events.setdefault("counts", {})
+    events["counts"][kind] = int(events["counts"].get(kind, 0)) + 1
+    bucket = events.setdefault(kind, [])
+    if len(bucket) < 100:
+        bucket.append(item)
+
+
+async def guard_public_requests(context, events: dict | None = None) -> None:
     """Block private, loopback, link-local, reserved, and unresolved request hosts."""
     host_cache: dict[str, bool] = {}
 
     async def check_request(route):
-        request_url = route.request.url
+        request = route.request
+        request_url = request.url
         parts = urlsplit(request_url)
         host = (parts.hostname or "").lower()
         allowed = False
@@ -323,9 +340,58 @@ async def guard_public_requests(context) -> None:
         if allowed:
             await route.continue_()
         else:
+            if events is not None:
+                _record_network_event(events, "blocked_requests", {
+                    "url": _safe_resource_ref(request_url),
+                    "host": host,
+                    "resource_type": request.resource_type,
+                })
             await route.abort("blockedbyclient")
 
     await context.route("**/*", check_request)
+
+
+async def settle_page_layout(page, viewport_height: int) -> dict:
+    """Prewarm lazy content and sample document height until two passes agree."""
+    samples = []
+    stable = False
+    for attempt in range(3):
+        before = int(await page.evaluate(
+            "() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)"
+        ))
+        step = max(320, int(viewport_height * 0.75))
+        for y in range(0, max(1, before), step):
+            await page.evaluate(
+                "(y) => window.scrollTo({top:y,left:0,behavior:'instant'})", y
+            )
+            await page.wait_for_timeout(180)
+            await page.evaluate("""async () => {
+              const images = Array.from(document.images).filter(image => {
+                const rect = image.getBoundingClientRect();
+                return rect.bottom > -innerHeight && rect.top < innerHeight * 2;
+              });
+              await Promise.all(images.map(image => image.decode().catch(() => {})));
+            }""")
+        await page.evaluate("() => window.scrollTo({top:0,left:0,behavior:'instant'})")
+        await page.wait_for_timeout(350)
+        after = int(await page.evaluate(
+            "() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)"
+        ))
+        samples.append({"before_scroll_px": before, "after_scroll_px": after})
+        if after == before:
+            stable = True
+            break
+    return {
+        "stable": stable,
+        "passes": len(samples),
+        "height_samples": samples,
+        "note": "Lazy content was prewarmed by scrolling the page before final viewport positions were calculated.",
+    }
+
+
+def _scroll_positions(scroll_height: int, viewport_height: int) -> list[int]:
+    max_scroll = max(0, int(scroll_height) - int(viewport_height))
+    return [0, round(max_scroll * 0.34), round(max_scroll * 0.68), max_scroll]
 
 
 async def wait_for_page(page) -> None:
@@ -343,8 +409,31 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     context = await browser.new_context(viewport=dimensions, device_scale_factor=1,
                                         is_mobile=(viewport_name == "mobile"),
                                         has_touch=(viewport_name == "mobile"))
-    await guard_public_requests(context)
+    network_audit = {
+        "blocked_requests": [], "failed_requests": [], "http_errors": [],
+        "page_errors": [], "console_errors": [], "counts": {},
+    }
+    await guard_public_requests(context, network_audit)
     page = await context.new_page()
+    page.on("requestfailed", lambda request: _record_network_event(
+        network_audit, "failed_requests", {
+            "url": _safe_resource_ref(request.url),
+            "resource_type": request.resource_type,
+            "failure": str(request.failure or "")[:240],
+        }))
+    page.on("response", lambda response: (
+        _record_network_event(network_audit, "http_errors", {
+            "url": _safe_resource_ref(response.url),
+            "status": response.status,
+            "resource_type": response.request.resource_type,
+        }) if response.status >= 400 else None
+    ))
+    page.on("pageerror", lambda error: _record_network_event(
+        network_audit, "page_errors", {"message": str(error)[:500]}))
+    page.on("console", lambda message: (
+        _record_network_event(network_audit, "console_errors", {"message": message.text[:500]})
+        if message.type == "error" else None
+    ))
     await page.goto(url, wait_until="domcontentloaded", timeout=30000)
     await page.wait_for_timeout(900)
     await page.evaluate("""async () => {
@@ -354,18 +443,26 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     }""")
     final_url = await page.evaluate("() => location.href")
     safe_http_url(final_url)
+    layout_stability = await settle_page_layout(page, dimensions["height"])
     metrics = await page.evaluate("""() => ({
       url: location.href, title: document.title,
       scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
       viewportWidth: innerWidth, viewportHeight: innerHeight,
-      documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)
+      documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+      iframeCount: document.querySelectorAll('iframe').length,
+      iframes: Array.from(document.querySelectorAll('iframe')).slice(0, 20).map(frame => {
+        const rect = frame.getBoundingClientRect();
+        return {src: frame.src.split('?')[0], loading: frame.loading || '',
+          width: Math.round(rect.width), height: Math.round(rect.height),
+          documentY: Math.round(rect.y + scrollY)};
+      })
     })""")
-    max_scroll = max(0, int(metrics["scrollHeight"]) - dimensions["height"])
-    positions = [0, round(max_scroll * 0.34), round(max_scroll * 0.68), max_scroll]
+    metrics["layout_stability"] = layout_stability
+    positions = _scroll_positions(metrics["scrollHeight"], dimensions["height"])
     names = ["top", "mid", "lower", "bottom"]
     records = []
     for name, y in zip(names, positions):
-        await page.evaluate("(y) => window.scrollTo(0, y)", y)
+        await page.evaluate("(y) => window.scrollTo({top:y,left:0,behavior:'instant'})", y)
         await page.wait_for_timeout(350)
         target = output / f"{viewport_name}_{name}.jpg"
         await page.screenshot(path=str(target), type="jpeg", quality=90,
@@ -373,11 +470,22 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
         records.append({
             "view": f"{viewport_name}_{name}", "file": target.name,
             "scroll_y_px": int(await page.evaluate("() => window.scrollY")),
+            "scroll_height_px_at_capture": int(await page.evaluate(
+                "() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)"
+            )),
             "sha256": sha256(target), "bytes": target.stat().st_size,
             "viewport": dimensions,
         })
+    final_height = int(await page.evaluate(
+        "() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)"
+    ))
+    metrics["scroll_height_after_capture_px"] = final_height
+    metrics["height_changed_during_capture"] = final_height != int(metrics["scrollHeight"])
     await context.close()
-    return {"viewport": viewport_name, "metrics": metrics, "captures": records}
+    return {
+        "viewport": viewport_name, "metrics": metrics,
+        "network_audit": network_audit, "captures": records,
+    }
 
 
 def make_sequence(output: Path, viewport: str) -> None:
