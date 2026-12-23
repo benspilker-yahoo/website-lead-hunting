@@ -1,0 +1,418 @@
+{
+  "audit_id": "nine-site-ground-truth-2026-12-23-v2",
+  "version": "2.0.0",
+  "created_at": "2026-12-23",
+  "status": "capture_and_ocr_pending",
+  "baseline": {
+    "version": "1.0.0",
+    "path": "audits/nine-site-ground-truth/2026-12-23-v1/nine-site-ground-truth-audit-v1.json",
+    "immutable": true
+  },
+  "protocol": {
+    "capture_views": [
+      "desktop_top",
+      "desktop_mid",
+      "desktop_lower",
+      "desktop_bottom",
+      "mobile_top",
+      "mobile_mid",
+      "mobile_lower",
+      "mobile_bottom",
+      "desktop_scroll_sequence",
+      "mobile_scroll_sequence",
+      "desktop_bottom_text_detail",
+      "mobile_bottom_text_detail"
+    ],
+    "viewports": {
+      "desktop": "1440x900",
+      "mobile": "390x844"
+    },
+    "ocr": {
+      "engine": "Tesseract",
+      "word_confidence_and_coordinates": true,
+      "crop_ids_and_bounds": true,
+      "parent_view": true,
+      "dedupe_overlapping_crops": true
+    },
+    "image_privacy": {
+      "local_inspection": true,
+      "image_bytes_sent_to_nim": false,
+      "nim_text_inputs": [
+        "OCR",
+        "DOM measurements",
+        "numeric CV descriptors",
+        "local image-caption text"
+      ]
+    },
+    "nim": {
+      "status": "blocked_pending_fixed_rubric_parity",
+      "required_model": "nvidia/nemotron-3.5-super-120b-a12b",
+      "replicates": 3,
+      "retain_raw_responses": true,
+      "retain_prompt_and_rubric_hashes": true
+    },
+    "scoring": {
+      "change_rubric": false,
+      "change_factor_definitions": false,
+      "change_aggregation": false,
+      "diagnostic_scores_not_comparable": true
+    }
+  },
+  "sites": [
+    {
+      "name": "Lawson Flooring",
+      "url": "https://lawsonflooringin.com/",
+      "historical_classification": "High",
+      "historical_score": 100,
+      "capture": {
+        "status": "not_captured",
+        "run_id": null,
+        "artifact_path": null,
+        "final_url": null,
+        "screenshot_hashes": [],
+        "capture_manifest": null
+      },
+      "ocr": {
+        "status": "not_captured",
+        "view_count": 0,
+        "transcript_path": null,
+        "mean_confidence": null,
+        "crop_manifest": null
+      },
+      "nim": {
+        "status": "blocked_pending_fixed_rubric_parity",
+        "replicates": [],
+        "raw_output_path": null,
+        "model": null,
+        "prompt_hash": null,
+        "rubric_hash": null,
+        "aggregation_version": null,
+        "score": null,
+        "verdict": null
+      },
+      "comparison": {
+        "extractor_vs_live": "see_v1_baseline",
+        "ocr_vs_live": "pending",
+        "nim_vs_verified_evidence": "pending",
+        "discrepancies": []
+      }
+    },
+    {
+      "name": "Creative Stone and Woodwork",
+      "url": "https://www.creativestoneandwoodwork.com/",
+      "historical_classification": "High",
+      "historical_score": 100,
+      "capture": {
+        "status": "not_captured",
+        "run_id": null,
+        "artifact_path": null,
+        "final_url": null,
+        "screenshot_hashes": [],
+        "capture_manifest": null
+      },
+      "ocr": {
+        "status": "not_captured",
+        "view_count": 0,
+        "transcript_path": null,
+        "mean_confidence": null,
+        "crop_manifest": null
+      },
+      "nim": {
+        "status": "blocked_pending_fixed_rubric_parity",
+        "replicates": [],
+        "raw_output_path": null,
+        "model": null,
+        "prompt_hash": null,
+        "rubric_hash": null,
+        "aggregation_version": null,
+        "score": null,
+        "verdict": null
+      },
+      "comparison": {
+        "extractor_vs_live": "see_v1_baseline",
+        "ocr_vs_live": "pending",
+        "nim_vs_verified_evidence": "pending",
+        "discrepancies": []
+      }
+    },
+    {
+      "name": "Total Home Design Greenwood",
+      "url": "https://totalhomedesigngreenwood.com/",
+      "historical_classification": "High",
+      "historical_score": 95,
+      "capture": {
+        "status": "not_captured",
+        "run_id": null,
+        "artifact_path": null,
+        "final_url": null,
+        "screenshot_hashes": [],
+        "capture_manifest": null
+      },
+      "ocr": {
+        "status": "not_captured",
+        "view_count": 0,
+        "transcript_path": null,
+        "mean_confidence": null,
+        "crop_manifest": null
+      },
+      "nim": {
+        "status": "blocked_pending_fixed_rubric_parity",
+        "replicates": [],
+        "raw_output_path": null,
+        "model": null,
+        "prompt_hash": null,
+        "rubric_hash": null,
+        "aggregation_version": null,
+        "score": null,
+        "verdict": null
+      },
+      "comparison": {
+        "extractor_vs_live": "see_v1_baseline",
+        "ocr_vs_live": "pending",
+        "nim_vs_verified_evidence": "pending",
+        "discrepancies": []
+      }
+    },
+    {
+      "name": "Outer Limits Construction",
+      "url": "https://outerlimitsconstruction.com/",
+      "historical_classification": "Medium",
+      "historical_score": 72,
+      "capture": {
+        "status": "not_captured",
+        "run_id": null,
+        "artifact_path": null,
+        "final_url": null,
+        "screenshot_hashes": [],
+        "capture_manifest": null
+      },
+      "ocr": {
+        "status": "not_captured",
+        "view_count": 0,
+        "transcript_path": null,
+        "mean_confidence": null,
+        "crop_manifest": null
+      },
+      "nim": {
+        "status": "blocked_pending_fixed_rubric_parity",
+        "replicates": [],
+        "raw_output_path": null,
+        "model": null,
+        "prompt_hash": null,
+        "rubric_hash": null,
+        "aggregation_version": null,
+        "score": null,
+        "verdict": null
+      },
+      "comparison": {
+        "extractor_vs_live": "see_v1_baseline",
+        "ocr_vs_live": "pending",
+        "nim_vs_verified_evidence": "pending",
+        "discrepancies": []
+      }
+    },
+    {
+      "name": "Coomer Roofing",
+      "url": "https://www.coomerroofing.com/",
+      "historical_classification": "Medium",
+      "historical_score": 57,
+      "capture": {
+        "status": "not_captured",
+        "run_id": null,
+        "artifact_path": null,
+        "final_url": null,
+        "screenshot_hashes": [],
+        "capture_manifest": null
+      },
+      "ocr": {
+        "status": "not_captured",
+        "view_count": 0,
+        "transcript_path": null,
+        "mean_confidence": null,
+        "crop_manifest": null
+      },
+      "nim": {
+        "status": "blocked_pending_fixed_rubric_parity",
+        "replicates": [],
+        "raw_output_path": null,
+        "model": null,
+        "prompt_hash": null,
+        "rubric_hash": null,
+        "aggregation_version": null,
+        "score": null,
+        "verdict": null
+      },
+      "comparison": {
+        "extractor_vs_live": "see_v1_baseline",
+        "ocr_vs_live": "pending",
+        "nim_vs_verified_evidence": "pending",
+        "discrepancies": []
+      }
+    },
+    {
+      "name": "Beyers Concrete Construction",
+      "url": "https://www.beyersconcreteconstruction.com/",
+      "historical_classification": "Medium",
+      "historical_score": 57,
+      "capture": {
+        "status": "not_captured",
+        "run_id": null,
+        "artifact_path": null,
+        "final_url": null,
+        "screenshot_hashes": [],
+        "capture_manifest": null
+      },
+      "ocr": {
+        "status": "not_captured",
+        "view_count": 0,
+        "transcript_path": null,
+        "mean_confidence": null,
+        "crop_manifest": null
+      },
+      "nim": {
+        "status": "blocked_pending_fixed_rubric_parity",
+        "replicates": [],
+        "raw_output_path": null,
+        "model": null,
+        "prompt_hash": null,
+        "rubric_hash": null,
+        "aggregation_version": null,
+        "score": null,
+        "verdict": null
+      },
+      "comparison": {
+        "extractor_vs_live": "see_v1_baseline",
+        "ocr_vs_live": "pending",
+        "nim_vs_verified_evidence": "pending",
+        "discrepancies": []
+      }
+    },
+    {
+      "name": "Power Source Indy",
+      "url": "https://powersourceindy.com/",
+      "historical_classification": "Pass",
+      "historical_score": 25,
+      "capture": {
+        "status": "not_captured",
+        "run_id": null,
+        "artifact_path": null,
+        "final_url": null,
+        "screenshot_hashes": [],
+        "capture_manifest": null
+      },
+      "ocr": {
+        "status": "not_captured",
+        "view_count": 0,
+        "transcript_path": null,
+        "mean_confidence": null,
+        "crop_manifest": null
+      },
+      "nim": {
+        "status": "blocked_pending_fixed_rubric_parity",
+        "replicates": [],
+        "raw_output_path": null,
+        "model": null,
+        "prompt_hash": null,
+        "rubric_hash": null,
+        "aggregation_version": null,
+        "score": null,
+        "verdict": null
+      },
+      "comparison": {
+        "extractor_vs_live": "see_v1_baseline",
+        "ocr_vs_live": "pending",
+        "nim_vs_verified_evidence": "pending",
+        "discrepancies": []
+      }
+    },
+    {
+      "name": "Beyond 702 Interiors",
+      "url": "https://www.beyond702interiors.com/",
+      "historical_classification": "Pass",
+      "historical_score": 12,
+      "capture": {
+        "status": "not_captured",
+        "run_id": null,
+        "artifact_path": null,
+        "final_url": null,
+        "screenshot_hashes": [],
+        "capture_manifest": null
+      },
+      "ocr": {
+        "status": "not_captured",
+        "view_count": 0,
+        "transcript_path": null,
+        "mean_confidence": null,
+        "crop_manifest": null
+      },
+      "nim": {
+        "status": "blocked_pending_fixed_rubric_parity",
+        "replicates": [],
+        "raw_output_path": null,
+        "model": null,
+        "prompt_hash": null,
+        "rubric_hash": null,
+        "aggregation_version": null,
+        "score": null,
+        "verdict": null
+      },
+      "comparison": {
+        "extractor_vs_live": "see_v1_baseline",
+        "ocr_vs_live": "pending",
+        "nim_vs_verified_evidence": "pending",
+        "discrepancies": []
+      }
+    },
+    {
+      "name": "Bestway Contractors",
+      "url": "https://bestwaycontractors.com/",
+      "historical_classification": "Pass",
+      "historical_score": 12,
+      "capture": {
+        "status": "not_captured",
+        "run_id": null,
+        "artifact_path": null,
+        "final_url": null,
+        "screenshot_hashes": [],
+        "capture_manifest": null
+      },
+      "ocr": {
+        "status": "not_captured",
+        "view_count": 0,
+        "transcript_path": null,
+        "mean_confidence": null,
+        "crop_manifest": null
+      },
+      "nim": {
+        "status": "blocked_pending_fixed_rubric_parity",
+        "replicates": [],
+        "raw_output_path": null,
+        "model": null,
+        "prompt_hash": null,
+        "rubric_hash": null,
+        "aggregation_version": null,
+        "score": null,
+        "verdict": null
+      },
+      "comparison": {
+        "extractor_vs_live": "see_v1_baseline",
+        "ocr_vs_live": "pending",
+        "nim_vs_verified_evidence": "pending",
+        "discrepancies": []
+      }
+    }
+  ],
+  "guardrails": [
+    "v1.0.0 is immutable.",
+    "Historical classifications/scores are read-only reference labels.",
+    "Never send screenshots, crops, or image bytes to NIM.",
+    "Do not label coverage_adjusted_diagnostic_v1 as a production NIM score.",
+    "NIM comparisons require identical factor definitions, prompt, evaluator and aggregation to the frozen reference.",
+    "Missing capture/OCR evidence is not proof of absent website content."
+  ],
+  "current_blocker": {
+    "component": "Existing Beech Grove OCR workflow",
+    "reason": "It uses an OCR-specific rubric and coverage_adjusted_diagnostic_v1 score, which is not comparable to the fixed-factor production score.",
+    "next_action": "Adapt only evidence transport/input; verify prompt/rubric/aggregation hashes and one-site parity before the nine-site run."
+  }
+}
