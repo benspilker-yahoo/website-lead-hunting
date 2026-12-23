@@ -1,1 +1,1 @@
-Trigger Lawson repeatability validation after live-height position recalculation. Three independent captures; no NIM invocation and no nine-site cohort.
+Retry three-repeat Lawson capture after correcting regression test import syntax.
