@@ -471,7 +471,7 @@ def compact_evidence_packet(packet: dict) -> dict:
             "ocr_words": selected,
             "regional_crop_count": view.get("regional_crop_count", 0),
             "regional_ocr_text": str(view.get("regional_ocr_text") or "")[:6500],
-            "regional_crops": [{key: crop.get(key) for key in ("crop_id", "bounds_px", "ocr_word_count", "ocr_mean_confidence", "ocr_text")} for crop in (view.get("regional_crops") or [])],
+            "regional_crops": [{key: (str(crop.get(key) or "")[:1200] if key == "ocr_text" else crop.get(key)) for key in ("crop_id", "bounds_px", "ocr_word_count", "ocr_mean_confidence", "ocr_text")} for crop in (view.get("regional_crops") or [])],
             "typography": {key: typography.get(key) for key in (
                 "median_word_height_px", "largest_word_height_px",
                 "small_word_count_le_12px", "large_word_count_ge_18px")},
