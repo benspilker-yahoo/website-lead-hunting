@@ -1,0 +1,17 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Lead website source facts",
+  "type":"object",
+  "required":["schema_version","source_url","pages_reviewed","facts","contact","form_schema","source_assets","unsupported_or_missing"],
+  "properties":{
+    "schema_version":{"type":"string"},
+    "source_url":{"type":"string","format":"uri"},
+    "pages_reviewed":{"type":"array","items":{"type":"object","required":["url","status"],"properties":{"url":{"type":"string"},"status":{"type":"string"}}}},
+    "facts":{"type":"array","items":{"type":"object","required":["type","value","source_url"],"properties":{"type":{"type":"string"},"value":{"type":"string"},"source_url":{"type":"string"},"evidence":{"type":"string"}}}},
+    "contact":{"type":"object","additionalProperties":{"type":"array","items":{"type":"string"}}},
+    "form_schema":{"type":"array"},
+    "source_assets":{"type":"array"},
+    "unsupported_or_missing":{"type":"array"}
+  },
+  "additionalProperties":true
+}
