@@ -1,0 +1,13 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Lead website image inventory",
+  "type":"object",
+  "required":["schema_version","source_url","asset_count","assets"],
+  "properties":{
+    "schema_version":{"type":"string"},
+    "source_url":{"type":"string"},
+    "asset_count":{"type":"integer","minimum":0},
+    "assets":{"type":"array","items":{"type":"object","required":["url","discovered_on","kinds","variants","metadata"],"properties":{"url":{"type":"string","format":"uri"},"discovered_on":{"type":"array","items":{"type":"string"}},"kinds":{"type":"array","items":{"type":"string"}},"alt_texts":{"type":"array","items":{"type":"string"}},"variants":{"type":"array"},"discovery_methods":{"type":"array"},"metadata":{"type":"object"}}}}
+  },
+  "additionalProperties":true
+}
