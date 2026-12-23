@@ -6,9 +6,9 @@ from tools.image_inventory import inventory_from_facts, parse_srcset
 class ExtractorTests(unittest.TestCase):
     def test_parser_extracts_contact_forms_and_assets(self):
         p=PageParser("https://example.com/")
-        p.feed('<title>Garage Doors</title><h1>Garage Doors</h1><a href="tel:3175551212">Call</a><p>info@example.com</p><address>Fishers, IN</address><form><input name="email" required></form><img data-src="/hero.jpg" alt="Garage door"><picture><source srcset="/a.webp 1x, /b.webp 2x"></picture><div style="background-image:url(/bg.jpg)"></div>')
+        p.feed('<title>Garage Doors</title><h1>Garage Doors</h1><a href="tel:3178675309">Call</a><p>info@example.com</p><address>Fishers, IN</address><form><input name="email" required></form><img data-src="/hero.jpg" alt="Garage door"><picture><source srcset="/a.webp 1x, /b.webp 2x"></picture><div style="background-image:url(/bg.jpg)"></div>')
         self.assertEqual(p.headings[0]["text"],"Garage Doors")
-        self.assertIn("3175551212",p.contact["phones"])
+        self.assertIn("3178675309",p.contact["phones"])
         self.assertIn("info@example.com",p.contact["emails"])
         self.assertIn("info@example.com",p.contact["emails"])
         self.assertEqual(len(p.forms),1)
