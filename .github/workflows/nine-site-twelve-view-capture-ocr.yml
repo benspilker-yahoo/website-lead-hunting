@@ -32,7 +32,6 @@ jobs:
         env:
           AUDIT_VERSION: ${{ inputs.audit_version || '2026-12-23-v2' }}
         shell: bash
-        shell: bash
         run: |
           set -euo pipefail
           if [[ ! "$AUDIT_VERSION" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-v[0-9]+$ ]]; then
@@ -54,6 +53,7 @@ jobs:
         run: python -m pytest -q tests/test_nine_site_twelve_view_adapter.py
 
       - name: Capture and OCR Lawson Flooring only
+        shell: bash
         run: |
           set -euo pipefail
           python tools/nine_site_twelve_view_adapter.py \
