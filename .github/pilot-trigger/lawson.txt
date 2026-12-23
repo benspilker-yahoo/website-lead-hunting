@@ -7,3 +7,4 @@ Retry after removing duplicate shell key: 2026-12-23T15:25:00Z
 
 Retry trigger after workflow shell correction 2026-12-23T15:30:00Z
 OCR adapter refinement test trigger: psm11 primary, contact-sheet OCR excluded, DOM geometry populated.
+Capture stability/resource audit iteration: prewarm lazy content, measure height stability, record blocked/failed resources and iframe inventory.
