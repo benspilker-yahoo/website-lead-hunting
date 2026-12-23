@@ -1,0 +1,387 @@
+{
+  "audit_id": "nine-site-ground-truth-2026-12-23-v1",
+  "version": "1.0.0",
+  "audit_date": "2026-12-23",
+  "status": "initial_manual_review_pending_browser_ocr_corroboration",
+  "purpose": "Versioned evidence-quality ledger comparing reviewed live-site claims with refined extraction, image inspection coverage, and NIM/OCR evidence availability. No scoring rubric or historical classification changes.",
+  "source": {
+    "repository": "benspilker-yahoo/website-lead-hunting",
+    "branch": "duckai-chatgpt",
+    "workflow_run": 51338772390,
+    "workflow_url": "https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51338772390",
+    "extractor_commit": "1d9d4358b99f234a8e518b3625da1716b8417ce4",
+    "cohort_file": "scores/SCORING_MASTER.csv",
+    "cohort_source_sha": "33267a55caa8750427801c8eb077aaabd41484cb",
+    "extraction_artifact_sha256": "04b60810a3881c800215a5dd212cebb847db3d1902947be0c419bf1724f065b5",
+    "schema_version": "1.2",
+    "pages_attempted": 47,
+    "pages_successful": 45,
+    "normalized_facts": 177,
+    "assets_discovered": 955,
+    "images_inspected": 98,
+    "image_bytes_sent_to_nim": false,
+    "image_bytes_persisted": false,
+    "nim_run_performed": false
+  },
+  "policy": {
+    "status_values": [
+      "matched",
+      "partial",
+      "captured_in_page_text",
+      "missed_from_normalized_facts",
+      "extractor_false_positive",
+      "needs_claim_level_review",
+      "not_assessed"
+    ],
+    "rules": [
+      "Visible page text and structured metadata are separate evidence layers.",
+      "Claim in extracted text but absent from normalized facts is a normalization omission, not a crawl omission.",
+      "An image asset is not semantically inspected merely because dimensions or low-level visual metrics were computed.",
+      "A failed or unvisited URL is not evidence that a claim is absent.",
+      "Do not label NIM interpretation failures without the matching OCR capture and exact NIM output.",
+      "Historical classifications and scores are read-only reference fields."
+    ]
+  },
+  "sites": [
+    {
+      "name": "Lawson Flooring",
+      "url": "https://lawsonflooringin.com/",
+      "historical": "High",
+      "score": 100,
+      "pages": "3/4",
+      "facts": 5,
+      "assets": 29,
+      "inspected": 5,
+      "claims": [
+        {
+          "claim": "Flooring sales/installation: carpet, tile, hardwood, vinyl",
+          "grounding": "homepage description and visible copy",
+          "extractor": "partial",
+          "note": "Description metadata has the claim; normalized facts are contact-only."
+        },
+        {
+          "claim": "Mold remediation, water-damage restoration, flood cleanup, structural drying",
+          "grounding": "homepage description",
+          "extractor": "partial"
+        },
+        {
+          "claim": "Noblesville identity/address and business email jefflawson24260@gmail.com",
+          "grounding": "JSON-LD LocalBusiness",
+          "extractor": "missed_from_normalized_facts",
+          "note": "Structured metadata retained but not promoted to labeled metadata-derived candidates."
+        }
+      ],
+      "issues": [
+        "legal@ampcorporate.com and customerservice@ampcorporate.com are false business-contact positives; no business association established.",
+        "Accessibility URL redirected to importantlocalbusinesses.com and was rejected."
+      ],
+      "image_status": "not_assessed_semantically; 5/29 inspected",
+      "nim_ocr": {
+        "status": "pending_missing_matching_capture_and_nim_output",
+        "capture_available": false,
+        "nim_output_available": false
+      }
+    },
+    {
+      "name": "Creative Stone and Woodwork",
+      "url": "https://www.creativestoneandwoodwork.com/",
+      "historical": "High",
+      "score": 100,
+      "pages": "8/8",
+      "facts": 24,
+      "assets": 101,
+      "inspected": 16,
+      "claims": [
+        {
+          "claim": "Pavers, retaining walls, outdoor kitchens, shade structures, natural stone and brick",
+          "grounding": "homepage/service-page text",
+          "extractor": "captured_in_page_text",
+          "note": "Service copy is present but not normalized into service-claim records."
+        },
+        {
+          "claim": "Custom fences and woodwork",
+          "grounding": "homepage/service-page text",
+          "extractor": "captured_in_page_text"
+        }
+      ],
+      "issues": [
+        "24 facts are mostly phone/contact URL occurrences (16 phone, 8 contact URL); raw fact count overstates distinct business information."
+      ],
+      "image_status": "not_assessed_semantically; 16/101 inspected",
+      "nim_ocr": {
+        "status": "pending_missing_matching_capture_and_nim_output",
+        "capture_available": false,
+        "nim_output_available": false
+      }
+    },
+    {
+      "name": "Total Home Design Greenwood",
+      "url": "https://totalhomedesigngreenwood.com/",
+      "historical": "High",
+      "score": 95,
+      "pages": "3/4",
+      "facts": 5,
+      "assets": 29,
+      "inspected": 5,
+      "claims": [
+        {
+          "claim": "Kitchen/bath remodeling, cabinetry, countertops, flooring, lighting and fixtures",
+          "grounding": "homepage visible copy and description",
+          "extractor": "partial",
+          "note": "Visible/description content not represented as normalized service facts."
+        },
+        {
+          "claim": "Showroom and design consultation",
+          "grounding": "homepage visible copy",
+          "extractor": "needs_claim_level_review"
+        }
+      ],
+      "issues": [
+        "legal@ampcorporate.com and customerservice@ampcorporate.com are false business-contact positives.",
+        "Accessibility URL redirected to importantlocalbusinesses.com and was rejected."
+      ],
+      "image_status": "not_assessed_semantically; 5/29 inspected",
+      "nim_ocr": {
+        "status": "pending_missing_matching_capture_and_nim_output",
+        "capture_available": false,
+        "nim_output_available": false
+      }
+    },
+    {
+      "name": "Outer Limits Construction",
+      "url": "https://outerlimitsconstruction.com/",
+      "historical": "Medium",
+      "score": 72,
+      "pages": "8/8",
+      "facts": 57,
+      "assets": 19,
+      "inspected": 12,
+      "claims": [
+        {
+          "claim": "Full-service construction/design, residential and commercial work, remodeling and outdoor projects",
+          "grounding": "homepage and service-page text",
+          "extractor": "captured_in_page_text",
+          "note": "Strong source-text coverage; service taxonomy not normalized."
+        },
+        {
+          "claim": "Replacement windows, sound control and project management",
+          "grounding": "service-page text",
+          "extractor": "captured_in_page_text"
+        },
+        {
+          "claim": "Phone, email, address and contact form",
+          "grounding": "contact markup and page text",
+          "extractor": "matched"
+        }
+      ],
+      "issues": [
+        "Address/contact occurrences may be repeated across pages; deduplicate by normalized value and preserve page provenance."
+      ],
+      "image_status": "not_assessed_semantically; 12/19 inspected",
+      "nim_ocr": {
+        "status": "pending_missing_matching_capture_and_nim_output",
+        "capture_available": false,
+        "nim_output_available": false
+      }
+    },
+    {
+      "name": "Coomer Roofing",
+      "url": "https://www.coomerroofing.com/",
+      "historical": "Medium",
+      "score": 57,
+      "pages": "8/8",
+      "facts": 37,
+      "assets": 279,
+      "inspected": 2,
+      "claims": [
+        {
+          "claim": "Roof replacement/repair, gutters, siding and attic insulation",
+          "grounding": "homepage/service-page text",
+          "extractor": "captured_in_page_text",
+          "note": "Visible service copy not normalized as service facts."
+        },
+        {
+          "claim": "Family business history since 1955 and Central Indiana service area",
+          "grounding": "homepage/service-page text",
+          "extractor": "captured_in_page_text"
+        }
+      ],
+      "issues": [
+        "Invalid phone candidate 3717837261 retained; review validator/provenance.",
+        "Only 2 of 279 discovered assets inspected (0.7%); visual sample inadequate."
+      ],
+      "image_status": "not_assessed_semantically; 2/279 inspected",
+      "nim_ocr": {
+        "status": "pending_missing_matching_capture_and_nim_output",
+        "capture_available": false,
+        "nim_output_available": false
+      }
+    },
+    {
+      "name": "Beyers Concrete Construction",
+      "url": "https://www.beyersconcreteconstruction.com/",
+      "historical": "Medium",
+      "score": 57,
+      "pages": "3/3",
+      "facts": 9,
+      "assets": 322,
+      "inspected": 15,
+      "claims": [
+        {
+          "claim": "Decorative/stamped concrete, patios, sidewalks, foundations, maintenance and repairs",
+          "grounding": "homepage visible copy",
+          "extractor": "captured_in_page_text",
+          "note": "Service claims absent from normalized fact categories; only email/social facts recorded."
+        },
+        {
+          "claim": "Central Indiana service coverage",
+          "grounding": "homepage visible copy",
+          "extractor": "needs_claim_level_review"
+        }
+      ],
+      "issues": [
+        "No phone normalized; verify whether number is in DOM, metadata or rendered-only content.",
+        "Only 15 of 322 assets inspected (4.7%); inventory may include CSS/font or irrelevant assets."
+      ],
+      "image_status": "not_assessed_semantically; 15/322 inspected",
+      "nim_ocr": {
+        "status": "pending_missing_matching_capture_and_nim_output",
+        "capture_available": false,
+        "nim_output_available": false
+      }
+    },
+    {
+      "name": "Power Source Indy",
+      "url": "https://powersourceindy.com/",
+      "historical": "Pass",
+      "score": 25,
+      "pages": "8/8",
+      "facts": 32,
+      "assets": 59,
+      "inspected": 16,
+      "claims": [
+        {
+          "claim": "Residential/commercial electrical work, panel upgrades and new construction",
+          "grounding": "homepage/service-page text",
+          "extractor": "captured_in_page_text"
+        },
+        {
+          "claim": "Backup generators and automatic gates",
+          "grounding": "homepage/service-page text",
+          "extractor": "captured_in_page_text"
+        },
+        {
+          "claim": "Phone, email and contact pathway",
+          "grounding": "contact markup",
+          "extractor": "matched"
+        }
+      ],
+      "issues": [
+        "32 facts largely repeat contact/social/contact URL occurrences across pages; do not interpret as 32 unique business facts."
+      ],
+      "image_status": "not_assessed_semantically; 16/59 inspected",
+      "nim_ocr": {
+        "status": "pending_missing_matching_capture_and_nim_output",
+        "capture_available": false,
+        "nim_output_available": false
+      }
+    },
+    {
+      "name": "Beyond 702 Interiors",
+      "url": "https://www.beyond702interiors.com/",
+      "historical": "Pass",
+      "score": 12,
+      "pages": "3/3",
+      "facts": 6,
+      "assets": 64,
+      "inspected": 16,
+      "claims": [
+        {
+          "claim": "Residential remodeling, luxury kitchens, custom homes and interior design",
+          "grounding": "homepage visible copy/portfolio",
+          "extractor": "captured_in_page_text"
+        },
+        {
+          "claim": "Kitchen, dining, living-room and other interior portfolio imagery",
+          "grounding": "portfolio cards and alt text",
+          "extractor": "partial",
+          "note": "Asset discovery and alt text exist; semantic visual review remains open."
+        }
+      ],
+      "issues": [
+        "No phone/email normalized; verify visible contact area and metadata before calling an omission.",
+        "Discovered /new-page-3 URL returned 404; stale URL is a crawl diagnostic, not evidence of absent content."
+      ],
+      "image_status": "not_assessed_semantically; 16/64 inspected",
+      "nim_ocr": {
+        "status": "pending_missing_matching_capture_and_nim_output",
+        "capture_available": false,
+        "nim_output_available": false
+      }
+    },
+    {
+      "name": "Bestway Contractors",
+      "url": "https://bestwaycontractors.com/",
+      "historical": "Pass",
+      "score": 12,
+      "pages": "1/1",
+      "facts": 2,
+      "assets": 53,
+      "inspected": 11,
+      "claims": [
+        {
+          "claim": "Residential/commercial construction and remodeling, bathroom renovation",
+          "grounding": "homepage visible copy",
+          "extractor": "captured_in_page_text"
+        },
+        {
+          "claim": "Phone, email and address",
+          "grounding": "JSON-LD LocalBusiness metadata",
+          "extractor": "missed_from_normalized_facts",
+          "note": "Metadata retained; normalized facts contain only two social links."
+        },
+        {
+          "claim": "Insured/bonded, family-owned and project showcase claims",
+          "grounding": "homepage visible copy",
+          "extractor": "needs_claim_level_review",
+          "note": "Record as website claims, not independently certified credentials."
+        }
+      ],
+      "issues": [
+        "Only homepage succeeded; seven discovered /services/ URLs returned 404, indicating stale-link/crawl discovery weakness.",
+        "JSON-LD contact candidates are not promoted as metadata-labeled normalized facts."
+      ],
+      "image_status": "not_assessed_semantically; 11/53 inspected",
+      "nim_ocr": {
+        "status": "pending_missing_matching_capture_and_nim_output",
+        "capture_available": false,
+        "nim_output_available": false
+      }
+    }
+  ],
+  "cohort_summary": {
+    "sites": 9,
+    "pages_attempted": 47,
+    "pages_successful": 45,
+    "normalized_facts": 177,
+    "assets_discovered": 955,
+    "images_inspected": 98,
+    "off_domain_redirects_rejected": 2
+  },
+  "limitations": [
+    "Static HTML only; JavaScript-rendered and consent-gated content may be absent.",
+    "Crawl is bounded to eight same-site pages; unvisited pages are not evidence of absence.",
+    "Email/phone validation is syntactic and cannot establish ownership or reachability.",
+    "External stylesheet CSS may hide content not detected by inline-style filtering.",
+    "Image technical inspection does not establish semantic relevance or actual hero placement.",
+    "This initial manual review is not a substitute for the established twelve-view browser capture and OCR pipeline."
+  ],
+  "next_evidence": [
+    "Attach twelve-view browser-rendered desktop/mobile captures for all nine sites.",
+    "Run OCR and preserve parent view, crop IDs/bounds, text, confidence and word coordinates.",
+    "Attach exact NIM input/output, model and prompt version, and replicate identifiers.",
+    "Complete claim-level adjudication with page URL and exact source snippets.",
+    "Semantically review representative hero and portfolio images with URL/hash and source-page provenance.",
+    "Keep scoring rubric and historical labels unchanged until evidence adequacy is demonstrated."
+  ]
+}
