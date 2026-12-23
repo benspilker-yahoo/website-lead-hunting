@@ -492,6 +492,79 @@ async def wait_for_page(page) -> None:
     }""")
 
 
+async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> dict:
+    """Compare navbar collapse behavior before and after a local script intervention."""
+    dimensions = VIEWPORTS[viewport_name]
+    context = await browser.new_context(viewport=dimensions, device_scale_factor=1,
+                                        is_mobile=(viewport_name == "mobile"),
+                                        has_touch=(viewport_name == "mobile"))
+    await guard_public_requests(context)
+    page = await context.new_page()
+    selector = '[data-toggle="collapse"], [data-bs-toggle="collapse"], .navbar-toggler'
+    async def inspect_and_click():
+        candidates = page.locator(selector)
+        count = await candidates.count()
+        if not count:
+            return {"status": "no_collapse_toggle_found", "toggle_count": 0}
+        button = candidates.first
+        before = await button.evaluate("""el => {
+          const targetId = el.getAttribute('data-target') || el.getAttribute('href') ||
+            (el.getAttribute('aria-controls') ? '#' + el.getAttribute('aria-controls') : '');
+          const target = targetId ? document.querySelector(targetId) : null;
+          return {tag: el.tagName, text: (el.innerText || el.getAttribute('aria-label') || '').trim().slice(0,100),
+            aria_expanded: el.getAttribute('aria-expanded'), target_id: targetId,
+            target_found: !!target, target_class: target ? target.className : null,
+            target_display: target ? getComputedStyle(target).display : null};
+        }""")
+        try:
+            await button.click(timeout=3000)
+            await page.wait_for_timeout(350)
+            after = await button.evaluate("""el => {
+              const targetId = el.getAttribute('data-target') || el.getAttribute('href') ||
+                (el.getAttribute('aria-controls') ? '#' + el.getAttribute('aria-controls') : '');
+              const target = targetId ? document.querySelector(targetId) : null;
+              return {aria_expanded: el.getAttribute('aria-expanded'),
+                target_class: target ? target.className : null,
+                target_display: target ? getComputedStyle(target).display : null};
+            }""")
+            changed = (before.get("aria_expanded") != after.get("aria_expanded") or
+                       before.get("target_class") != after.get("target_class") or
+                       before.get("target_display") != after.get("target_display"))
+            return {"status": "clicked", "toggle_count": count, "before": before,
+                    "after": after, "observable_state_change": changed}
+        except Exception as error:
+            return {"status": "click_failed", "toggle_count": count,
+                    "before": before, "error": str(error)[:240]}
+    try:
+        await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        await page.wait_for_timeout(1000)
+        jquery_present = await page.evaluate("() => typeof window.jQuery === 'function'")
+        bootstrap_before = await page.evaluate("() => !!(window.jQuery && window.jQuery.fn && window.jQuery.fn.collapse)")
+        baseline = await inspect_and_click()
+        await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        await page.wait_for_timeout(1000)
+        injection = {"status": "not_attempted"}
+        try:
+            await page.add_script_tag(url="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/js/bootstrap.min.js")
+            await page.wait_for_timeout(250)
+            bootstrap_after = await page.evaluate("() => !!(window.jQuery && window.jQuery.fn && window.jQuery.fn.collapse)")
+            injected = await inspect_and_click()
+            injection = {"status": "loaded", "bootstrap_collapse_plugin_registered": bootstrap_after,
+                         "interaction": injected}
+        except Exception as error:
+            injection = {"status": "failed", "error": str(error)[:300]}
+        return {
+            "status": "measured", "viewport": viewport_name,
+            "jquery_present": jquery_present,
+            "bootstrap_collapse_plugin_registered_before_intervention": bootstrap_before,
+            "blocked_script_baseline": baseline,
+            "official_cdn_script_intervention": injection,
+            "interpretation": "Diagnostic intervention only. A changed interaction after injection supports a causal role for the blocked script; no change is inconclusive and does not prove all site interactions work.",
+        }
+    finally:
+        await context.close()
+
+
 async def capture_viewport(browser, url: str, viewport_name: str, output: Path) -> dict:
     dimensions = VIEWPORTS[viewport_name]
     context = await browser.new_context(viewport=dimensions, device_scale_factor=1,
@@ -605,6 +678,20 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     ))
     metrics["scroll_height_after_capture_px"] = final_height
     metrics["height_changed_during_capture"] = final_height != int(metrics["scrollHeight"])
+    metrics["desktop_height_drift"] = {
+        "initial_height_px": int(metrics["scrollHeight"]),
+        "prewarm_height_px": int((layout_stability.get("height_samples") or [{}])[-1].get("after_scroll_px") or metrics["scrollHeight"]),
+        "after_capture_height_px": final_height,
+        "delta_from_initial_px": final_height - int(metrics["scrollHeight"]),
+        "per_capture": [{
+            "view": item["view"],
+            "height_before_positioning_px": item["scroll_height_before_positioning_px"],
+            "height_at_capture_px": item["scroll_height_at_capture_px"],
+            "position_recalculation_count": item["position_recalculation_count"],
+            "actual_scroll_y_px": item["actual_scroll_y_px"],
+        } for item in records],
+        "note": "Height is sampled at distinct capture phases to localize geometry changes; a stable delta does not identify its DOM cause by itself.",
+    }
     await context.close()
     return {
         "viewport": viewport_name, "metrics": metrics,
@@ -642,6 +729,12 @@ async def capture_site(url: str, output: Path) -> dict:
         try:
             desktop = await capture_viewport(browser, url, "desktop", output)
             mobile = await capture_viewport(browser, url, "mobile", output)
+            desktop["metrics"]["bootstrap_interaction_audit"] = await audit_bootstrap_interaction(
+                browser, url, "desktop"
+            )
+            mobile["metrics"]["bootstrap_interaction_audit"] = await audit_bootstrap_interaction(
+                browser, url, "mobile"
+            )
         finally:
             await browser.close()
     make_sequence(output, "desktop")
