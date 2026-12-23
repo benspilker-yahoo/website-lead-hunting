@@ -82,6 +82,17 @@ def interaction_audit(url, timeout=45000):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1440, "height": 900})
+        def guard_request(route):
+            request_url = route.request.url
+            if request_url.startswith(("http://", "https://")):
+                try:
+                    safe_http_url(request_url)
+                    route.continue_()
+                except Exception:
+                    route.abort("blockedbyclient")
+            else:
+                route.continue_()
+        page.route("**/*", guard_request)
         failures = []
         page.on("requestfailed", lambda req: failures.append({"url": req.url[:240], "failure": str(req.failure)[:160]}))
         response = page.goto(safe_url, wait_until="domcontentloaded", timeout=timeout)
