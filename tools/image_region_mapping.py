@@ -30,6 +30,13 @@ def map_image_regions(capture_metadata, browser_dom_ground_truth, min_visible_px
         scroll_y = int(capture.get("scroll_y_px") or capture.get("actual_scroll_y_px") or 0)
         snapshot = browser_dom_ground_truth.get(viewport) or {}
         for index, item in enumerate(snapshot.get("images") or []):
+            # Exclude brand marks and floating utility widgets from photographic
+            # quality evidence. They remain represented in the DOM audit.
+            alt = str(item.get("alt") or "").strip().casefold()
+            src = str(item.get("src") or "").casefold()
+            if ("logo" in alt or "accessibility" in src or "chat_icon" in src
+                    or "accessibility_icon" in src):
+                continue
             box = item.get("rendered") or {}
             x, y = int(box.get("x") or 0), int(box.get("y") or 0)
             w, h = int(box.get("width") or 0), int(box.get("height") or 0)
@@ -45,7 +52,8 @@ def map_image_regions(capture_metadata, browser_dom_ground_truth, min_visible_px
                       "source_top_px": scroll_y,
                       "visible_crop_px": {"x": left, "y": top, "width": crop_w, "height": crop_h},
                       "rendered_box_document_px": {"x": x, "y": y, "width": w, "height": h},
-                      "visible_area_px": crop_w * crop_h}
+                      "visible_area_px": crop_w * crop_h,
+                      "visible_coverage_ratio": round((crop_w * crop_h) / max(1, w * h), 4)}
             previous = selected.get(key)
             if previous is None or record["visible_area_px"] > previous["visible_area_px"]:
                 if previous is not None:
