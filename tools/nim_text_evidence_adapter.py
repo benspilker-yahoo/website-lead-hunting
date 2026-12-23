@@ -270,6 +270,19 @@ def _dom_evidence(url: str, captures: list[dict]) -> dict:
         browser = p.chromium.launch()
         for viewport, (width, height) in targets.items():
             page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+            # Keep this second DOM pass under the same public-host/redirect guard.
+            from nine_site_twelve_view_adapter import safe_http_url
+            def guard_request(route):
+                request_url = route.request.url
+                if request_url.startswith(("http://", "https://")):
+                    try:
+                        safe_http_url(request_url)
+                        route.continue_()
+                    except Exception:
+                        route.abort("blockedbyclient")
+                else:
+                    route.continue_()
+            page.route("**/*", guard_request)
             page.set_default_navigation_timeout(45000)
             try:
                 response = page.goto(url, wait_until="domcontentloaded", timeout=45000)
