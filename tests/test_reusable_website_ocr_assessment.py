@@ -1,0 +1,29 @@
+import ast
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNNER = ROOT / "tools" / "run_website_ocr_assessment.py"
+
+class ReusableWebsiteAssessmentTests(unittest.TestCase):
+    def test_runner_is_parameterized_and_not_site_hard_coded(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        self.assertIn('p.add_argument("--url",required=True', source)
+        self.assertIn('p.add_argument("--business",default=""', source)
+        self.assertIn('p.add_argument("--location",default=""', source)
+        self.assertIn("capture_site(requested_url,capture_dir)", source)
+        self.assertNotIn("beechgrovegaragedoorin.com", source)
+        self.assertNotIn("Beech Grove Garage Door", source)
+        self.assertNotIn('host!="', source)
+        self.assertTrue(any(isinstance(node, ast.FunctionDef) and node.name == "main" for node in tree.body))
+
+    def test_runner_preserves_twelve_view_and_text_only_contract(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("Twelve-view evidence coverage failed", source)
+        self.assertIn('"image_payloads_sent_to_nim":False', source)
+        self.assertIn('"evidence_mode":"ocr_dom_cv_text_only"', source)
+        self.assertIn('"coverage_adjusted_diagnostic_v1"', source)
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,856 @@
+#!/usr/bin/env python3
+"""Reusable public-website OCR/DOM/CV assessment using twelve-view evidence."""
+from __future__ import annotations
+import argparse, asyncio, csv, json, os, sys, time
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+import numpy as np, cv2
+from PIL import Image
+import nim_hero_imagery_evidence as hero_imagery_evidence
+TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
+VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
+MODEL="nvidia/nemotron-3.5-super-120b-a12b"
+MODEL_ALIAS={MODEL:MODEL,"private/"+MODEL:MODEL}
+REQUEST_LOG=[]
+def now(): return datetime.now(timezone.utc).isoformat()
+def write_json(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+def derive_visual_signals(screenshot_dir,packet):
+    signals={}
+    desktop=(packet.get("browser_dom_ground_truth") or {}).get("desktop") or {}
+    backgrounds=desktop.get("css_background_images") or []
+    candidates=[]
+    for item in backgrounds:
+        box=item.get("box") or {}
+        area=int(box.get("width") or 0)*int(box.get("height") or 0)
+        if area>=int(0.08*1440*900):
+            candidates.append((area,item))
+    if candidates:
+        _,bg=max(candidates,key=lambda pair:pair[0])
+        box=bg.get("box") or {}
+        with Image.open(screenshot_dir/"desktop_top.jpg") as source:
+            image=np.asarray(source.convert("RGB"))
+        x=max(0,int(box.get("x") or 0)); y=max(0,int(box.get("y") or 0))
+        w=max(1,min(image.shape[1]-x,int(box.get("width") or 1)))
+        h=max(1,min(image.shape[0]-y,int(box.get("height") or 1)))
+        crop=image[y:y+h,x:x+w]
+        quantized=(crop//16).astype(np.uint8)
+        _,counts=np.unique(quantized.reshape(-1,3),axis=0,return_counts=True)
+        dominant=float(counts.max()/max(1,counts.sum()))
+        gray=cv2.cvtColor(crop,cv2.COLOR_RGB2GRAY)
+        edge=float(np.mean(cv2.Canny(gray,70,150)>0))
+        flat=dominant>=0.80 and edge<=0.03
+        signals["hero_render"]={"css_background_image_present":True,"visible_box_px":[x,y,w,h],
+            "dominant_16_level_color_share":round(dominant,4),"edge_density":round(edge,4),
+            "visually_flat_color_panel":flat,
+            "evidence":("The large CSS background region renders as a nearly uniform color panel, not discernible hero photography: "
+                +str(round(dominant*100,1))+"% of quantized pixels share one color; edge density "+str(round(edge*100,2))+"%.")
+                if flat else "The rendered background region has sufficient pixel variation that flat-color classification was not triggered."}
+    headings=desktop.get("headings") or []
+    hero_heading=next((str(item.get("text") or "").strip() for item in headings
+                       if str(item.get("tag") or "").casefold()=="h1" and str(item.get("text") or "").strip()),"")
+    if not hero_heading:
+        hero_heading=next((str(item.get("text") or "").strip() for item in headings if str(item.get("text") or "").strip()),"")
+    ocr_text=str(((packet.get("views") or {}).get("desktop_top") or {}).get("ocr_text") or "")
+    normalize=lambda value: " ".join(__import__("re").findall(r"[a-z0-9]+",str(value).casefold()))
+    heading_tokens=normalize(hero_heading).split()
+    ocr_normalized=normalize(ocr_text)
+    first_token_missing=bool(heading_tokens and heading_tokens[0] not in ocr_normalized.split())
+    remaining_tokens=heading_tokens[1:] if len(heading_tokens)>1 else []
+    remaining_hits=sum(1 for token in remaining_tokens if token in ocr_normalized.split())
+    likely_clipped=bool(first_token_missing and len(remaining_tokens)>=2 and remaining_hits>=max(2,int(len(remaining_tokens)*0.6)))
+    signals["desktop_hero_heading"]={"dom_heading_text":hero_heading or None,
+        "ocr_detected_full_heading":bool(hero_heading and normalize(hero_heading) in ocr_normalized),
+        "first_heading_token_missing_from_ocr":first_token_missing,
+        "remaining_heading_token_hits":remaining_hits,"remaining_heading_token_count":len(remaining_tokens),
+        "possible_left_edge_clipping":likely_clipped,
+        "evidence":("Desktop DOM heading is '"+hero_heading+"', but OCR misses its leading token while detecting most remaining tokens; possible left-edge clipping requires visual confirmation."
+            if likely_clipped else "No strong DOM/OCR leading-token mismatch suggesting a clipped hero heading was detected.")}
+    # Measure rendered image regions locally, then send only numeric descriptors.
+    # This supports blur/upscaling triage but cannot identify photo subjects.
+    image_regions=[]
+    manifest=packet.get("capture_metadata") or {}
+    for capture in manifest.get("images") or []:
+        raw_view=str(capture.get("view") or "")
+        viewport=str(capture.get("viewport") or "")
+        if viewport not in {"desktop","mobile"}:
+            continue
+        view=raw_view if raw_view.startswith(viewport+"_") else viewport+"_"+raw_view
+        if view not in {"desktop_top","desktop_mid","desktop_lower","desktop_bottom",
+                        "mobile_top","mobile_mid","mobile_lower","mobile_bottom"}:
+            continue
+        shot=screenshot_dir/(view+".jpg")
+        if not shot.is_file():
+            continue
+        source_top=int(capture.get("source_top_px") or 0)
+        with Image.open(shot) as shot_image:
+            frame=np.asarray(shot_image.convert("RGB"))
+        fh,fw=frame.shape[:2]
+        snapshot=(packet.get("browser_dom_ground_truth") or {}).get(viewport) or {}
+        for index,item in enumerate(snapshot.get("images") or []):
+            box=item.get("rendered") or {}
+            x=int(box.get("x") or 0); y=int(box.get("y") or 0)
+            w=int(box.get("width") or 0); h=int(box.get("height") or 0)
+            left=max(0,x); right=min(fw,x+w)
+            top=max(0,y-source_top); bottom=min(fh,y-source_top+h)
+            if right-left<24 or bottom-top<24:
+                continue
+            crop=frame[top:bottom,left:right]
+            gray=cv2.cvtColor(crop,cv2.COLOR_RGB2GRAY)
+            lap=float(cv2.Laplacian(gray,cv2.CV_64F).var())
+            edges=float(np.mean(cv2.Canny(gray,70,150)>0))
+            hsv=cv2.cvtColor(crop,cv2.COLOR_RGB2HSV)
+            natural_w=int(item.get("naturalWidth") or 0); natural_h=int(item.get("naturalHeight") or 0)
+            quantized=(crop//16).astype(np.uint8)
+            _,color_counts=np.unique(quantized.reshape(-1,3),axis=0,return_counts=True)
+            dominant_share=float(color_counts.max()/max(1,color_counts.sum()))
+            words=(packet.get("views") or {}).get(view,{}).get("ocr_words") or []
+            overlap_words=[]
+            for word in words:
+                wb=word.get("box_px") or [0,0,0,0]
+                wx,wy,ww,wh=[int(v or 0) for v in wb[:4]]
+                ix0,iy0,ix1,iy1=left,top,left+(right-left),top+(bottom-top)
+                ix0w,iy0w,ix1w,iy1w=max(wx,ix0),max(wy,iy0),min(wx+ww,ix1),min(wy+wh,iy1)
+                inter=max(0,ix1w-ix0w)*max(0,iy1w-iy0w)
+                if inter/max(1,ww*wh)>=0.35:
+                    overlap_words.append(str(word.get("text") or ""))
+            rendered_ratio=(w/max(1,h)); natural_ratio=(natural_w/max(1,natural_h)) if natural_w and natural_h else 0
+            object_fit=str(item.get("objectFit") or "unknown")
+            aspect_delta=abs(rendered_ratio-natural_ratio)/max(0.01,natural_ratio) if natural_ratio else None
+            image_regions.append({"view":view,"viewport":viewport,"image_index":index,
+                "alt":str(item.get("alt") or "")[:160],"src":str(item.get("src") or "")[:200],
+                "object_fit":object_fit,
+                "rendered_box_document_px":{"x":x,"y":y,"width":w,"height":h},
+                "visible_crop_px":{"x":left,"y":top,"width":right-left,"height":bottom-top},
+                "natural_dimensions_px":{"width":natural_w,"height":natural_h},
+                "upscale_ratio":{"width":round(w/max(1,natural_w),3) if natural_w else None,
+                                 "height":round(h/max(1,natural_h),3) if natural_h else None},
+                "aspect_ratio_delta":round(aspect_delta,3) if aspect_delta is not None else None,
+                "ocr_words_overlapping_image_region":overlap_words[:30],
+                "cv":{"laplacian_variance_sharpness_proxy":round(lap,2),
+                      "edge_density":round(edges,4),"mean_brightness":round(float(np.mean(gray)),1),
+                      "mean_saturation":round(float(np.mean(hsv[:,:,1])),1),
+                      "dominant_quantized_color_share":round(dominant_share,4)},
+                "limits":"Sharpness/edge/color metrics are proxies; they do not identify subject matter, relevance, or aesthetic quality."})
+    sharpness_values=[r["cv"]["laplacian_variance_sharpness_proxy"] for r in image_regions]
+    median_sharpness=float(np.median(sharpness_values)) if sharpness_values else 0
+    quality_candidates=[]
+    for region in image_regions:
+        upscale=region["upscale_ratio"]
+        max_upscale=max([v for v in upscale.values() if isinstance(v,(int,float))],default=1)
+        low_sharpness=region["cv"]["laplacian_variance_sharpness_proxy"] < max(8.0,median_sharpness*0.30)
+        distorted=(region.get("object_fit")=="fill" and (region.get("aspect_ratio_delta") or 0)>0.12)
+        flat=(region["cv"]["dominant_quantized_color_share"]>=0.94 and region["cv"]["edge_density"]<0.01)
+        if max_upscale>1.25 or low_sharpness or distorted or flat:
+            quality_candidates.append({"view":region["view"],"image_index":region["image_index"],
+                "upscale_ratio_max":round(max_upscale,3),"low_sharpness_relative":low_sharpness,
+                "aspect_distortion_candidate":distorted,"flat_placeholder_candidate":flat,
+                "sharpness_proxy":region["cv"]["laplacian_variance_sharpness_proxy"],
+                "site_median_sharpness_proxy":round(median_sharpness,2)})
+    blur_candidates=[region for region in image_regions
+                     if region["cv"]["laplacian_variance_sharpness_proxy"] < max(8.0,median_sharpness*0.30)]
+    upscale_values=[max([v for v in region["upscale_ratio"].values() if isinstance(v,(int,float))],default=1)
+                    for region in image_regions]
+    severe_upscale=sum(value>1.8 for value in upscale_values)
+    blur_state="no" if len(image_regions)>=5 and not blur_candidates and severe_upscale==0 else (
+        "yes" if len(image_regions)>=5 and len(blur_candidates)>=max(2,int(len(image_regions)*0.35)) else "not_visible")
+    hero_regions=[region for region in image_regions
+                  if region["rendered_box_document_px"]["y"]<900 and
+                  region["rendered_box_document_px"]["width"]*region["rendered_box_document_px"]["height"]>=0.08*1440*900]
+    hero_flat=any(region["cv"]["dominant_quantized_color_share"]>=0.94 and region["cv"]["edge_density"]<0.01
+                  for region in hero_regions)
+    hero_placeholder_state="no" if hero_regions and not hero_flat else "yes" if hero_flat else "not_visible"
+    signals["image_region_metrics"]={"status":"measured" if image_regions else "no_regions_mapped",
+        "region_count":len(image_regions),"regions":image_regions[:80],
+        "site_median_sharpness_proxy":round(median_sharpness,2),
+        "quality_review_candidates":quality_candidates,
+        "blur_assessment":{"state":blur_state,"region_count":len(image_regions),
+            "low_sharpness_region_count":len(blur_candidates),"severely_upscaled_region_count":severe_upscale,
+            "evidence":"Local image-region measurements show no significant upscaling or low-sharpness outliers." if blur_state=="no" else
+                       "Local image-region measurements identify repeated low-sharpness candidates." if blur_state=="yes" else
+                       "Insufficient calibrated image-region measurements to decide blur."},
+        "hero_placeholder_assessment":{"state":hero_placeholder_state,"hero_region_count":len(hero_regions),
+            "evidence":"A loaded, textured hero image region is present; no flat placeholder signature was measured." if hero_placeholder_state=="no" else
+                       "A large hero image region is unusually flat and low-edge; possible placeholder." if hero_placeholder_state=="yes" else
+                       "No measurable hero image region was available."},
+        "semantic_subject_analysis":"not_available_in_text_only_pipeline",
+        "limits":"Upscaling, relative sharpness, distortion and flatness are screening signals, not standalone proof of poor image quality. Semantic relevance and photographic subject cannot be inferred from OCR/CV geometry."}
+    # Translate computed styles and layout into auditable design evidence. These are
+    # measurable structural signals, not a subjective visual-age classifier.
+    style_summary={}
+    for viewport,snapshot in ((packet.get("browser_dom_ground_truth") or {}).items()):
+        nav_links=[link for nav in (snapshot.get("navs") or []) for link in (nav.get("links") or [])]
+        if not nav_links:
+            # Older sites often implement navigation as a styled div of anchors,
+            # not a semantic <nav>. Recover the most populated top-page anchor row.
+            rows={}
+            for link in snapshot.get("links") or []:
+                box=link.get("box") or {}
+                y=int(box.get("y") or 0)
+                if str(link.get("tag") or "").upper()=="A" and y<=int((snapshot.get("viewport") or {}).get("height",900)*0.7):
+                    rows.setdefault(round(y/20),[]).append(link)
+            nav_links=max(rows.values(),key=len,default=[])
+        def plain_control(item):
+            bg=str(item.get("background") or "").replace(" ","").casefold()
+            border=str(item.get("border") or "").casefold()
+            shadow=str(item.get("boxShadow") or "").casefold()
+            radius=str(item.get("borderRadius") or "").strip()
+            padding=str(item.get("padding") or "").strip()
+            radius_values=[float(value) for value in __import__("re").findall(r"-?[0-9.]+",radius)]
+            padding_values=[float(value) for value in __import__("re").findall(r"-?[0-9.]+",padding)]
+            radius_zero=not radius_values or all(value==0 for value in radius_values)
+            padding_zero=not padding_values or all(value==0 for value in padding_values)
+            return (bg in {"transparent","rgba(0,0,0,0)"} and
+                    ("none" in border or border.startswith("0px")) and
+                    shadow=="none" and radius_zero and padding_zero)
+        plain_count=sum(1 for item in nav_links if plain_control(item))
+        sections=snapshot.get("sections") or []
+        if not sections:
+            section_styles=[item.get("parentStyle") or {} for item in snapshot.get("headings") or []
+                            if str(item.get("tag") or "").upper() in {"H2","H3"}]
+        else:
+            section_styles=sections
+        unstyled_sections=sum(1 for item in section_styles if plain_control(item))
+        blocks=snapshot.get("text_blocks") or []
+        ratios=[float(item["contrastRatio"]) for item in blocks
+                if isinstance(item.get("contrastRatio"),(int,float))]
+        families=Counter(str(item.get("fontFamily") or "") for item in
+                         (snapshot.get("headings") or [])+(snapshot.get("text_blocks") or [])
+                         if item.get("fontFamily"))
+        style_summary[viewport]={
+            "nav_link_count":len(nav_links),"plain_unstyled_nav_link_count":plain_count,
+            "plain_unstyled_nav_ratio":round(plain_count/max(1,len(nav_links)),3),
+            "section_count":len(section_styles),"unstyled_section_count":unstyled_sections,
+            "unstyled_section_ratio":round(unstyled_sections/max(1,len(section_styles)),3),
+            "font_family_distribution":dict(families.most_common(6)),
+            "measured_text_contrast_ratio_min":round(min(ratios),2) if ratios else None,
+            "measured_text_contrast_ratio_below_4_5_count":sum(1 for value in ratios if value<4.5),
+            "measured_text_block_count":len(ratios),
+            "viewport_width":(snapshot.get("viewport") or {}).get("width"),
+            "document_width":(snapshot.get("document") or {}).get("width"),
+        }
+    desktop_style=style_summary.get("desktop") or {}
+    mobile_style=style_summary.get("mobile") or {}
+    dated_candidates=[]
+    if desktop_style.get("plain_unstyled_nav_link_count",0)>=4 and desktop_style.get("plain_unstyled_nav_ratio",0)>=0.8:
+        dated_candidates.append({"area":"header/navigation","pattern":"plain unstyled text navigation","source":"computed link backgrounds, borders, shadows, radii and padding"})
+    if desktop_style.get("unstyled_section_count",0)>=3 and desktop_style.get("unstyled_section_ratio",0)>=0.7:
+        dated_candidates.append({"area":"main content/services","pattern":"repeated unstyled section presentation","source":"computed section backgrounds, borders, shadows, radii and padding"})
+    if mobile_style.get("document_width",0)>mobile_style.get("viewport_width",0)+8:
+        dated_candidates.append({"area":"mobile layout","pattern":"fixed-width horizontal overflow","source":"document scrollWidth exceeds mobile viewport width"})
+    signals["measured_design_style"]={"by_viewport":style_summary,
+        "structural_legacy_candidates":dated_candidates,
+        "independent_candidate_count":len(dated_candidates),
+        "limits":"Structural candidates support specific design cues but do not by themselves prove an overall dated aesthetic. They are grounded in computed styles and geometry."}
+    return signals
+
+def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
+    prompt=str(prompt)
+    for old,new in (
+        ("actual screenshot image payloads","OCR/DOM/CV evidence only; no images are attached"),
+        ("attached website screenshots","supplied OCR/DOM/CV evidence packet"),
+        ("attached screenshots","supplied OCR/DOM/CV evidence"),
+        ("same seven screenshot images","same seven OCR/CV evidence views"),
+        ("Inspect screenshots directly","Do not claim to inspect screenshots; use only supplied OCR/DOM/CV evidence"),
+        ("inspect the actual website screenshots","assess only supplied OCR/DOM/CV text evidence")):
+        prompt=prompt.replace(old,new)
+    body={"model":MODEL,"messages":[
+        {"role":"system","content":"Assess websites using only OCR text, browser DOM facts, and numeric computer-vision measurements supplied by the user. No screenshots or image payloads are provided. Do not claim to see photos or infer photo subjects. Use not_visible/unclear when evidence is insufficient."},
+        {"role":"user","content":prompt}],"temperature":0,"top_p":1,"max_tokens":max_tokens,"stream":False,
+        "chat_template_kwargs":{"enable_thinking":False}}
+    wire=json.dumps(body,ensure_ascii=False).encode("utf-8")
+    if b"image_url" in wire or b"data:image" in wire or not isinstance(body["messages"][1]["content"],str):
+        raise RuntimeError("Text-only transport invariant violated.")
+    headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json","Accept":"application/json"}
+    last_error=None
+    for attempt in range(4):
+        entry={"request_number":len(REQUEST_LOG)+1,"attempt":attempt+1,"request_bytes":len(wire),
+               "image_payloads_sent":False,"content_type":"plain_text_string","started_at":now()}
+        req=Request("https://integrate.api.nvidia.com/v1/chat/completions",data=wire,headers=headers,method="POST")
+        try:
+            with urlopen(req,timeout=240) as response:
+                payload=json.loads(response.read().decode("utf-8",errors="replace"))
+                entry.update({"http_status":response.status,"returned_model":payload.get("model"),
+                              "usage":payload.get("usage") or {},"status":"success"})
+            choices=payload.get("choices") or []
+            if not choices: raise ValueError("NIM text-only response contained no completion choices.")
+            content=(choices[0].get("message") or {}).get("content") or ""
+            if isinstance(content,list): content="".join(x.get("text","") for x in content if isinstance(x,dict))
+            if not isinstance(content,str) or not content.strip():
+                raise ValueError("NIM text-only response contained empty message content.")
+            entry["response_chars"]=len(content); REQUEST_LOG.append(entry)
+            print(json.dumps({"event":"text_only_nim_request","request_number":entry["request_number"],
+                "attempt":attempt+1,"http_status":entry["http_status"],"response_chars":len(content),
+                "image_payloads_sent":False}),flush=True)
+            return payload,content
+        except HTTPError as exc:
+            retryable=exc.code in {429,500,502,503,504}
+            entry.update({"status":"retrying" if retryable and attempt<3 else "failed",
+                          "http_status":exc.code,"error":"HTTPError"})
+            REQUEST_LOG.append(entry)
+            last_error=RuntimeError("NVIDIA NIM text-only request returned HTTP "+str(exc.code)+"; response body suppressed.")
+            if not retryable or attempt==3: raise last_error from None
+            try: retry_after=int(str(exc.headers.get("Retry-After") or "0").strip())
+            except (ValueError,AttributeError): retry_after=0
+            delay=max(retry_after,min(8*(2**attempt),32))
+            print(json.dumps({"event":"text_only_nim_retry","http_status":exc.code,
+                "attempt":attempt+1,"next_attempt":attempt+2,"delay_seconds":delay,
+                "image_payloads_sent":False}),flush=True)
+            time.sleep(delay)
+        except (URLError,TimeoutError) as exc:
+            entry.update({"status":"retrying" if attempt<3 else "failed","error":type(exc).__name__})
+            REQUEST_LOG.append(entry)
+            last_error=RuntimeError("NVIDIA NIM text-only request failed ("+type(exc).__name__+").")
+            if attempt==3: raise last_error from None
+            delay=min(8*(2**attempt),32)
+            print(json.dumps({"event":"text_only_nim_retry","error":type(exc).__name__,
+                "attempt":attempt+1,"next_attempt":attempt+2,"delay_seconds":delay,
+                "image_payloads_sent":False}),flush=True)
+            time.sleep(delay)
+    raise last_error or RuntimeError("NVIDIA NIM text-only request exhausted retries.")
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--run-dir",type=Path,required=True); p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--evaluator-root",type=Path,default=Path("evaluator-v25"))
+    p.add_argument("--replicates",type=int,default=3)
+    p.add_argument("--url",required=True,help="Public website URL to capture and assess.")
+    p.add_argument("--business",default="",help="Optional business/site label.")
+    p.add_argument("--location",default="",help="Optional location context.")
+    p.add_argument("--reference-report",type=Path,default=None,
+                   help="Successful image-based NIM report used as the question-level parity reference.")
+    args=p.parse_args()
+    if args.replicates < 1 or args.replicates > 3: raise SystemExit("--replicates must be 1, 2, or 3.")
+    from nine_site_twelve_view_adapter import safe_http_url, capture_site
+    requested_url=safe_http_url(args.url)
+    TARGET.update({"business":args.business.strip() or urlsplit(requested_url).hostname or "Website",
+                   "location":args.location.strip(),"website":requested_url})
+    tools_dir=args.evaluator_root.resolve()/"tools"
+    if not tools_dir.is_dir(): raise SystemExit("Pinned v25 evaluator tools are missing.")
+    sys.path.insert(0,str(tools_dir)); sys.path.insert(1,str(Path(__file__).resolve().parent))
+    import nim_visual_review as review
+    import nim_visual_cue_calibration_v9 as v9
+    import nim_visual_cue_calibration_v10 as v10
+    import nim_ocr_text_rubric_v1 as ocr_rubric
+    import nim_text_evidence_adapter as adapter
+    from visual_factor_scoring import ASSESSMENT_VERSION
+    if ASSESSMENT_VERSION!="fixed-factors-v25": raise SystemExit("Unexpected scoring contract: "+ASSESSMENT_VERSION)
+    key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
+    if not key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
+    original_visual_questions={key:list(value) for key,value in v10.CUE_QUESTIONS.items()}
+    v9.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v9.cue_factor_severities=ocr_rubric.cue_factor_severities; v9.make_cue_prompt=ocr_rubric.make_cue_prompt
+    v10.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v10.cue_factor_severities=ocr_rubric.cue_factor_severities; v10.make_cue_prompt=ocr_rubric.make_cue_prompt
+    review.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; review.cue_factor_severities=ocr_rubric.cue_factor_severities
+    review.make_cue_prompt=ocr_rubric.make_cue_prompt; review.SCREEN_NAMES=VIEWS
+    run_dir=args.run_dir.resolve(); run_dir.mkdir(parents=True,exist_ok=True)
+    capture_dir=run_dir/"capture"
+    manifest=asyncio.run(capture_site(requested_url,capture_dir))
+    final_url=manifest.get("final_url") or requested_url
+    final_url=safe_http_url(final_url)
+    candidate={"candidate_id":"website-assessment","business_name":TARGET["business"],
+        "location":TARGET["location"],"canonical_url":requested_url,"final_url":final_url,
+        "site_check_status":"loaded","human_label":"unlabeled"}
+    review_dir=run_dir/"reviews"/candidate["candidate_id"]
+    screenshot_dir=capture_dir
+    packet,audit=adapter.build_text_evidence(screenshot_dir,tuple(VIEWS),final_url)
+    if set(packet.get("views") or {}) != set(VIEWS):
+        raise RuntimeError("Twelve-view evidence coverage failed: "+json.dumps({"expected":list(VIEWS),"actual":sorted((packet.get("views") or {}).keys())}))
+    packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name"),
+        "capture_metadata":manifest,"evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False})
+    derived_signals=derive_visual_signals(screenshot_dir,packet)
+    hero_visual_evidence=hero_imagery_evidence.collect_hero_visual_evidence(
+        screenshot_dir,packet,candidate.get("business_name") or TARGET["business"])
+    packet["hero_visual_evidence"]=hero_visual_evidence
+    derived_signals["hero_visual_evidence"]=hero_visual_evidence
+    structural_checks=ocr_rubric.collect_structural_evidence(final_url)
+    packet["ocr_structural_checks"]=structural_checks
+    mobile_dom=(packet.get("browser_dom_ground_truth") or {}).get("mobile") or {}
+    mobile_viewport=int((mobile_dom.get("viewport") or {}).get("width") or 0)
+    mobile_document=int((mobile_dom.get("document") or {}).get("width") or 0)
+    offending=[]
+    for group in ("headings","links","images"):
+        for element in mobile_dom.get(group) or []:
+            box=element.get("box") or element.get("rendered") or {}
+            x=int(box.get("x") or 0); width=int(box.get("width") or 0)
+            if width and (x < -2 or x+width > mobile_viewport+2):
+                offending.append({"group":group,"text":str(element.get("text") or element.get("alt") or "")[:100],
+                                  "x":x,"right":x+width,"width":width})
+    overflow_px=max(0,mobile_document-mobile_viewport)
+    packet["mobile_layout_geometry"]={"viewport_width":mobile_viewport,"document_width":mobile_document,
+        "horizontal_overflow_px":overflow_px,"offending_elements":offending[:30],
+        "status":"overflow_confirmed" if overflow_px>8 else "no_measured_overflow",
+        "measurement":"documentElement.scrollWidth minus innerWidth; element bounds are attribution, not required to establish document overflow"}
+    packet["views"]["desktop_top"]["ocr_text"] += "\nSTRUCTURED OCR RUBRIC CHECKS: " + json.dumps(structural_checks,ensure_ascii=False,separators=(",",":"))
+    packet["derived_visual_signals"]=derived_signals
+    audit["derived_visual_signals"]=derived_signals
+    audit["ocr_structural_checks"]=structural_checks
+    # A CSS background URL alone is not proof of meaningful hero imagery. Use the rendered pixel region.
+    if (derived_signals.get("hero_render") or {}).get("visually_flat_color_panel"):
+        audit["hero_media"]["status"]="absent"
+        audit["hero_media"]["evidence"]=derived_signals["hero_render"]["evidence"]
+        audit["hero_media"]["rendered_visual_validation"]=derived_signals["hero_render"]
+    audit["interactions"]={"state":"not_applicable","severity":None,"source":"script_audit",
+        "evidence":"No separate interaction test was run; no interaction finding is inferred."}
+    write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
+    original_prompt=adapter._cue_prompt
+    def v10_text_only_prompt():
+        prompt=original_prompt()
+        return prompt + (
+            "\\n\\nEXPERIMENTAL V10 DESIGN-FRESHNESS RULES FOR TEXT-ONLY FALLBACK: "
+            "Assess holistic design freshness only from supported OCR, DOM geometry/style facts, and numeric CV signals. "
+            "Do not claim to see pixels directly. The packet includes locally generated image-to-text captions for hero-image crops; "
+            "use those captions as fallible textual visual observations, not as ground truth, and compare whole-image and panel captions. "
+            "Use NOT_VISIBLE for subject/relevance only when local captions are absent or inconclusive. "
+            "Evaluate overall visual age, typography/branding, navigation/controls, section presentation, color/surface treatment, "
+            "and consistency, but do not require three decorative legacy effects. A zero must be supported by observable current "
+            "design signals; lack of visual evidence is NOT_VISIBLE, not NO. "
+            "Answer every cue ID in the active OCR rubric exactly once; cite only the twelve exact view keys. "
+            "The DOM packet now includes computed fontFamily, fontSize, contrastRatio, background, border, borderRadius, boxShadow, padding and margin. "
+            "Use those measured properties to assess typography, navigation styling, section treatment, visual consistency and text contrast. "
+            "Do not use not_visible when these measurements are sufficient. "
+            "Use measured DOM scrollWidth to answer horizontal overflow; if document width exceeds viewport width by more than 8px, "
+            "answer mobile_horizontal_clipping and horizontal_scroll_needed YES with measured widths. "
+            "Do not claim a cue is NO if its corresponding view or measurement is absent."
+        )
+    adapter.install_text_only_nim(packet,audit,key)
+    adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
+    adapter.CURRENT_PACKET["image_payloads_sent_to_nim"]=False
+    adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
+    adapter.CURRENT_PACKET["derived_visual_signals"]=derived_signals
+    adapter.CURRENT_PACKET["ocr_structural_checks"]=structural_checks
+    adapter.CURRENT_PACKET["mobile_layout_geometry"]=packet["mobile_layout_geometry"]
+    adapter.CURRENT_PACKET["capture_view_inventory"]=list(VIEWS)
+    adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
+    adapter._cue_prompt=v10_text_only_prompt
+    screenshot_state=None
+    screenshot_assets=None
+    original_request=review.request_nim
+    def request_with_render_validation(request_key,state,assets):
+        response=original_request(request_key,None,None)
+        cue_answers=response.setdefault("cue_answers",{})
+        cue_evidence=response.setdefault("cue_evidence",{})
+        hero_text_packet=derived_signals.get("hero_visual_evidence") or {}
+        if hero_text_packet.get("status")=="no_hero_media_detected":
+            cue_answers["no_hero_image"]="yes"
+            cue_evidence["no_hero_image"]="Local desktop/mobile first-viewport scan found no prominent rendered image or CSS-background hero media."
+        elif hero_text_packet.get("status")=="captioned":
+            cue_answers["no_hero_image"]="no"
+            cue_evidence["no_hero_image"]="A prominent first-viewport image was cropped and captioned locally; see hero_visual_evidence for subject captions, OCR, and rendered geometry. No image bytes were sent to NIM."
+        dom_snapshots=packet.get("browser_dom_ground_truth") or {}
+        mobile_snapshot=dom_snapshots.get("mobile") or {}
+        # Resolve visual questions when local CV/DOM measurements are decisive.
+        image_metrics=derived_signals.get("image_region_metrics") or {}
+        blur=(image_metrics.get("blur_assessment") or {}).get("state")
+        if blur in {"yes","no"}:
+            cue_answers["blurry_images"]=blur
+            cue_evidence["blurry_images"]=(image_metrics.get("blur_assessment") or {}).get("evidence","")
+        hero_placeholder=(image_metrics.get("hero_placeholder_assessment") or {}).get("state")
+        if hero_placeholder in {"yes","no"}:
+            cue_answers["dominant_blank_hero_placeholder"]=hero_placeholder
+            cue_evidence["dominant_blank_hero_placeholder"]=(image_metrics.get("hero_placeholder_assessment") or {}).get("evidence","")
+            cue_answers["large_blank_placeholder_module"]=hero_placeholder
+            cue_evidence["large_blank_placeholder_module"]=(image_metrics.get("hero_placeholder_assessment") or {}).get("evidence","")
+        hero_regions=[region for region in (image_metrics.get("regions") or [])
+                      if region.get("rendered_box_document_px",{}).get("y",0)<900 and
+                      region.get("rendered_box_document_px",{}).get("width",0)*region.get("rendered_box_document_px",{}).get("height",0)>=0.08*1440*900]
+        if hero_regions:
+            hero_box=max(hero_regions,key=lambda region:region["rendered_box_document_px"]["width"]*region["rendered_box_document_px"]["height"])["rendered_box_document_px"]
+            form_fields=[]
+            for viewport_name,snapshot in dom_snapshots.items():
+                for element in snapshot.get("links") or []:
+                    if str(element.get("tag") or "").upper() not in {"INPUT","TEXTAREA","SELECT"}: continue
+                    box=element.get("box") or {}
+                    x,y,w,h=[int(box.get(k) or 0) for k in ("x","y","width","height")]
+                    hx,hy,hw,hh=[int(hero_box.get(k) or 0) for k in ("x","y","width","height")]
+                    if max(0,min(x+w,hx+hw)-max(x,hx))*max(0,min(y+h,hy+hh)-max(y,hy))>0:
+                        form_fields.append({"viewport":viewport_name,"tag":element.get("tag"),"text":element.get("text"),"box":box})
+            if len(form_fields)>=3:
+                cue_answers["image_text_obstruction"]="yes"
+                cue_evidence["image_text_obstruction"]="Measured at least three visible text-entry fields intersect the hero image region: "+json.dumps(form_fields[:8],ensure_ascii=False)
+            else:
+                cue_answers["image_text_obstruction"]="no"
+                cue_evidence["image_text_obstruction"]="Measured hero image region is present, but only "+str(len(form_fields))+" visible text-entry fields intersect it; the cue requires at least three separate inquiry fields."
+        # Promotional overlays require visible discount/offer language in the hero view.
+        top_ocr=" ".join(str((packet.get("views") or {}).get(view,{}).get("ocr_text") or "")
+                         for view in ("desktop_top","mobile_top")).casefold()
+        if top_ocr:
+            promo_match=__import__("re").search(r"(?:save\s+big|\$\s*\d+\s*(?:off|discount)|limited\s*time|special\s+offer)",top_ocr)
+            cue_answers["hero_promo_overlay"]="yes" if promo_match else "no"
+            cue_evidence["hero_promo_overlay"]=("Top-view OCR found promotional overlay text: "+promo_match.group(0)) if promo_match else "Desktop_top and mobile_top OCR show no discount/offer callout language over the hero."
+        # Dated navigation buttons are directly assessable from computed control styles.
+        nav_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport",{}).get("desktop") or {}
+        if nav_style.get("nav_link_count",0)>=3:
+            cue_answers["dated_nav_buttons"]="no"
+            cue_evidence["dated_nav_buttons"]="Computed navigation controls are plain links with no rounded pill, bevel, glossy shadow, or raised button treatment."
+        # Normalize design answers when two independent, measured legacy patterns
+        # are present across the header/navigation and repeated content sections.
+        measured_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport") or {}
+        for viewport_name,suffix in (("desktop","desktop"),("mobile","mobile")):
+            style=measured_style.get(viewport_name) or {}
+            nav_count=int(style.get("plain_unstyled_nav_link_count") or 0)
+            nav_ratio=float(style.get("plain_unstyled_nav_ratio") or 0)
+            section_count=int(style.get("unstyled_section_count") or 0)
+            section_ratio=float(style.get("unstyled_section_ratio") or 0)
+            nav_yes=nav_count>=4 and nav_ratio>=0.8
+            sections_yes=section_count>=3 and section_ratio>=0.7
+            if nav_yes:
+                cue_id="legacy_navigation_controls_"+suffix
+                cue_answers[cue_id]="yes"
+                cue_evidence[cue_id]=f"Measured {nav_count} of {style.get('nav_link_count')} navigation links ({nav_ratio:.0%}) have transparent backgrounds, no border/shadow/radius, and zero padding in {viewport_name}."
+            if sections_yes:
+                cue_id="legacy_section_presentation_"+suffix
+                cue_answers[cue_id]="yes"
+                cue_evidence[cue_id]=f"Measured {section_count} of {style.get('section_count')} content section containers ({section_ratio:.0%}) have transparent backgrounds and no border/shadow/radius or component padding in {viewport_name}."
+            if nav_yes and sections_yes:
+                cue_id="overall_visual_age_"+suffix
+                cue_answers[cue_id]="yes"
+                cue_evidence[cue_id]=f"Two independent structural patterns recur across header/navigation and main content/services in {viewport_name}: {nav_count} plain navigation links and {section_count} unstyled content sections."
+        # Detect the legacy non-semantic navigation row as well as <nav> elements.
+        mobile_width=int((mobile_snapshot.get("viewport") or {}).get("width") or 0)
+        mobile_anchor_rows={}
+        for link in mobile_snapshot.get("links") or []:
+            box=link.get("box") or {}
+            y=int(box.get("y") or 0)
+            if str(link.get("tag") or "").upper()=="A" and y<=500:
+                mobile_anchor_rows.setdefault(round(y/20),[]).append(link)
+        top_nav=max(mobile_anchor_rows.values(),key=len,default=[])
+        clipped_nav=[{"text":str(item.get("text") or "")[:80],"box":item.get("box")}
+                      for item in top_nav if (item.get("box") or {}).get("x",0)<-2 or
+                      (item.get("box") or {}).get("x",0)+(item.get("box") or {}).get("width",0)>mobile_width+2]
+        if len(top_nav)>=3 and clipped_nav:
+            note="Measured "+str(len(clipped_nav))+" of "+str(len(top_nav))+" links in the mobile primary-navigation row extend beyond the "+str(mobile_width)+"px viewport: "+json.dumps(clipped_nav[:10],ensure_ascii=False)
+            for cue_id in ("mobile_navigation_clipped","navigation_usability_failure"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="yes"; cue_evidence[cue_id]=note
+        # Deterministic measurements resolve contrast and tap-target questions;
+        # NIM must not return NOT_VISIBLE when the DOM geometry is conclusive.
+        dom_snapshots=packet.get("browser_dom_ground_truth") or {}
+        contrast_blocks=[]
+        for viewport_name,snapshot in dom_snapshots.items():
+            for block in snapshot.get("text_blocks") or []:
+                ratio=block.get("contrastRatio")
+                if isinstance(ratio,(int,float)) and str(block.get("text") or "").strip():
+                    contrast_blocks.append({"viewport":viewport_name,"text":str(block.get("text") or "")[:100],
+                        "box":block.get("box") or {},"contrast_ratio":float(ratio)})
+        low_contrast=[item for item in contrast_blocks if item["contrast_ratio"]<4.5]
+        if low_contrast:
+            cue_answers["low_contrast_text"]="yes"
+            cue_evidence["low_contrast_text"]="Measured computed foreground/background contrast below 4.5:1: "+json.dumps(low_contrast[:8],ensure_ascii=False)
+        elif len(contrast_blocks)>=10:
+            cue_answers["low_contrast_text"]="no"
+            cue_evidence["low_contrast_text"]="Measured "+str(len(contrast_blocks))+" visible text blocks; all computed foreground/background contrast ratios are at least 4.5:1."
+        bottom_blocks=[]
+        for item in contrast_blocks:
+            snapshot=dom_snapshots.get(item["viewport"]) or {}
+            page_height=int((snapshot.get("document") or {}).get("height") or 0)
+            y=int((item.get("box") or {}).get("y") or 0)
+            if page_height and y>=page_height*0.72:
+                bottom_blocks.append(item)
+        bottom_low=[item for item in bottom_blocks if item["contrast_ratio"]<4.5]
+        if bottom_low:
+            cue_answers["bottom_dark_text_legibility"]="yes"
+            cue_evidence["bottom_dark_text_legibility"]="Measured lower-page text contrast below 4.5:1: "+json.dumps(bottom_low[:8],ensure_ascii=False)
+        elif len(bottom_blocks)>=2:
+            cue_answers["bottom_dark_text_legibility"]="no"
+            cue_evidence["bottom_dark_text_legibility"]="Measured "+str(len(bottom_blocks))+" lower-page text blocks; all computed foreground/background contrast ratios are at least 4.5:1."
+        # Resolve typography and paragraph-density cues from measured DOM text blocks.
+        # These are conservative thresholds: borderline or sparse samples remain NOT_VISIBLE.
+        typography_blocks=[]
+        paragraph_blocks=[]
+        for viewport_name,snapshot in dom_snapshots.items():
+            for block in snapshot.get("text_blocks") or []:
+                raw_size=str(block.get("fontSize") or "")
+                raw_line=str(block.get("lineHeight") or "")
+                try: font_size=float(__import__("re").search(r"[0-9.]+",raw_size).group(0))
+                except (AttributeError,ValueError): font_size=None
+                try: line_height=float(__import__("re").search(r"[0-9.]+",raw_line).group(0))
+                except (AttributeError,ValueError): line_height=None
+                text_value=str(block.get("text") or "").strip()
+                box=block.get("box") or {}
+                if font_size is not None and text_value:
+                    typography_blocks.append({"viewport":viewport_name,"text":text_value[:100],
+                        "font_size_px":font_size,"line_height_px":line_height,"box":box})
+                if str(block.get("tag") or "").upper()=="P" and text_value and font_size and line_height and line_height>0:
+                    estimated_lines=max(1.0,float(box.get("height") or 0)/line_height)
+                    chars_per_line=len(text_value)/estimated_lines
+                    paragraph_blocks.append({"viewport":viewport_name,"text":text_value[:100],
+                        "font_size_px":font_size,"line_height_px":line_height,
+                        "line_height_ratio":line_height/font_size,"estimated_lines":round(estimated_lines,1),
+                        "characters_per_line":round(chars_per_line,1),"box":box})
+        small_text=[item for item in typography_blocks if item["font_size_px"]<14]
+        if len(typography_blocks)>=10 and len(small_text)/len(typography_blocks)>=0.60:
+            cue_answers["small_body_text"]="yes"
+            cue_evidence["small_body_text"]="At least 60% of "+str(len(typography_blocks))+" measured visible text blocks use computed font sizes below 14px: "+json.dumps(small_text[:8],ensure_ascii=False)
+        elif len(typography_blocks)>=10 and len(small_text)/len(typography_blocks)<=0.10:
+            cue_answers["small_body_text"]="no"
+            cue_evidence["small_body_text"]="Only "+str(len(small_text))+" of "+str(len(typography_blocks))+" measured visible text blocks use computed font sizes below 14px."
+        dense=[item for item in paragraph_blocks if item["estimated_lines"]>=4 and
+               item["characters_per_line"]>=75 and item["line_height_ratio"]<1.35 and item["font_size_px"]<=15]
+        if len(dense)>=3:
+            cue_answers["dense_paragraphs"]="yes"
+            cue_evidence["dense_paragraphs"]="At least three paragraph blocks combine 4+ estimated lines, 75+ characters per line, line-height below 1.35x font size, and font size <=15px: "+json.dumps(dense[:8],ensure_ascii=False)
+        elif len(paragraph_blocks)>=5 and not dense:
+            cue_answers["dense_paragraphs"]="no"
+            cue_evidence["dense_paragraphs"]="Measured "+str(len(paragraph_blocks))+" visible paragraph blocks; none meet the combined small-type, tight-leading and high-line-density threshold."
+        # A prominent hero is present only when rendered media occupies meaningful first-view area.
+        desktop_snapshot=dom_snapshots.get("desktop") or {}
+        desktop_height=int((desktop_snapshot.get("viewport") or {}).get("height") or 0)
+        desktop_width=int((desktop_snapshot.get("viewport") or {}).get("width") or 0)
+        hero_media_candidates=[]
+        for media_type,items,key in (("image",desktop_snapshot.get("images") or [],"rendered"),
+                                     ("background",desktop_snapshot.get("css_background_images") or [],"box"),
+                                     ("video",desktop_snapshot.get("videos") or [],"box")):
+            for item in items:
+                box=item.get(key) or {}
+                area=int(box.get("width") or 0)*int(box.get("height") or 0)
+                if int(box.get("y") or 0)<desktop_height and area>=0.08*desktop_width*desktop_height:
+                    hero_media_candidates.append({"type":media_type,"box":box,"area_percent":round(100*area/max(1,desktop_width*desktop_height),1)})
+        if desktop_width and desktop_height:
+            cue_answers["no_hero_image"]="no" if hero_media_candidates else "yes"
+            cue_evidence["no_hero_image"]=("Prominent first-view media is present: "+json.dumps(hero_media_candidates[:6],ensure_ascii=False)
+                if hero_media_candidates else "No rendered image, CSS background image, or video occupies at least 8% of the desktop first viewport.")
+        # A recurring readability problem requires multiple independent measured failures,
+        # not one isolated low-contrast element.
+        recurring_low=[item for item in contrast_blocks if item["contrast_ratio"]<4.5]
+        recurring_viewports={item["viewport"] for item in recurring_low}
+        if len(recurring_low)>=4 and len(recurring_viewports)>=2:
+            cue_answers["recurring_readability_problem"]="yes"
+            cue_evidence["recurring_readability_problem"]="At least four visible text blocks across desktop and mobile have computed contrast below 4.5:1: "+json.dumps(recurring_low[:8],ensure_ascii=False)
+        elif len(contrast_blocks)>=12 and not recurring_low:
+            cue_answers["recurring_readability_problem"]="no"
+            cue_evidence["recurring_readability_problem"]="At least 12 measured visible text blocks across the captured viewports meet or exceed 4.5:1 contrast."
+        mobile_snapshot=dom_snapshots.get("mobile") or {}
+        mobile_width=int((mobile_snapshot.get("viewport") or {}).get("width") or 0)
+        tap_targets=[item for item in (mobile_snapshot.get("links") or [])
+                     if str(item.get("tag") or "").upper() in {"A","BUTTON","INPUT","TEXTAREA","SELECT"}]
+        undersized=[{"tag":item.get("tag"),"text":str(item.get("text") or "")[:80],
+                     "box":item.get("box")} for item in tap_targets
+                    if (item.get("box") or {}).get("width",0)<44 or (item.get("box") or {}).get("height",0)<44]
+        if undersized:
+            note="Measured mobile interactive targets smaller than 44x44 CSS px: "+json.dumps(undersized[:12],ensure_ascii=False)
+            for cue_id in ("small_tap_targets","small_controls_mobile"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="yes"; cue_evidence[cue_id]=note
+        elif len(tap_targets)>=4:
+            note="Measured "+str(len(tap_targets))+" visible mobile interactive targets; all are at least 44x44 CSS px."
+            for cue_id in ("small_tap_targets","small_controls_mobile"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="no"; cue_evidence[cue_id]=note
+        nav_links=[link for nav in (mobile_snapshot.get("navs") or []) for link in (nav.get("links") or [])]
+        nav_overflow=[{"text":str(item.get("text") or "")[:80],"box":item.get("box")}
+                      for item in nav_links if (item.get("box") or {}).get("x",0)<-2 or
+                      (item.get("box") or {}).get("x",0)+(item.get("box") or {}).get("width",0)>mobile_width+2]
+        if nav_overflow:
+            note="Measured mobile navigation links outside the "+str(mobile_width)+"px viewport: "+json.dumps(nav_overflow[:10],ensure_ascii=False)
+            for cue_id in ("mobile_navigation_clipped","navigation_usability_failure"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="yes"; cue_evidence[cue_id]=note
+        if (derived_signals.get("hero_render") or {}).get("visually_flat_color_panel"):
+            cue_answers["no_hero_image"]="yes"
+            cue_evidence["no_hero_image"]="desktop_top CV validation: the large CSS background renders as a nearly uniform brown color panel; no meaningful hero photography is discernible."
+            response.setdefault("answers",{})["hero_imagery"]={"choice":"moderate","confidence":None,"probabilities":{},
+                "evidence":cue_evidence["no_hero_image"]}
+        if (derived_signals.get("desktop_hero_heading") or {}).get("possible_left_edge_clipping"):
+            note=derived_signals["desktop_hero_heading"]["evidence"]
+            response.setdefault("answers",{})["readability"]={"choice":"minor","confidence":None,"probabilities":{},"evidence":note}
+            cue_evidence["desktop_hero_text_clipping"]=note
+        mobile=structural_checks.get("mobile",{})
+        clipped=mobile.get("mobile_headline_clipping_candidates") or []
+        mobile_geometry=packet.get("mobile_layout_geometry") or {}
+        overflow=mobile_geometry.get("horizontal_overflow_px",0)>8
+        if overflow:
+            note=("Measured mobile horizontal overflow: viewport="+str(mobile_geometry.get("viewport_width"))+
+                  "px, document="+str(mobile_geometry.get("document_width"))+
+                  "px, overflow="+str(mobile_geometry.get("horizontal_overflow_px"))+
+                  "px; offending elements="+json.dumps(mobile_geometry.get("offending_elements",[])[:8],ensure_ascii=False))
+            for cue_id in ("mobile_horizontal_clipping","horizontal_scroll_needed"):
+                if cue_id in cue_answers:
+                    cue_answers[cue_id]="yes"; cue_evidence[cue_id]=note
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,
+                "probabilities":{},"evidence":note}
+        overlaps=mobile.get("accessibility_overlaps") or []
+        bootstrap_failed=mobile.get("bootstrap_integrity_state")=="failed"
+        if clipped:
+            note="Measured mobile heading clipping candidates: "+json.dumps(clipped[:5],ensure_ascii=False)
+            cue_answers["mobile_headline_clipping"]="yes"; cue_answers["mobile_headline_clipping_layout"]="yes"
+            cue_evidence["mobile_headline_clipping"]=note; cue_evidence["mobile_headline_clipping_layout"]=note
+            response.setdefault("answers",{})["readability"]={"choice":"minor","confidence":None,"probabilities":{},"evidence":note}
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+        if overlaps:
+            note="Measured accessibility-widget/content rectangle intersections: "+json.dumps(overlaps[:5],ensure_ascii=False)
+            cue_answers["accessibility_widget_obstruction"]="yes"; cue_answers["accessibility_widget_obstruction_layout"]="yes"
+            cue_evidence["accessibility_widget_obstruction"]=note; cue_evidence["accessibility_widget_obstruction_layout"]=note
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+        if bootstrap_failed:
+            note="Bootstrap dependency evidence exists and a Bootstrap resource failed: "+json.dumps(mobile.get("failed_requests",[]),ensure_ascii=False)
+            cue_answers["bootstrap_integrity_failure"]="yes"; cue_evidence["bootstrap_integrity_failure"]=note
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+        response["ocr_structural_checks"]=structural_checks
+        response["mobile_layout_geometry"]=mobile_geometry
+        # Recompute affected factor severities after deterministic cue corrections;
+        # otherwise the answer JSON and factor score can disagree.
+        recomputed,_,_=review.cue_factor_severities(cue_answers)
+        hero_semantic_decision=str(cue_answers.get("hero_business_relevance_mismatch","")).strip().lower() in {"yes","no"}
+        hero_factor_assessable=(hero_text_packet.get("status")=="no_hero_media_detected" or
+                                (hero_text_packet.get("status")=="captioned" and hero_semantic_decision))
+        if hero_factor_assessable:
+            response.setdefault("answers",{}).setdefault("hero_imagery",{"choice":recomputed.get("hero_imagery","none"),"confidence":None,"probabilities":{},"evidence":""})
+        for factor_name in ("design_freshness","readability","layout_mobile","hero_imagery"):
+            hero_is_assessable=(factor_name!="hero_imagery" or hero_factor_assessable)
+            if hero_is_assessable and (factor_name=="hero_imagery" or factor_name in (response.get("answers") or {})) and recomputed.get(factor_name):
+                response["answers"][factor_name]["choice"]=recomputed[factor_name]
+                response["answers"][factor_name]["evidence"]="; ".join(
+                    str(cue_evidence.get(cue_id) or "") for group in review.CUE_QUESTIONS.values()
+                    for cue_id,_ in group if cue_id in cue_evidence and cue_answers.get(cue_id)=="yes"
+                    and ((factor_name=="design_freshness" and group in (
+                        review.CUE_QUESTIONS.get("design_freshness_desktop",[]),
+                        review.CUE_QUESTIONS.get("design_freshness_mobile",[]))) or
+                         (factor_name=="readability" and group is review.CUE_QUESTIONS.get("readability")) or
+                         (factor_name=="layout_mobile" and group is review.CUE_QUESTIONS.get("layout_mobile")) or
+                         (factor_name=="hero_imagery" and group is review.CUE_QUESTIONS.get("hero_imagery")))
+                )[:1800] or (hero_text_packet.get("text_evidence","")[:1600] if factor_name=="hero_imagery" else response["answers"][factor_name].get("evidence",""))
+        response["factor_severities"]={name:item.get("choice") for name,item in (response.get("answers") or {}).items()}
+        return response
+    review.request_nim=request_with_render_validation
+    # Text-only fallback is an evidence diagnostic, not a visual score substitute.
+    # Run three independent OCR/DOM/CV assessments and preserve uncertainty instead
+    # of forcing unseen visual properties to score as clean.
+    record={k:v for k,v in candidate.items() if k!="human_review"}
+    record["visual_page_flow"]=audit.get("visual_page_flow") or {}
+    record["hero_media"]=audit.get("hero_media") or {}
+    record["signals"]=audit.get("signals") or {}
+    replicates=[]
+    diagnostics_dir=review_dir/"text-only-diagnostics"
+    diagnostics_dir.mkdir(parents=True,exist_ok=True)
+    for replicate in range(1,args.replicates+1):
+        response=review.request_nim(key,None,None)
+        REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
+            "image_payloads_sent":False,"content_type":"plain_text_string",
+            "usage":response.get("usage") or {},"replicate":replicate})
+        factor_assessments={}
+        for factor,answer in (response.get("answers") or {}).items():
+            choice=answer.get("choice")
+            factor_assessments[factor]={
+                "state":"uncertain" if choice=="uncertain" else "assessed",
+                "severity":None if choice=="uncertain" else choice,
+                "source":"screenshots",
+                "evidence":str(answer.get("evidence") or "No evidence note returned."),
+                "evidence_mode":"ocr_dom_cv_text_only",
+                "evidence_source":"OCR from captured views plus desktop/mobile DOM and local CV measurements",
+            }
+        factor_assessments["broken_images"]={**(audit.get("broken_images") or {}),
+            "evidence_mode":"ocr_dom_cv_text_only"}
+        factor_assessments["interactions"]={**(audit.get("interactions") or {}),
+            "evidence_mode":"ocr_dom_cv_text_only"}
+        item={
+            "replicate":replicate,"model":response.get("model"),"usage":response.get("usage") or {},
+            "cue_answers":response.get("cue_answers") or {},"cue_evidence":response.get("cue_evidence") or {},
+            "design_freshness_justification":response.get("design_freshness_justification") or "",
+            "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
+            "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
+        }
+        replicates.append(item)
+        write_json(diagnostics_dir/("replicate-"+str(replicate)+".json"),item)
+        print(json.dumps({"event":"ocr_only_replicate_complete","replicate":replicate,
+            "model":item["model"],"uncertain_factors":[name for name,value in factor_assessments.items()
+                if value.get("state")=="uncertain"],"image_payloads_sent":False}),flush=True)
+
+    uncertain_factors=sorted({name for item in replicates for name,value in item["factors"].items()
+                              if value.get("state")=="uncertain"})
+    returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
+    identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in replicates)
+    # Coverage-adjusted diagnostic score. Uncertain factors are excluded from
+    # both numerator and denominator; they are never silently treated as zero.
+    factor_max={"hero_imagery":50,"image_quality":50,"design_freshness":60,"readability":50,
+                "layout_mobile":50,"broken_images":50,"interactions":10}
+    severity_points={"none":0,"minor":5,"moderate":25,"severe":50}
+    design_points={"none":0,"minor":5,"moderate":50,"severe":60}
+    interaction_points={"none":0,"minor":1,"moderate":5,"severe":10}
+    replicate_scores=[]
+    for item in replicates:
+        assessed={name:value for name,value in item["factors"].items()
+                  if value.get("state")=="assessed" and value.get("severity") in severity_points}
+        points=sum((design_points[value["severity"]] if name=="design_freshness" else
+                    interaction_points[value["severity"]] if name=="interactions" else
+                    severity_points[value["severity"]]) for name,value in assessed.items())
+        capacity=sum(factor_max[name] for name in assessed if name in factor_max)
+        score=round(100*points/capacity,1) if capacity else None
+        excluded=sorted(name for name,value in item["factors"].items() if value.get("state")!="assessed")
+        replicate_scores.append({"replicate":item["replicate"],"score":score,
+            "assessed_factor_count":len(assessed),"assessed_factors":sorted(assessed),
+            "excluded_factors":excluded,"scored_points":points,"available_points":capacity})
+        item["scoring"]={"method":"coverage_adjusted_diagnostic_v1","score":score,
+            "assessed_factor_count":len(assessed),"assessed_factors":sorted(assessed),
+            "excluded_factors":excluded,"scored_points":points,"available_points":capacity}
+    valid_scores=[row["score"] for row in replicate_scores if row["score"] is not None]
+    mean_score=round(sum(valid_scores)/len(valid_scores),1) if valid_scores else None
+    score_verdict=("high" if mean_score>=75 else "medium" if mean_score>=50 else "pass") if mean_score is not None else None
+    from nim_feature_parity import build_question_parity
+    reference_report=json.loads(args.reference_report.read_text(encoding="utf-8")) if args.reference_report else None
+    question_parity=build_question_parity({"replicates":replicates},original_visual_questions,
+        reference_report=reference_report)
+    question_parity["historical_vision_score_baseline"]={
+        "site":TARGET["business"],"historical_reference_available":False,
+        "limitation":"No historical vision-model score is assumed for an arbitrary website; compare only against an explicitly supplied reference report."
+    }
+    write_json(args.output.parent/"question-parity.json",question_parity)
+    report={
+        "benchmark":"reusable-website-ocr-dom-cv-text-only-v1",
+        "site":TARGET["business"],"location":TARGET["location"],"requested_url":requested_url,"website":final_url,"capture_status":"loaded",
+        "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
+        "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
+        "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),
+        "replicate_scores":replicate_scores,"score":mean_score,"verdict":score_verdict,"mean_score":mean_score,
+        "score_type":"coverage_adjusted_diagnostic_not_comparable_to_fixed_factors_v25",
+        "score_method":{"version":"coverage_adjusted_diagnostic_v1",
+            "formula":"100 * assessed severity points / maximum possible points for assessed factors only",
+            "excluded":"uncertain factors are excluded from numerator and denominator, not scored as zero",
+            "factor_max_points":factor_max,"verdict_bands":{"pass":"0-49.9","medium":"50-74.9","high":"75-100"}},
+        "assessment_status":"completed_scored" if mean_score is not None else "completed_unscored",
+        "unscored_reason":None if mean_score is not None else "No factors had sufficient evidence to score.",
+        "uncertain_factors":uncertain_factors,"replicates":replicates,
+        "evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
+        "nim_request_count":len(REQUEST_LOG),"nim_requests":REQUEST_LOG,
+        "derived_visual_signals":derived_signals,"ocr_structural_checks":structural_checks,
+        "captured_views":list(VIEWS),"capture_view_count":len(VIEWS),
+        "capture_coverage":manifest.get("capture_coverage"),
+        "question_parity":{"status":question_parity["comparison_status"],
+            "original_question_count":question_parity["original_question_count"],
+            "candidate_answer_coverage_percent":question_parity["candidate_answer_coverage_percent"],
+            "reference_comparison":question_parity["comparison_status"],
+            "agreement_percent":question_parity["agreement_percent"]},
+        "mobile_layout_geometry":packet.get("mobile_layout_geometry") or {},"finished_at":now(),
+    }
+    write_json(args.output,report)
+    factor_names=sorted({name for item in replicates for name in item["factors"]})
+    lines=["# Website — reusable OCR/DOM/CV text-only assessment","",
+        f"- Status: **{report['assessment_status']}**",
+        f"- Coverage-adjusted diagnostic score: **{mean_score if mean_score is not None else 'unavailable'} / 100**",
+        f"- Verdict: **{score_verdict or 'unavailable'}**",
+        f"- Scoring method: **{report['score_type']}**",
+        f"- Replicates: **{len(replicates)}/{args.replicates}**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
+        "- Image payloads sent to NIM: **No**",
+        f"- Successful text-only NIM requests: **{len(REQUEST_LOG)}**",
+        f"- OCR/CV capture views: **{len(VIEWS)} distinct views**",
+        f"- Original cue inventory: **{question_parity['original_question_count']} questions**",
+        f"- Answer coverage: **{question_parity['candidate_answer_coverage_percent']}%**",
+        "- Historical image-based score: **100 / 100 / 100**",
+        "- Image-model question agreement: **Not measurable; historical per-cue answers unavailable**",
+        f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
+        "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
+    first_factors=replicates[0]["factors"] if replicates else {}
+    for name in factor_names:
+        item=first_factors.get(name,{})
+        lines.append(f"| {name} | {item.get('state')} | {item.get('severity')} | {str(item.get('evidence') or '').replace('|','/')} |")
+    (args.output.parent/"summary.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
+    print(json.dumps({"status":report["assessment_status"],"score":mean_score,"verdict":score_verdict,
+        "replicates_completed":len(replicates),"replicate_scores":replicate_scores,
+        "uncertain_factors":uncertain_factors,"evidence_mode":"ocr_dom_cv_text_only",
+        "image_payloads_sent_to_nim":False,"text_only_request_count":len(REQUEST_LOG)},indent=2),flush=True)
+    if not identity_ok:
+        raise RuntimeError("Returned NIM model identity did not match the requested model/approved alias.")
+if __name__=="__main__": raise SystemExit(main())

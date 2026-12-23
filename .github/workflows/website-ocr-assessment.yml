@@ -1,0 +1,83 @@
+name: Reusable website OCR assessment
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Public website URL to assess
+        required: true
+        type: string
+      business:
+        description: Optional business or site name
+        required: false
+        type: string
+      location:
+        description: Optional city/region context
+        required: false
+        type: string
+      replicates:
+        description: Independent OCR/NIM assessment replicates (1–3)
+        required: true
+        default: "3"
+        type: choice
+        options: ["1", "2", "3"]
+permissions:
+  contents: read
+concurrency:
+  group: website-ocr-assessment-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  assess:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+      options: --user root
+    steps:
+      - name: Checkout reusable assessment
+        uses: actions/checkout@v5
+        with:
+          ref: reusable-ocr-assessment
+      - name: Checkout pinned v25 factor evaluator
+        uses: actions/checkout@v5
+        with:
+          ref: cfffb542507a760ae525ee70949b50b8bdbd96c9
+          path: evaluator-v25
+          persist-credentials: false
+      - name: Install OCR and local image-caption dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends tesseract-ocr
+          python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy transformers==4.46.3
+      - name: Compile and test reusable assessment
+        run: |
+          python -m py_compile tools/run_website_ocr_assessment.py
+          python -m py_compile tools/nine_site_twelve_view_adapter.py
+          python -m py_compile tools/nim_text_evidence_adapter.py
+          python -m py_compile tools/nim_hero_imagery_evidence.py
+          python -m py_compile tools/nim_ocr_text_rubric_v1.py
+          python -m py_compile evaluator-v25/tools/nim_visual_review.py
+          python -m py_compile evaluator-v25/tools/visual_factor_scoring.py
+          python -m py_compile evaluator-v25/tools/run_nim_visual_review.py
+          python -m unittest tests.test_nim_hero_imagery_evidence
+          python -m unittest tests.test_nine_site_twelve_view_adapter
+      - name: Capture and assess supplied public website
+        env:
+          NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          python tools/run_website_ocr_assessment.py \
+            --url "${{ inputs.url }}" \
+            --business "${{ inputs.business }}" \
+            --location "${{ inputs.location }}" \
+            --replicates "${{ inputs.replicates }}" \
+            --run-dir website-ocr-artifacts/capture \
+            --output website-ocr-artifacts/report.json \
+            --evaluator-root evaluator-v25
+      - name: Upload website assessment
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: website-ocr-assessment-${{ github.run_id }}
+          path: website-ocr-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
