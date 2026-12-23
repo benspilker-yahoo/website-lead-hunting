@@ -1,21 +1,25 @@
-# Website fact extraction and image inventory
+# Independent lead-hunting website evidence
 
-This is an independent lead-hunting implementation. It does not import Phase 1 queue, worker, publishing, or candidate-generation code. The borrowed Phase 1 files remain reference-only.
+This pipeline runs before Phase 1 and is self-sufficient. Borrowed Phase 1 files are reference-only; no Phase 1 queue, worker, publishing, candidate-generation, or assessment output is an input.
 
 ## Run
-
 ```bash
 python tools/fetch_source_facts.py https://example.com --max-pages 8 --output facts.json
 python tools/image_inventory.py facts.json --probe-metadata --output images.json
 python -m unittest tests.test_source_fact_extractor -v
 ```
 
-The crawler starts at the supplied official website, stays on the same hostname (ignoring a leading www), prioritizes About/Services/Products/Contact/Locations links, and reviews no more than eight successful HTML pages. Failed fetches are preserved in `unsupported_or_missing`; no absence is inferred from an inaccessible page.
+## Current extraction
+- Bounded same-host crawl (maximum 8 pages), prioritizing About, Services, Products, Contact, Locations, Team, and Gallery links.
+- Page titles/meta, headings, visible text excerpts, emails, phone numbers, address-tag text, social/contact links, opening-hours-like text, and form fields with source-page provenance.
+- Image references from img src/data-src/lazy attributes, srcset, picture/source, video posters, inline CSS URLs, data-background attributes, and up to five external CSS stylesheets per page.
+- Per-response byte limits and explicit fetch/style warnings. Failed or unobserved content is not treated as proof of absence.
+- Inventory deduplication, srcset expansion, discovery context, alt text, and optional HEAD metadata (content type, length, status, last modified).
 
-Facts retain their source page URL and a short evidence locator. The page record also retains headings, excerpt, forms, and raw asset discoveries. Form absence means only “not detected in fetched markup,” not proof that no form exists in an embedded app or after JavaScript rendering.
+## Assessment boundaries
+This milestone improves structured evidence collection; it does not change NIM prompts, scoring factors, weights, or thresholds. An inventory is not a semantic image-quality assessment. URL, dimensions, format, alt text, and technical image signals can support candidate selection but cannot prove that a hero image depicts the business or is aesthetically effective.
 
-The inventory deduplicates absolute asset URLs, expands srcset variants, and preserves discovery page, asset kind, alt text, and discovery method. Optional HEAD metadata probing is best-effort. It does not download image bodies, assess subject relevance, or send image bytes anywhere. CSS background discovery currently covers inline style declarations; external stylesheets and runtime/lazy JavaScript sources are future extensions.
+Image bytes must be inspected locally if visual analysis is added. Only textual descriptions, derived measurements, confidence, and provenance may be passed to NIM—never image bytes or image payloads. The current extractor does not send images to NIM and does not yet claim semantic image understanding. JavaScript-rendered content, runtime currentSrc, consent-gated assets, and dynamically injected forms remain coverage gaps to measure in the next validation milestone.
 
-## Relationship to Phase 1 references
-
-The output follows the useful concepts from Phase 1 `source_facts` and `image_review`: page provenance, facts/contact/form structure, source assets, and per-asset discovery/metadata. This is a lead-hunting-specific schema and is not claimed to be byte-compatible with the Phase 1 evidence schema.
+## Acceptance gate before NIM integration
+Run against representative lead sites (static, CMS, responsive, lazy-loaded, CSS-background-heavy, and JS-heavy). Review missed pages/facts/assets manually; report per-site coverage and failure modes. Do not modify the existing NIM scoring rubric until the evidence package is adequate.
