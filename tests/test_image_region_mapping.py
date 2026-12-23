@@ -36,5 +36,23 @@ class ImageRegionMappingTests(unittest.TestCase):
         hero = [r for r in records if r["image"]["src"]=="hero.jpg"]
         self.assertEqual({r["viewport"] for r in hero}, {"desktop","mobile"})
 
+    def test_decorative_logo_and_utility_icons_are_excluded(self):
+        captures, dom = self.fixture()
+        dom["desktop"]["images"].extend([
+            {"src":"logo.jpg","alt":"navbar logo","rendered":{"x":10,"y":10,"width":100,"height":100}},
+            {"src":"https://site.test/accessibility_icon.png","alt":"","rendered":{"x":0,"y":300,"width":42,"height":60}},
+        ])
+        records, _ = map_image_regions(captures, dom)
+        sources = {r["image"].get("src") for r in records}
+        self.assertNotIn("logo.jpg", sources)
+        self.assertFalse(any("accessibility" in str(src) for src in sources))
+
+    def test_visible_coverage_ratio_is_reported(self):
+        captures, dom = self.fixture()
+        records, _ = map_image_regions(captures, dom)
+        hero = next(r for r in records if r["viewport"]=="desktop" and r["image_index"]==0)
+        self.assertGreaterEqual(hero["visible_coverage_ratio"], 0.0)
+        self.assertLessEqual(hero["visible_coverage_ratio"], 1.0)
+
 if __name__ == "__main__":
     unittest.main()
