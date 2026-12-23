@@ -1,5 +1,8 @@
 name: Reusable website OCR assessment
 on:
+  push:
+    branches: [reusable-ocr-assessment]
+    paths: [.github/website-ocr-pilot-trigger]
   workflow_dispatch:
     inputs:
       url:
@@ -64,12 +67,17 @@ jobs:
       - name: Capture and assess supplied public website
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        env:
+          SITE_URL: ${{ inputs.url || 'https://lawsonflooringin.com/' }}
+          BUSINESS_NAME: ${{ inputs.business || 'Lawson Flooring' }}
+          SITE_LOCATION: ${{ inputs.location || 'Noblesville, Indiana' }}
+          REPLICATE_COUNT: ${{ inputs.replicates || '3' }}
         run: |
           python tools/run_website_ocr_assessment.py \
-            --url "${{ inputs.url }}" \
-            --business "${{ inputs.business }}" \
-            --location "${{ inputs.location }}" \
-            --replicates "${{ inputs.replicates }}" \
+            --url "$SITE_URL" \
+            --business "$BUSINESS_NAME" \
+            --location "$SITE_LOCATION" \
+            --replicates "$REPLICATE_COUNT" \
             --run-dir website-ocr-artifacts/capture \
             --output website-ocr-artifacts/report.json \
             --evaluator-root evaluator-v25
