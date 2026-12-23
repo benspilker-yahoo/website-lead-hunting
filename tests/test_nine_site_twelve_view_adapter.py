@@ -7,7 +7,7 @@ import nine_site_twelve_view_adapter as adapter
 from nine_site_twelve_view_adapter import (
     VIEWS, SCHEMA_VERSION, sha256, safe_http_url,
     PRIMARY_VIEWPORT_VIEWS, BOTTOM_DETAIL_VIEWS, DERIVED_ONLY_VIEWS,
-    OCR_INPUT_VIEWS, _prepare_pilot_evidence,
+    OCR_INPUT_VIEWS, _prepare_pilot_evidence, _safe_resource_ref, _scroll_positions,
 )
 
 
@@ -41,7 +41,7 @@ def test_url_validation_rejects_non_http_credentials_and_private_hosts(monkeypat
 
 
 def test_schema_version_is_explicit():
-    assert SCHEMA_VERSION == "nine-site-twelve-view-capture-v1"
+    assert SCHEMA_VERSION == "nine-site-twelve-view-capture-v2"
 
 
 def test_private_ip_literals_are_rejected():
@@ -164,3 +164,18 @@ def test_mobile_geometry_and_derived_signals_are_populated(tmp_path: Path):
     assert prepared["evidence_mode"] == "text_only_ocr_dom_cv_no_image_payloads"
     assert prepared["screenshots_sent_to_nim"] is False
     assert prepared["transport_policy"]["image_payloads_sent_to_nim"] is False
+
+
+
+def test_resource_diagnostics_strip_query_and_fragment():
+    assert _safe_resource_ref("https://cdn.example.org/map?token=secret#section") == "https://cdn.example.org/map"
+    assert _safe_resource_ref("https://example.org/a.js?v=123") == "https://example.org/a.js"
+
+
+def test_scroll_positions_cover_top_mid_lower_and_true_bottom():
+    assert _scroll_positions(4939, 900) == [0, 1373, 2747, 4039]
+    assert _scroll_positions(844, 900) == [0, 0, 0, 0]
+    positions = _scroll_positions(3709, 900)
+    assert positions[0] == 0
+    assert positions[-1] == 2809
+    assert positions == sorted(positions)
