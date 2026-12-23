@@ -117,7 +117,9 @@ def derive_visual_signals(screenshot_dir,packet):
         image_regions.append({"view":view,"viewport":mapped["viewport"],"image_index":mapped["image_index"],
             "alt":str(item.get("alt") or "")[:160],"src":str(item.get("src") or "")[:200],
             "object_fit":object_fit,"rendered_box_document_px":mapped["rendered_box_document_px"],
-            "visible_crop_px":crop_box,"natural_dimensions_px":{"width":natural_w,"height":natural_h},
+            "visible_crop_px":crop_box,"visible_coverage_ratio":mapped.get("visible_coverage_ratio"),
+            "quality_measurement_eligible":bool((mapped.get("visible_coverage_ratio") or 0)>=0.80),
+            "natural_dimensions_px":{"width":natural_w,"height":natural_h},
             "upscale_ratio":{"width":round(w/max(1,natural_w),3) if natural_w else None,
                              "height":round(h/max(1,natural_h),3) if natural_h else None},
             "aspect_ratio_delta":round(aspect_delta,3) if aspect_delta is not None else None,
@@ -127,10 +129,11 @@ def derive_visual_signals(screenshot_dir,packet):
                   "mean_saturation":round(float(np.mean(hsv[:,:,1])),1),
                   "dominant_quantized_color_share":round(dominant_share,4)},
             "limits":"Sharpness/edge/color metrics are proxies; they do not identify subject matter, relevance, or aesthetic quality."})
-    sharpness_values=[r["cv"]["laplacian_variance_sharpness_proxy"] for r in image_regions]
+    quality_regions=[r for r in image_regions if r.get("quality_measurement_eligible")]
+    sharpness_values=[r["cv"]["laplacian_variance_sharpness_proxy"] for r in quality_regions]
     median_sharpness=float(np.median(sharpness_values)) if sharpness_values else 0
     quality_candidates=[]
-    for region in image_regions:
+    for region in quality_regions:
         upscale=region["upscale_ratio"]
         max_upscale=max([v for v in upscale.values() if isinstance(v,(int,float))],default=1)
         low_sharpness=region["cv"]["laplacian_variance_sharpness_proxy"] < max(8.0,median_sharpness*0.30)
@@ -142,13 +145,13 @@ def derive_visual_signals(screenshot_dir,packet):
                 "aspect_distortion_candidate":distorted,"flat_placeholder_candidate":flat,
                 "sharpness_proxy":region["cv"]["laplacian_variance_sharpness_proxy"],
                 "site_median_sharpness_proxy":round(median_sharpness,2)})
-    blur_candidates=[region for region in image_regions
+    blur_candidates=[region for region in quality_regions
                      if region["cv"]["laplacian_variance_sharpness_proxy"] < max(8.0,median_sharpness*0.30)]
     upscale_values=[max([v for v in region["upscale_ratio"].values() if isinstance(v,(int,float))],default=1)
-                    for region in image_regions]
+                    for region in quality_regions]
     severe_upscale=sum(value>1.8 for value in upscale_values)
-    blur_state="no" if len(image_regions)>=5 and not blur_candidates and severe_upscale==0 else (
-        "yes" if len(image_regions)>=5 and len(blur_candidates)>=max(2,int(len(image_regions)*0.35)) else "not_visible")
+    blur_state="no" if len(quality_regions)>=5 and not blur_candidates and severe_upscale==0 else (
+        "yes" if len(quality_regions)>=5 and len(blur_candidates)>=max(2,int(len(quality_regions)*0.35)) else "not_visible")
     hero_regions=[region for region in image_regions
                   if region["rendered_box_document_px"]["y"]<900 and
                   region["rendered_box_document_px"]["width"]*region["rendered_box_document_px"]["height"]>=0.08*1440*900]
@@ -158,9 +161,12 @@ def derive_visual_signals(screenshot_dir,packet):
     signals["image_region_metrics"]={"status":"measured" if image_regions else "no_regions_mapped",
         "mapping_diagnostics":mapping_diagnostics,
         "region_count":len(image_regions),"regions":image_regions[:80],
-        "site_median_sharpness_proxy":round(median_sharpness,2),
+        "quality_eligible_region_count":len(quality_regions),
+        "partial_region_count":len(image_regions)-len(quality_regions),
+        "minimum_visible_coverage_for_quality_metrics":0.80,
+        "site_median_sharpness_proxy":round(median_sharpness,2) if quality_regions else None,
         "quality_review_candidates":quality_candidates,
-        "blur_assessment":{"state":blur_state,"region_count":len(image_regions),
+        "blur_assessment":{"state":blur_state,"region_count":len(quality_regions),
             "low_sharpness_region_count":len(blur_candidates),"severely_upscaled_region_count":severe_upscale,
             "evidence":"Local image-region measurements show no significant upscaling or low-sharpness outliers." if blur_state=="no" else
                        "Local image-region measurements identify repeated low-sharpness candidates." if blur_state=="yes" else
