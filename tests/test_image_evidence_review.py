@@ -21,7 +21,8 @@ class ImageEvidenceReviewTests(unittest.TestCase):
         self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["status"], "observed")
         self.assertEqual(result["hero_imagery"]["cross_viewport"]["desktop_mobile_caption_token_overlap"], 1.0)
         self.assertFalse(result["privacy"]["image_bytes_sent_to_nim"])
-        self.assertFalse(result["scoring"]["factor_severities_assigned"])\n        self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"], "service_context_alignment_detected")
+        self.assertFalse(result["scoring"]["factor_severities_assigned"])
+        self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"], "service_context_alignment_detected")
 
     def test_image_quality_flags_are_descriptive_not_scored(self):
         asset = {"asset_id": "abc", "alt": "service photo", "local_file": "assets/a.jpg",
