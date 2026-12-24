@@ -135,3 +135,12 @@ These additions improve evidence traceability; they do not change the pinned v25
 In addition to the existing non-activating keyboard audit, each run now records desktop and mobile control semantics: accessible names and label associations, focusability, keyboard focus sequence, visible focus indicators, target dimensions, and malformed/missing link references. It only loads the page and traverses focus with Tab. It does not click controls, open menus, submit forms, or trigger purchases/destructive actions. Consequently, it does not claim to prove functional behavior; interaction scoring remains uncertain whenever controls exist until a separately authorized, safe functional test is available.
 
 Image quality and design freshness remain explicitly uncalibrated until the reference labels exist. Their local measurements and six-dimension evidence inventories are retained for human review; no proxy thresholds are converted into severity in this change.
+
+
+## Factor evidence bridge (text-only fallback)
+
+The runner now builds `factor-evidence-bridge.json`-equivalent structured content inside the evidence packet before NIM assessment. It indexes desktop/mobile hero captions, OCR coverage and rendered geometry; full-resolution asset dimensions, upscaling and local CV observations; rendered image-region measurements; and the safe interaction audit. The text-only prompt requires factor-specific evidence references and separates hero presence/relevance/composition, technical image quality/semantics/aesthetics, and route reachability/actual interaction behavior.
+
+The first-viewport hero CV selector ranks only the visible intersection of candidate CSS backgrounds with the captured viewport. This prevents a larger below-the-fold background from displacing the actual hero and creating an empty crop.
+
+The bridge is evidence organization, not a classifier: it assigns no factor severity and changes no v25 weights, severity points, score bands, or score eligibility. Image-quality calibration remains an explicit gate; the system must not label uncalibrated sharpness proxies as proven blur or aesthetics. Interaction evidence continues to distinguish route probes from actual activated controls, and untested controls remain unverified. The runner writes the safe interaction audit before NIM so the model can cite its results; the workflow reuses that artifact rather than running a duplicate audit.
