@@ -120,7 +120,7 @@ def build_image_evidence_review(hero_visual_evidence: dict,
         semantic_caption = str((asset.get("semantic_subject_evidence") or {}).get("caption") or "")
         upscale = asset.get("upscale_ratio") or {}
         max_upscale = _ratio(upscale)
-        is_utility = (w < 80 or h < 80
+        is_utility = (asset.get("asset_role") == "logo_or_branding" or w < 80 or h < 80
             or bool(re.search(r"logo|icon|badge|social|map|rating", alt, re.I))
             or bool(re.search(r"logo|icon|badge|social|map|rating", semantic_caption, re.I)))
         sharp = cv.get("laplacian_variance_sharpness_proxy")
