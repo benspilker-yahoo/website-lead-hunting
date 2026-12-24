@@ -90,7 +90,8 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
                 } for x in metrics.get("regions") or []
             ],
             "quality_validation": metrics.get("quality_validation") or {},
-            "technical_criteria_version": "image-technical-screen-v1",\n            "technical_criteria_status": "provisional_requires_human_reference_validation",
+            "technical_criteria_version": "image-technical-screen-v1",
+            "technical_criteria_status": "provisional_requires_human_reference_validation",
             "assessment_rules": [
                 "Separate technical rendering defects (insufficient source resolution, measurable upscaling, blur evidence) from semantic relevance and aesthetics.",
                 "Use full-resolution asset measurements and visible rendered-region measurements; do not treat utility icons or logos as portfolio photography.",
