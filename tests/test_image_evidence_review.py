@@ -35,7 +35,9 @@ class ImageEvidenceReviewTests(unittest.TestCase):
         row = result["image_quality"]["assets"][0]
         self.assertIn("rendered_upscale_over_1_8x", row["technical_review_flags"])
         self.assertIsNone(row["factor_severity"])
-        self.assertEqual(result["image_quality"]["assets"][0]["technical_criteria"]["source_resolution_state"], "large_upscale_over_1_80x")\n        self.assertEqual(result["image_quality"]["technical_criteria_version"], "image-technical-screen-v1")\n        self.assertIn("human_reference_validation", result["image_quality"]["calibration_status"])
+        self.assertEqual(result["image_quality"]["assets"][0]["technical_criteria"]["source_resolution_state"], "large_upscale_over_1_80x")
+        self.assertEqual(result["image_quality"]["technical_criteria_version"], "image-technical-screen-v1")
+        self.assertIn("human_reference_validation", result["image_quality"]["calibration_status"])
         self.assertFalse(result["scoring"]["weights_or_thresholds_changed"])
 
 
