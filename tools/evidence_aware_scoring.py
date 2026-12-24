@@ -44,7 +44,7 @@ def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signa
 
     def named_areas(note: str) -> set[str]:
         found: set[str] = set()
-        for match in re.finditer(r"\\bArea\\s*:\\s*([^;\\n]+)", note, re.IGNORECASE):
+        for match in re.finditer(r"\bArea\s*:\s*([^;\n]+)", note, re.IGNORECASE):
             label = match.group(1).strip().casefold()
             for area, aliases in area_aliases.items():
                 if any(alias in label for alias in aliases):
@@ -57,13 +57,13 @@ def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signa
         return found
 
     def has_measurement(note: str) -> bool:
-        if re.search(r"\\bMeasurement\\s*:", note, re.IGNORECASE):
-            return bool(re.search(r"\\d", note))
-        numeric = bool(re.search(r"\\d+(?:\\.\\d+)?\\s*(?:px|rem|em|%|:1|x)?\\b", note, re.IGNORECASE))
+        if re.search(r"\bMeasurement\s*:", note, re.IGNORECASE):
+            return bool(re.search(r"\d", note))
+        numeric = bool(re.search(r"\d+(?:\.\d+)?\s*(?:px|rem|em|%|:1|x)?\b", note, re.IGNORECASE))
         measured_property = bool(re.search(
-            r"\\b(font|size|line[- ]height|ratio|width|height|padding|margin|border|radius|"
+            r"\b(font|size|line[- ]height|ratio|width|height|padding|margin|border|radius|"
             r"contrast|spacing|controls|elements|sections|cards|links|colors|dimensions|"
-            r"style signatures|unstyled section)\\b", note, re.IGNORECASE))
+            r"style signatures|unstyled section)\b", note, re.IGNORECASE))
         return numeric and measured_property
 
     supported = []
