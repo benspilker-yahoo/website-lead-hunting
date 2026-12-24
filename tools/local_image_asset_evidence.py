@@ -6,6 +6,7 @@ import io
 import json
 import os
 import socket
+import re
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -99,7 +100,7 @@ def collect_local_image_asset_evidence(dom_snapshots: dict, output_dir: Path,
         for index, item in enumerate(snapshot.get("images") or []):
             alt = str(item.get("alt") or "").strip()
             src = str(item.get("currentSrc") or item.get("src") or "").strip()
-            if not src or "logo" in alt.casefold():
+            if not src:
                 continue
             try:
                 src = _public_url(src)
@@ -112,7 +113,9 @@ def collect_local_image_asset_evidence(dom_snapshots: dict, output_dir: Path,
                                "alt": alt[:180], "natural_width": int(item.get("naturalWidth") or 0),
                                "natural_height": int(item.get("naturalHeight") or 0),
                                "rendered": item.get("rendered") or {},
-                               "object_fit": item.get("objectFit") or "unknown"})
+                               "object_fit": item.get("objectFit") or "unknown",
+                               "source_kind": "img_element",
+                               "asset_role": "logo_or_branding" if re.search(r"logo|brand.?mark", alt + " " + src, re.I) else "content_or_utility_image"})
     candidates = candidates[:MAX_ASSETS]
     by_hash, records, errors = {}, [], []
     model = captioner
@@ -167,7 +170,7 @@ def collect_local_image_asset_evidence(dom_snapshots: dict, output_dir: Path,
                 "upscale_ratio": {
                     "width": round(rendered_w / max(1, image.width), 3) if rendered_w else None,
                     "height": round(rendered_h / max(1, image.height), 3) if rendered_h else None},
-                "alt": candidate["alt"], "first_dom_reference": {
+                "alt": candidate["alt"], "asset_role": candidate.get("asset_role", "content_or_utility_image"), "source_kind": candidate.get("source_kind", "img_element"), "first_dom_reference": {
                     "viewport": candidate["viewport"], "dom_index": candidate["dom_index"]},
                 "duplicate_dom_references": [], "technical_quality_screening": metrics,
                 "semantic_subject_evidence": {"caption": caption, "caption_status": caption_state,
