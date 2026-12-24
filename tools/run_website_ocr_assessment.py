@@ -841,7 +841,7 @@ def main():
             "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9"},
         "assessment_status":"completed_scored" if mean_score is not None else "completed_unscored",
         "score_eligibility":{"eligible":mean_score is not None,"required_factor_count":7,
-            "blocked_factors":sorted({name for row in replicate_scores for name in row["excluded_factors"]}),
+            "blocked_factors":sorted({name for row in replicate_scores for name in row.get("blocked_factors", [])}),
             "replicate_gates":evidence_gate_results},
         "unscored_reason":None if mean_score is not None else "Aggregate score withheld: one or more required factors lack sufficient evidence.",
         "uncertain_factors":uncertain_factors,"replicates":replicates,
