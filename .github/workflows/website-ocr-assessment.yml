@@ -111,10 +111,10 @@ jobs:
       - name: Compare evidence factors with historical factor-point targets
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
         run: |
-          python tools/historical_factor_calibration.py \\
-            --ledger data/historical-factor-ledger-v1.jsonl \\
-            --report website-ocr-artifacts/report.json \\
-            --output website-ocr-artifacts/historical-factor-calibration.json \\
+          python tools/historical_factor_calibration.py \
+            --ledger data/historical-factor-ledger-v1.jsonl \
+            --report website-ocr-artifacts/report.json \
+            --output website-ocr-artifacts/historical-factor-calibration.json \
             --evaluator-root evaluator-v25
       - name: Upload website assessment
         if: always()
