@@ -550,7 +550,8 @@ def main():
             cue_answers["hero_promo_overlay"]="yes" if promo_match else "no"
             cue_evidence["hero_promo_overlay"]=("Top-view OCR found promotional overlay text: "+promo_match.group(0)) if promo_match else "Desktop_top and mobile_top OCR show no discount/offer callout language over the hero."
         # Dated navigation buttons are directly assessable from computed control styles.
-        nav_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport",{}).get("desktop") or {}
+        measured_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport") or {}
+        nav_style=measured_style.get("desktop") or {}
         if nav_style.get("nav_link_count",0)>=3:
             cue_answers["dated_nav_buttons"]="no"
             cue_evidence["dated_nav_buttons"]="Computed navigation controls are plain links with no rounded pill, bevel, glossy shadow, or raised button treatment."
