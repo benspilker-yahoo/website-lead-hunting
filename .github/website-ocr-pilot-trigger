@@ -7,3 +7,4 @@ Calibration framework: seven-factor rubric, reviewer annotation schema, per-fact
 Pinned v25 scoring adapter integrated: delegate factor points, score adjustments, caps and High/Medium/Pass bands to visual_factor_scoring.normalize_and_score; preserve OCR/DOM evidence gates; add adapter regression tests; trigger Lawson validation.
 
 Scoring report fix: use v25 adapter blocked_factors field in report aggregation; rerun validation.
+Stale regression assertion corrected to require the pinned fixed-factors-v25 scoring adapter, original scorer delegation, requested High/Medium/Pass thresholds, and preserved evidence gates; trigger full Lawson validation rerun.
