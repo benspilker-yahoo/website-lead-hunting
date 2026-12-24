@@ -43,6 +43,13 @@ class DesignFreshnessEvidenceTests(unittest.TestCase):
         self.assertEqual(result["assessment"], "not_scored")
         self.assertEqual(result["calibration"]["status"], "not_calibrated")
         self.assertGreaterEqual(result["dimensions_with_evidence"], 5)
+        hierarchy = result["dimensions"]["visual_hierarchy_composition"]
+        self.assertEqual(hierarchy["status"], "evidence_available")
+        self.assertIn("heading_body_font_size_ratio",
+                      hierarchy["observations"][0]["measurements"])
+        inventory = result["dimensions"]["contemporary_presentation_patterns"]["observations"][0]["measurements"]
+        self.assertIn("semantic_sections", inventory)
+        self.assertIn("content_region_proxies", inventory)
 
     def test_reports_mobile_overflow_as_geometry_not_design_age(self):
         result = collect_design_freshness_evidence(
