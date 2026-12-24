@@ -534,7 +534,17 @@ def main():
             "For image_quality, inspect each content image's natural/rendered dimensions, upscaling, local sharpness/edge measurements, captions, and retrieval status. Separate technical defects from semantics and aesthetics; do not call an image blurry from a single uncalibrated sharpness proxy. "
             "If the evidence supports only technical observations and not an overall quality judgment, state exactly which subdimension remains unassessable rather than returning a generic no-positive-cue response. "
             "For interactions, distinguish same-origin GET reachability from actual activated behavior. Only report tested behavior when the interaction audit explicitly records activation and an observed state or navigation result; list untested forms and controls as unverified. "
-            "For all three factors, every severity claim must cite a specific evidence field, viewport, asset, control, or test result. The bridge is evidence organization only and does not assign labels, weights, points, or score thresholds."
+            "INTERACTION FACTOR ASSESSMENT: factor_evidence_bridge.interactions.outcome_classification lists individual tested actions and counts. "
+            "Classify only observed outcomes: verified_success means the tested browser action reached its expected destination/state; "
+            "verified_failure means the tested action did not; inconclusive_timeout and inconclusive are not failures and must not increase severity. "
+            "Untested controls remain unverified. Use not_applicable only when the desktop and mobile inventories both contain no relevant controls. "
+            "Use uncertain if all tested outcomes are inconclusive or the sample cannot support a judgment. "
+            "Use none only when the tested sample is successful and there are no verified failures. Use minor for one isolated non-critical verified failure; "
+            "moderate for multiple failures or a key service/navigation action failing; severe only for broad or repeated failure of primary navigation or core contact/conversion actions. "
+            "Return interaction_behavior_assessment with choice and evidence citing the exact counts and tested outcomes. "
+            "Do not assign severity to timeouts or extrapolate from the sample to untested controls. "
+            "For all three factors, every severity claim must cite a specific evidence field, viewport, asset, control, or test result. "
+            "The bridge is evidence organization only and does not change v25 weights, severity points, or score thresholds."
         )
     adapter.install_text_only_nim(packet,audit,key)
     adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
