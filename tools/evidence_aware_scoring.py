@@ -28,25 +28,115 @@ MODERN_DESIGN_CUES = (
 )
 
 def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signals: dict) -> dict:
+    """Validate modern-design claims against measured evidence and named page areas.
+
+    Accept canonical Area/Measurement tags and equivalent explicit viewport or
+    element measurements from the text-only rubric. Generic claims remain invalid.
+    """
+    area_aliases = {
+        "header_navigation": ("header", "navigation", "desktop_top", "mobile_top", "masthead"),
+        "hero": ("hero", "banner"),
+        "main_content": ("main content", "desktop_mid", "mobile_mid", "desktop_lower",
+                        "mobile_lower", "services", "service cards", "about"),
+        "gallery_portfolio": ("gallery", "portfolio", "project gallery"),
+        "footer_contact": ("footer", "contact", "desktop_bottom", "mobile_bottom"),
+    }
+
+    def named_areas(note: str) -> set[str]:
+        found: set[str] = set()
+        for match in re.finditer(r"\\bArea\\s*:\\s*([^;\\n]+)", note, re.IGNORECASE):
+            label = match.group(1).strip().casefold()
+            for area, aliases in area_aliases.items():
+                if any(alias in label for alias in aliases):
+                    found.add(area)
+        normalized = note.casefold()
+        for area, aliases in area_aliases.items():
+            if any(re.search(r"(?<![a-z0-9_])" + re.escape(alias) + r"(?![a-z0-9_])",
+                             normalized) for alias in aliases):
+                found.add(area)
+        return found
+
+    def has_measurement(note: str) -> bool:
+        if re.search(r"\\bMeasurement\\s*:", note, re.IGNORECASE):
+            return bool(re.search(r"\\d", note))
+        numeric = bool(re.search(r"\\d+(?:\\.\\d+)?\\s*(?:px|rem|em|%|:1|x)?\\b", note, re.IGNORECASE))
+        measured_property = bool(re.search(
+            r"\\b(font|size|line[- ]height|ratio|width|height|padding|margin|border|radius|"
+            r"contrast|spacing|controls|elements|sections|cards|links|colors|dimensions|"
+            r"style signatures|unstyled section)\\b", note, re.IGNORECASE))
+        return numeric and measured_property
+
     supported = []
-    areas = set()
+    areas: set[str] = set()
     for cue_id in MODERN_DESIGN_CUES:
         if str(cue_answers.get(cue_id, "")).strip().casefold() != "yes":
             continue
         note = str(cue_evidence.get(cue_id) or "")
-        area_match = re.search(r"Area:\s*([^;\n]+)", note, re.IGNORECASE)
-        measurement_match = re.search(r"Measurement:\s*([^\n]+)", note, re.IGNORECASE)
-        if area_match and measurement_match and measurement_match.group(1).strip():
+        cue_areas = named_areas(note)
+        if cue_areas and has_measurement(note):
             supported.append(cue_id)
-            areas.add(area_match.group(1).strip().casefold())
+            areas.update(cue_areas)
     inventory = derived_signals.get("design_freshness_evidence") or {}
     dimensions = inventory.get("dimensions") or {}
     covered = sum(1 for item in dimensions.values() if item.get("status") == "evidence_available")
     sufficient = len(supported) >= 3 and len(areas) >= 2 and covered >= 4
     return {"status": "sufficient" if sufficient else "insufficient",
             "supporting_cue_ids": supported, "named_area_count": len(areas),
-            "dimensions_with_evidence": covered, "required_cue_count": 3,
-            "required_named_area_count": 2, "required_dimension_count": 4}
+            "named_areas": sorted(areas), "dimensions_with_evidence": covered,
+            "required_cue_count": 3, "required_named_area_count": 2,
+            "required_dimension_count": 4}
+
+
+def caption_supported_hero_cues(hero_bridge: dict | None) -> dict:
+    """Resolve only hero mismatch/composition questions supported by local captions."""
+    bridge = hero_bridge or {}
+    if bridge.get("status") != "captioned":
+        return {}
+    viewports = bridge.get("by_viewport") or {}
+    desktop = viewports.get("desktop") or {}
+    mobile = viewports.get("mobile") or {}
+    if desktop.get("status") != "observed" or mobile.get("status") != "observed":
+        return {}
+    desktop_captions = desktop.get("captions_by_region") or desktop.get("captions") or []
+    mobile_captions = mobile.get("captions") or []
+    caption_text = " ".join(str(item.get("caption") or "") for item in desktop_captions + mobile_captions).casefold()
+    service = desktop.get("service_relevance_evidence") or {}
+    matched_terms = [str(term).strip() for term in service.get("matched_context_terms") or []
+                    if str(term).strip() and str(term).casefold() in caption_text]
+    if service.get("state") != "service_context_alignment_detected" or not matched_terms:
+        return {}
+    whole = next((str(item.get("caption") or "") for item in desktop_captions
+                  if item.get("region") == "whole"), "")
+    mobile_whole = next((str(item.get("caption") or "") for item in mobile_captions
+                         if item.get("region") == "whole"), "")
+    result = {
+        "hero_business_relevance_mismatch": {
+            "choice": "no",
+            "evidence": ("Local desktop hero captions describe " + whole[:260] +
+                         "; matched service-context term(s): " + ", ".join(matched_terms) +
+                         ". Mobile hero media is also present; its caption: " + mobile_whole[:180] +
+                         ". This resolves mismatch only, not aesthetic quality or photographic provenance.")
+        }
+    }
+    composition = desktop.get("composition_evidence") or {}
+    left = str(composition.get("left_panel_caption") or "")
+    right = str(composition.get("right_panel_caption") or "")
+    try:
+        overlap = float(composition.get("panel_caption_token_overlap"))
+    except (TypeError, ValueError):
+        overlap = 0.0
+    if (composition.get("state") == "panel_subject_cues_overlap"
+            and overlap >= 0.25 and left and right
+            and any(term.casefold() in (left + " " + right).casefold() for term in matched_terms)):
+        result["hero_composition_fragmented"] = {
+            "choice": "no",
+            "evidence": (f"Desktop hero panel captions overlap by {overlap:.3f}: left={left[:220]!r}; "
+                         f"right={right[:220]!r}. Both include service-aligned subject cues; no competing "
+                         "subject split is evidenced. This is a caption-consistency check, not an aesthetic rating.")
+        }
+    return result
+
+
 def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
     """Downgrade unsupported claims and reconcile readability by observed impact."""
     gates = []
