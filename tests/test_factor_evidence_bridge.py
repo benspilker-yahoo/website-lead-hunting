@@ -39,3 +39,22 @@ def test_bridge_marks_missing_interaction_audit_as_unverified():
     assert result["interactions"]["audit_status"] == "not_run"
     assert "does not establish behavior" in result["interactions"]["interpretation_limit"]
     assert result["scoring"]["v25_evaluator_unchanged"] is True
+
+
+def test_bridge_includes_tri_state_interaction_outcomes():
+    audit = {
+        "schema_version": "safe-functional-interaction-audit-v1",
+        "outcome_classification": {
+            "verified_success_count": 3, "verified_failure_count": 1,
+            "inconclusive_timeout_count": 2, "tested_outcome_count": 6,
+            "factor_severity_assigned": False,
+        },
+        "summary": {"same_origin_click_test_count": 6},
+        "viewports": [],
+    }
+    result = build_factor_evidence_bridge({}, {}, {}, audit)
+    outcomes = result["interactions"]["outcome_classification"]
+    assert outcomes["verified_success_count"] == 3
+    assert outcomes["verified_failure_count"] == 1
+    assert outcomes["inconclusive_timeout_count"] == 2
+    assert result["scoring"]["factor_severities_assigned"] is False
