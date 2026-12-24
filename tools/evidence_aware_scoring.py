@@ -87,56 +87,6 @@ def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signa
             "required_dimension_count": 4}
 
 
-def caption_supported_hero_cues(hero_bridge: dict | None) -> dict:
-    """Resolve only hero mismatch/composition questions supported by local captions."""
-    bridge = hero_bridge or {}
-    if bridge.get("status") != "captioned":
-        return {}
-    viewports = bridge.get("by_viewport") or {}
-    desktop = viewports.get("desktop") or {}
-    mobile = viewports.get("mobile") or {}
-    if desktop.get("status") != "observed" or mobile.get("status") != "observed":
-        return {}
-    desktop_captions = desktop.get("captions_by_region") or desktop.get("captions") or []
-    mobile_captions = mobile.get("captions") or []
-    caption_text = " ".join(str(item.get("caption") or "") for item in desktop_captions + mobile_captions).casefold()
-    service = desktop.get("service_relevance_evidence") or {}
-    matched_terms = [str(term).strip() for term in service.get("matched_context_terms") or []
-                    if str(term).strip() and str(term).casefold() in caption_text]
-    if service.get("state") != "service_context_alignment_detected" or not matched_terms:
-        return {}
-    whole = next((str(item.get("caption") or "") for item in desktop_captions
-                  if item.get("region") == "whole"), "")
-    mobile_whole = next((str(item.get("caption") or "") for item in mobile_captions
-                         if item.get("region") == "whole"), "")
-    result = {
-        "hero_business_relevance_mismatch": {
-            "choice": "no",
-            "evidence": ("Local desktop hero captions describe " + whole[:260] +
-                         "; matched service-context term(s): " + ", ".join(matched_terms) +
-                         ". Mobile hero media is also present; its caption: " + mobile_whole[:180] +
-                         ". This resolves mismatch only, not aesthetic quality or photographic provenance.")
-        }
-    }
-    composition = desktop.get("composition_evidence") or {}
-    left = str(composition.get("left_panel_caption") or "")
-    right = str(composition.get("right_panel_caption") or "")
-    try:
-        overlap = float(composition.get("panel_caption_token_overlap"))
-    except (TypeError, ValueError):
-        overlap = 0.0
-    if (composition.get("state") == "panel_subject_cues_overlap"
-            and overlap >= 0.25 and left and right
-            and any(term.casefold() in (left + " " + right).casefold() for term in matched_terms)):
-        result["hero_composition_fragmented"] = {
-            "choice": "no",
-            "evidence": (f"Desktop hero panel captions overlap by {overlap:.3f}: left={left[:220]!r}; "
-                         f"right={right[:220]!r}. Both include service-aligned subject cues; no competing "
-                         "subject split is evidenced. This is a caption-consistency check, not an aesthetic rating.")
-        }
-    return result
-
-
 def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
     """Downgrade unsupported claims and reconcile readability by observed impact."""
     gates = []
