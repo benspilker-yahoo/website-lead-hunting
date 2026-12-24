@@ -109,6 +109,27 @@ The OCR rubric now distinguishes defect presence from user impact:
 
 The evidence gate reconciles the model's readability severity to this scope-based classification before v25 scoring. This changes no v25 weights, point values, score bands, or other factor thresholds.
 
+## Hero imagery, image quality, and safe interaction verification
+
+Each assessment now emits `image-evidence-review.json` and includes the same evidence in `factor-review-packet.json`:
+
+- Hero candidates are reported separately for desktop and mobile, with rendered area/box, source and alt text, locally generated captions, OCR text/coverage, and crop references.
+- Desktop/mobile caption overlap is a consistency diagnostic only. It does not treat caption disagreement as proof of a bad hero because responsive art direction and caption-model variance can explain differences.
+- Full-resolution local image assets are inventoried with natural/rendered dimensions, upscaling ratios, CV measurements, semantic caption evidence, and separate aesthetic descriptors.
+- Technical flags (for example, substantial upscaling or a relative sharpness outlier) are review prompts, not factor severities. Utility glyphs are distinguished from content-image candidates.
+- Hero relevance, stock-photo status, composition, and aesthetics remain explicit human-review questions when captions/measurements cannot establish them.
+- All image processing remains local. NIM receives text descriptors only; image bytes are never sent.
+
+The workflow also emits `interaction-functional-audit.json` for desktop and mobile:
+
+- Same-origin destinations are checked with bounded HTTP GET probes; external destinations are not probed.
+- Only reversible disclosure controls with explicit `aria-expanded`/ `aria-controls` semantics (or native `details/summary`) may be toggled, and the audit attempts to restore their original state.
+- Form controls, submissions, payment/purchase flows, destructive actions, ambiguous controls, and external links are never activated.
+- Every skipped or unverified control remains visible in the report. Route reachability is not represented as proof of click-handler behavior.
+- The audit never assigns interaction severity. The existing evidence gate and scoring eligibility rules remain in force.
+
+These additions improve evidence traceability; they do not change the pinned v25 evaluator, factor weights, severity points, score bands, or thresholds. The nine-site cohort remains paused pending review and validation.
+ 
 ## Read-only interaction audit
 
 In addition to the existing non-activating keyboard audit, each run now records desktop and mobile control semantics: accessible names and label associations, focusability, keyboard focus sequence, visible focus indicators, target dimensions, and malformed/missing link references. It only loads the page and traverses focus with Tab. It does not click controls, open menus, submit forms, or trigger purchases/destructive actions. Consequently, it does not claim to prove functional behavior; interaction scoring remains uncertain whenever controls exist until a separately authorized, safe functional test is available.
