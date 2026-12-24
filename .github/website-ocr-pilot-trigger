@@ -41,3 +41,6 @@ Replicate quality gate confidence/completeness reporting integrated; run complet
 Precision-safe assertion correction for factor mean test; run full Creative Stone single-site workflow on latest branch head. Keep cohort paused.
 
 Hero-image evidence review: desktop/mobile local captions, OCR and rendered geometry; full-resolution asset technical review flags; safe same-origin route probes and reversible disclosure checks; no image payloads to NIM; no score weights/threshold changes; no nine-site cohort.
+
+creative_stone_validation_after_hero_image_quality_and_safe_interaction_evidence_implementation=2026-12-24T12:20-05:00
+single_site_only; three_baseline_replicates; preserve_v25; no_image_payloads_to_nim; no_nine_site_cohort
