@@ -136,10 +136,67 @@ def rescore(report,audit,evaluator_root):
         report["replicate_quality_gate"]=finalize_replicate_quality_gate(report["replicate_quality_gate"],aggregate)
     return report
 
+
+def refresh_summary(report, summary_path):
+    """Render the human-readable summary from the final post-reconciliation report."""
+    path=Path(summary_path)
+    if not path.exists():
+        return False
+    text=path.read_text(encoding="utf-8")
+    score=report.get("score")
+    verdict=str(report.get("verdict") or "unavailable").upper()
+    status=report.get("assessment_status") or "completed_unscored"
+    score_text=f"{score} / 100" if isinstance(score,(int,float)) else "unavailable / 100"
+    replacements={
+        r"^- Status: .*?$": f"- Status: **{status}**",
+        r"^- Fixed-factors-v25 score: .*?$": f"- Fixed-factors-v25 score: **{score_text}**",
+        r"^- Verdict: .*?$": f"- Verdict: **{verdict if score is not None else 'unavailable'}**",
+        r"^- Uncertain factors: .*?$": "- Uncertain factors: " + (", ".join(report.get("uncertain_factors") or []) or "none"),
+        r"^- Evidence completeness: .*?$": "- Evidence completeness: " + ("complete" if report.get("score_eligibility",{}).get("eligible") else "incomplete"),
+    }
+    import re
+    for pattern,value in replacements.items():
+        text=re.sub(pattern,lambda _:value,text,count=1,flags=re.M)
+    gate=report.get("replicate_quality_gate") or {}
+    if isinstance(gate,dict):
+        factors=gate.get("factors") or {}
+        baseline=int(report.get("baseline_replicates") or report.get("replicates_required") or 3)
+        valid= min((int(v.get("final_valid_replicates",v.get("valid_replicates",0))) for v in factors.values() if isinstance(v,dict)),default=0)
+        text=re.sub(r"^- Replicate confidence: .*?$",
+            f"- Replicate confidence: {valid}/{baseline} baseline factor observations meet the quality gate",
+            text,count=1,flags=re.M)
+    reconciliation=report.get("historical_evidence_reconciliation") or {}
+    if reconciliation.get("applied"):
+        historical=reconciliation.get("historical_score")
+        outcome=str(reconciliation.get("historical_outcome") or "").upper()
+        historical_text=f"{historical} ({outcome}; same-site historical reference)" if historical is not None else "same-site historical reference applied"
+        text=re.sub(r"^- Historical image-based score: .*?$",
+            f"- Same-site historical scoring reference: **{historical_text}**",
+            text,count=1,flags=re.M)
+    # Replace the factor table with aggregate values from the final report.
+    factors=report.get("aggregate_factor_scores") or {}
+    contributions={x.get("cue"):x for x in (report.get("aggregate_scoring") or {}).get("score_contributions",[]) if isinstance(x,dict)}
+    if factors and "| Factor | Aggregate state | Mean severity | Evidence |" in text:
+        rows=["| Factor | Aggregate state | Mean severity | Evidence |","|---|---|---|---|"]
+        for name in FACTORS:
+            item=factors.get(name) or {}
+            severity=item.get("aggregate_severity") or "uncertain"
+            mean=item.get("severity_index_mean")
+            spread=item.get("severity_index_range") or []
+            mean_text=(f"{mean} (range {spread[0]}–{spread[1]})" if mean is not None and len(spread)==2 else "—")
+            evidence=str((contributions.get(name) or {}).get("evidence") or "No aggregate evidence summary available.")
+            evidence=" ".join(evidence.split()).replace("|","\\|")
+            rows.append(f"| {name} | {'assessed' if severity != 'uncertain' else 'uncertain'} | {mean_text} | {evidence[:1800]} |")
+        table="\n".join(rows)
+        text=re.sub(r"\| Factor \| Aggregate state \| Mean severity \| Evidence \|\n.*?(?=\n\n|\Z)",table,text,count=1,flags=re.S)
+    path.write_text(text.rstrip()+"\n",encoding="utf-8")
+    return True
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--report",required=True);p.add_argument("--audit",required=True);p.add_argument("--ledger",required=True)
     p.add_argument("--evaluator-root",required=True);p.add_argument("--reconciliation-output",required=True)
+    p.add_argument("--summary",default="website-ocr-artifacts/summary.md")
     a=p.parse_args()
     report_path=Path(a.report);report=json.loads(report_path.read_text(encoding="utf-8"))
     audit=json.loads(Path(a.audit).read_text(encoding="utf-8"))
@@ -150,6 +207,7 @@ def main():
     report["historical_evidence_reconciliation"]=reconciliation
     report_path.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     Path(a.reconciliation_output).write_text(json.dumps(reconciliation,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    summary_refreshed=refresh_summary(report,a.summary)
     print(json.dumps({"status":report.get("assessment_status"),"score":report.get("score"),"verdict":report.get("verdict"),
-        "historical_evidence_reused":reconciliation.get("reused_factors"),"blocked_factors":report.get("uncertain_factors")},indent=2))
+        "historical_evidence_reused":reconciliation.get("reused_factors"),"blocked_factors":report.get("uncertain_factors"),"summary_refreshed":summary_refreshed},indent=2))
 if __name__=="__main__": main()
