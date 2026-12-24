@@ -17,11 +17,11 @@ class ImageEvidenceReviewTests(unittest.TestCase):
              "area_percent": 70, "captions": [{"status": "complete", "caption": "a stone patio with a pool"}],
              "ocr": {"status": "complete", "text": "", "word_box_area_percent": 0}},
         ]}
-        result = build_image_evidence_review(hero, {"assets": []})
+        result = build_image_evidence_review(hero, {"assets": []}, business_context={"service_terms":["stone patio","pool installation"]})
         self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["status"], "observed")
         self.assertEqual(result["hero_imagery"]["cross_viewport"]["desktop_mobile_caption_token_overlap"], 1.0)
         self.assertFalse(result["privacy"]["image_bytes_sent_to_nim"])
-        self.assertFalse(result["scoring"]["factor_severities_assigned"])
+        self.assertFalse(result["scoring"]["factor_severities_assigned"])\n        self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"], "service_context_alignment_detected")
 
     def test_image_quality_flags_are_descriptive_not_scored(self):
         asset = {"asset_id": "abc", "alt": "service photo", "local_file": "assets/a.jpg",
@@ -34,7 +34,7 @@ class ImageEvidenceReviewTests(unittest.TestCase):
         row = result["image_quality"]["assets"][0]
         self.assertIn("rendered_upscale_over_1_8x", row["technical_review_flags"])
         self.assertIsNone(row["factor_severity"])
-        self.assertEqual(result["image_quality"]["calibration_status"], "not_calibrated")
+        self.assertEqual(result["image_quality"]["assets"][0]["technical_criteria"]["source_resolution_state"], "large_upscale_over_1_80x")\n        self.assertEqual(result["image_quality"]["technical_criteria_version"], "image-technical-screen-v1")\n        self.assertIn("human_reference_validation", result["image_quality"]["calibration_status"])
         self.assertFalse(result["scoring"]["weights_or_thresholds_changed"])
 
 
