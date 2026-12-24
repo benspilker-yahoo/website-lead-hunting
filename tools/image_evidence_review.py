@@ -40,7 +40,8 @@ def build_image_evidence_review(hero_visual_evidence: dict,
                     if x.get("status") == "complete" and str(x.get("caption") or "").strip()]
         caption_text = [str(x.get("caption") or "").strip() for x in captions]
         hero_by_viewport[viewport] = {
-            "status": "observed" if item.get("capture_status") == "complete" else "capture_incomplete",
+            "status": "source_not_loaded" if item.get("capture_status") == "source_not_loaded" else "observed" if item.get("capture_status") == "complete" else "capture_incomplete",
+            "source_load_state": item.get("source_load_state"),
             "candidate_kind": item.get("kind"),
             "candidate_index": item.get("index"),
             "rendered_area_percent_of_viewport": item.get("area_percent"),
@@ -175,12 +176,14 @@ def build_image_evidence_review(hero_visual_evidence: dict,
         "hero_imagery": {
             "status": hero_visual_evidence.get("status", "unavailable"),
             "candidate_count": hero_visual_evidence.get("candidate_count", 0),
+            "broken_media": hero_visual_evidence.get("broken_hero_media") or [],
             "by_viewport": hero_by_viewport,
             "cross_viewport": hero_cross_viewport,
             "interpretation": "Presence, rendered geometry, local captions and OCR are reported separately. Relevance and composition remain review questions unless the evidence is explicit.",
         },
         "image_quality": {
             "asset_count": len(quality_assets),
+            "failed_asset_sources": local_image_asset_evidence.get("retrieval_errors") or [],
             "content_image_candidate_count": len(content_assets),
             "utility_or_decorative_candidate_count": len(quality_assets) - len(content_assets),
             "technical_measurement_coverage": round(sum(bool(x["technical_measurements"]) for x in content_assets) / max(1, len(content_assets)), 3),
