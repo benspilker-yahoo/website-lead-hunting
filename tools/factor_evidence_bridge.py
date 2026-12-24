@@ -109,6 +109,7 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
         "interactions": {
             "audit_status": interaction.get("schema_version", "not_run"),
             "summary": interaction_summary,
+            "outcome_classification": interaction.get("outcome_classification") or {},
             "viewports": [
                 {
                     "viewport": (x.get("viewport") or {}).get("name"),
