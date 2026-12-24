@@ -45,8 +45,24 @@ def test_adapter_withholds_score_when_a_factor_is_uncertain():
 def test_explicitly_not_applicable_interactions_can_be_zero_contribution():
     values = factors()
     values["interactions"] = {"state": "not_applicable", "severity": None, "evidence": "No controls exist"}
-    replicate = {"factors": values, "evidence_coverage": {"score_eligible": True, "blocked_factors": []}}
+    values["interactions"]["not_applicable_eligible"] = True
+    replicate = {"factors": values, "evidence_coverage": {
+        "score_eligible": True, "blocked_factors": [],
+        "not_applicable_factors": ["interactions"]
+    }}
     result = score_with_v25_contract(replicate, {}, lambda *_: {
         "errors": [], "score": 0, "verdict": "pass", "factor_points": {"interactions": 0}
     })
     assert result["score"] == 0
+
+
+def test_adapter_rejects_interaction_na_without_empty_inventory_proof():
+    values = factors()
+    values["interactions"] = {"state": "not_applicable", "severity": None,
+                              "not_applicable_eligible": False}
+    replicate = {"factors": values, "evidence_coverage": {
+        "score_eligible": True, "blocked_factors": [], "not_applicable_factors": []
+    }}
+    result = score_with_v25_contract(replicate, {}, lambda *_: (_ for _ in ()).throw(AssertionError()))
+    assert result["score"] is None
+    assert "interactions" in result["blocked_factors"]
