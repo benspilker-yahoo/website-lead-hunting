@@ -1,0 +1,42 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from image_evidence_review import build_image_evidence_review
+
+
+class ImageEvidenceReviewTests(unittest.TestCase):
+    def test_hero_is_reported_per_viewport_with_caption_consistency(self):
+        hero = {"status": "captioned", "candidate_count": 2, "images": [
+            {"viewport": "desktop", "capture_status": "complete", "kind": "css_background",
+             "area_percent": 80, "box": {"x": 0, "y": 50, "width": 1440, "height": 800},
+             "captions": [{"status": "complete", "caption": "a stone patio with a pool"}],
+             "ocr": {"status": "complete", "text": "Outdoor living", "word_box_area_percent": 1.2}},
+            {"viewport": "mobile", "capture_status": "complete", "kind": "img",
+             "area_percent": 70, "captions": [{"status": "complete", "caption": "a stone patio with a pool"}],
+             "ocr": {"status": "complete", "text": "", "word_box_area_percent": 0}},
+        ]}
+        result = build_image_evidence_review(hero, {"assets": []})
+        self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["status"], "observed")
+        self.assertEqual(result["hero_imagery"]["cross_viewport"]["desktop_mobile_caption_token_overlap"], 1.0)
+        self.assertFalse(result["privacy"]["image_bytes_sent_to_nim"])
+        self.assertFalse(result["scoring"]["factor_severities_assigned"])
+
+    def test_image_quality_flags_are_descriptive_not_scored(self):
+        asset = {"asset_id": "abc", "alt": "service photo", "local_file": "assets/a.jpg",
+                 "natural_dimensions_px": {"width": 200, "height": 100},
+                 "rendered_dimensions_px": {"width": 500, "height": 250},
+                 "upscale_ratio": {"width": 2.5, "height": 2.5},
+                 "technical_quality_screening": {"laplacian_variance_sharpness_proxy": 2.0},
+                 "semantic_subject_evidence": {"caption": "a house"}}
+        result = build_image_evidence_review({}, {"assets": [asset]})
+        row = result["image_quality"]["assets"][0]
+        self.assertIn("rendered_upscale_over_1_8x", row["technical_review_flags"])
+        self.assertIsNone(row["factor_severity"])
+        self.assertEqual(result["image_quality"]["calibration_status"], "not_calibrated")
+        self.assertFalse(result["scoring"]["weights_or_thresholds_changed"])
+
+
+if __name__ == "__main__":
+    unittest.main()
