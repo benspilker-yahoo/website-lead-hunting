@@ -73,6 +73,21 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             "service_context_terms": service_terms[:40],
             "caption_tokens": sorted(caption_tokens)[:60],
             "interpretation_limit": "Lexical alignment is a traceable relevance cue, not a semantic classifier or factor severity."}
+        region_captions = {str(x.get("region")): str(x.get("caption") or "") for x in captions}
+        left_tokens, right_tokens = _tokens(region_captions.get("left_panel", "")), _tokens(region_captions.get("right_panel", ""))
+        panel_union = left_tokens | right_tokens
+        panel_overlap = len(left_tokens & right_tokens) / max(1, len(panel_union))
+        if left_tokens and right_tokens:
+            composition_state = "panel_subject_cues_overlap" if panel_overlap >= 0.15 else "panels_describe_different_subject_cues_review_required"
+        else:
+            composition_state = "insufficient_panel_comparison"
+        hero_by_viewport[viewport]["composition_evidence"] = {
+            "state": composition_state,
+            "left_panel_caption": region_captions.get("left_panel"),
+            "right_panel_caption": region_captions.get("right_panel"),
+            "panel_caption_token_overlap": round(panel_overlap, 3) if left_tokens and right_tokens else None,
+            "interpretation_limit": "Panel caption differences trigger review only; caption-model variance and responsive art direction prevent automatic fragmentation conclusions."
+        }
 
 
     desktop_tokens = _tokens(" ".join(hero_by_viewport["desktop"].get("local_captions") or []))
