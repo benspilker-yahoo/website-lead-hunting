@@ -151,8 +151,11 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
                 "status": "click_navigation_verified" if navigated else "click_did_not_reach_expected_destination",
                 "verification": "browser_anchor_click_same_origin"})
         except Exception as exc:
+            error_type = type(exc).__name__
+            error_text = str(exc)[:180]
+            status = "inconclusive_timeout" if "timeout" in error_type.casefold() or "timeout" in error_text.casefold() else "inconclusive_error"
             click_results.append({"name": name, "href": target,
-                "status": "click_test_error", "error_type": type(exc).__name__})
+                "status": status, "error_type": error_type, "error": error_text})
     # Restore the base URL before checking reversible disclosure controls.
     page.goto(url, wait_until="domcontentloaded", timeout=timeout)
     toggles = []
@@ -208,6 +211,53 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
     }
 
 
+def summarize_functional_interaction_evidence(audit: dict | None) -> dict:
+    """Classify only observed interaction outcomes; timeouts remain inconclusive."""
+    audit = audit or {}
+    outcomes = []
+    for view in audit.get("viewports") or []:
+        viewport = (view.get("viewport") or {}).get("name", "unknown")
+        for item in view.get("same_origin_click_tests") or []:
+            status = item.get("status")
+            if status == "click_navigation_verified":
+                outcome = "verified_success"
+            elif status == "click_did_not_reach_expected_destination":
+                outcome = "verified_failure"
+            elif status == "inconclusive_timeout":
+                outcome = "inconclusive_timeout"
+            else:
+                outcome = "inconclusive"
+            outcomes.append({"viewport": viewport, "kind": "anchor_navigation",
+                "name": item.get("name"), "target": item.get("href"),
+                "observed_status": status, "outcome": outcome,
+                "error_type": item.get("error_type")})
+        for item in view.get("disclosure_toggle_tests") or []:
+            status = item.get("status")
+            if status == "state_changed" and item.get("restored") is True:
+                outcome = "verified_success"
+            elif status == "no_observed_state_change" or (status == "state_changed" and item.get("restored") is False):
+                outcome = "verified_failure"
+            elif status == "test_error":
+                outcome = "inconclusive_timeout" if "timeout" in str(item.get("error_type", "")).casefold() else "inconclusive"
+            else:
+                continue
+            outcomes.append({"viewport": viewport, "kind": "reversible_disclosure",
+                "name": item.get("name"), "observed_status": status, "outcome": outcome,
+                "restored": item.get("restored"), "error_type": item.get("error_type")})
+    counts = {key: sum(1 for item in outcomes if item["outcome"] == key) for key in (
+        "verified_success", "verified_failure", "inconclusive_timeout", "inconclusive")}
+    inventory_count = sum(int(view.get("control_inventory_count") or 0) for view in audit.get("viewports") or [])
+    return {
+        "schema_version": "interaction-outcome-classification-v1",
+        "tested_outcome_count": len(outcomes),
+        **{f"{key}_count": value for key, value in counts.items()},
+        "control_inventory_count": inventory_count,
+        "outcomes": outcomes,
+        "factor_severity_assigned": False,
+        "interpretation": "Verified success means the tested browser action reached its expected state or destination. Verified failure means the tested action did not. Timeout and other test errors are inconclusive, never counted as failures. Untested controls remain unverified."
+    }
+
+
 def run_audit(url: str, timeout: int = 45000) -> dict:
     safe_url = safe_http_url(url)
     from playwright.sync_api import sync_playwright
@@ -223,6 +273,7 @@ def run_audit(url: str, timeout: int = 45000) -> dict:
     toggle_count = sum(x["disclosure_toggle_test_count"] for x in views)
     skipped = sum(sum(1 for item in x["disclosure_toggle_tests"]
                       if item.get("status") == "skipped_unsafe_or_ambiguous") for x in views)
+    outcome_classification = summarize_functional_interaction_evidence({"viewports": views})
     return {
         "schema_version": "safe-functional-interaction-audit-v1",
         "url": safe_url,
@@ -234,6 +285,7 @@ def run_audit(url: str, timeout: int = 45000) -> dict:
         "forms_submitted": False,
         "destructive_actions_attempted": False,
         "viewports": views,
+        "outcome_classification": outcome_classification,
         "summary": {
             "same_origin_route_probe_count": route_count,
             "same_origin_route_probe_success_count": route_success,
