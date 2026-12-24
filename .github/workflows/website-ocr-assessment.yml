@@ -83,9 +83,9 @@ jobs:
       - name: Capture and assess supplied public website
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          SITE_URL: ${{ inputs.url || 'https://www.creativestoneandwoodwork.com/' }}
-          BUSINESS_NAME: ${{ inputs.business || 'Creative Stone and Woodwork' }}
-          SITE_LOCATION: ${{ inputs.location || 'Noblesville, Indiana' }}
+          SITE_URL: ${{ inputs.url || 'https://www.allproseptic.com/' }}
+          BUSINESS_NAME: ${{ inputs.business || 'All Pro Septic' }}
+          SITE_LOCATION: ${{ inputs.location || '' }}
           REPLICATE_COUNT: ${{ inputs.replicates || '3' }}
         run: |
           python tools/run_website_ocr_assessment.py \
@@ -108,7 +108,7 @@ jobs:
       - name: Build evidence-gap matrix and non-activating interaction audit
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
         env:
-          SITE_URL: ${{ inputs.url || 'https://www.creativestoneandwoodwork.com/' }}
+          SITE_URL: ${{ inputs.url || 'https://www.allproseptic.com/' }}
         run: |
           python tools/build_evidence_gap_matrix.py \
             --artifact-dir website-ocr-artifacts \
@@ -116,7 +116,7 @@ jobs:
       - name: Run read-only desktop/mobile interaction evidence audit
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
         env:
-          SITE_URL: ${{ inputs.url || 'https://www.creativestoneandwoodwork.com/' }}
+          SITE_URL: ${{ inputs.url || 'https://www.allproseptic.com/' }}
         run: |
           python tools/interaction_behavior_audit.py \
             --url "$SITE_URL" \
@@ -124,7 +124,7 @@ jobs:
       - name: Run safe desktop/mobile functional interaction checks
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
         env:
-          SITE_URL: ${{ inputs.url || 'https://www.creativestoneandwoodwork.com/' }}
+          SITE_URL: ${{ inputs.url || 'https://www.allproseptic.com/' }}
         run: |
           if [ ! -s website-ocr-artifacts/interaction-functional-audit.json ]; then
             python tools/interaction_functional_audit.py \
