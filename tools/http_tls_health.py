@@ -129,3 +129,35 @@ def select_capture_url(requested_url: str, health: dict) -> str:
     if not classification.get("https_reachable") and classification.get("http_reachable"):
         return (health.get("tested_urls") or {}).get("http") or requested_url
     return requested_url
+
+
+def apply_critical_transport_override(scoring: dict, classification: dict) -> dict:
+    """Apply the agreed 100-point critical override only to confirmed transport failures.
+
+    The normal factor score and eligibility are retained for diagnostics. A
+    confirmed HTTP-only or TLS failure overrides the aggregate score even when
+    normal factor scoring is incomplete or withheld.
+    """
+    result = dict(scoring or {})
+    classification = classification or {}
+    if classification.get("http_only_confirmed") is True:
+        reason = "confirmed_http_only_https_unavailable"
+    elif classification.get("tls_error_confirmed") is True:
+        reason = "confirmed_tls_error"
+    else:
+        result["critical_transport_override"] = {"applied": False}
+        return result
+    result["pre_override_score"] = result.get("score")
+    result["pre_override_score_status"] = result.get("score_status")
+    result["score"] = 100
+    result["score_status"] = "critical_transport_failure_override"
+    result["critical_transport_override"] = {
+        "applied": True,
+        "score": 100,
+        "reason": reason,
+        "transport_status": classification.get("status"),
+        "basis": "confirmed after independent HTTP/HTTPS retries",
+        "factor_diagnostics_preserved": True,
+        "normal_factor_score_preserved": result.get("pre_override_score"),
+    }
+    return result

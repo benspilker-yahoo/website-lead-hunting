@@ -61,3 +61,10 @@ rule that ungrounded CSS simplicity cannot become a dated-design finding.
 Every direct website assessment independently probes both HTTP and HTTPS for the requested host/path. Each protocol is retried after failure. The report preserves tested URLs, response status, redirect chain, final URL/scheme, server metadata, and per-attempt error category/type/detail.
 
 Classifications distinguish `https_reachable`, `https_downgraded_to_http`, `tls_error`, `http_only_https_unavailable`, and `transport_unverified`. A timeout, DNS issue, or single failed attempt is not treated as proof of HTTP-only or a TLS error. This is diagnostic evidence only; scoring weights, factor points, thresholds, and aggregation remain unchanged. Response bodies are not retained.
+
+
+## Critical transport-failure score override
+
+A confirmed `http_only_https_unavailable` classification or confirmed `tls_error` classification applies an automatic overall score of 100, regardless of the normal visual/factor score or whether normal factor scoring is withheld. The override is applied only when the transport classifier sets the corresponding confirmed boolean after independent retries. Timeouts, DNS failures, generic connection failures, HTTPS-to-HTTP redirects, and unverified results do not trigger it.
+
+The report preserves the pre-override score and score status, all factor-level assessments and evidence, the transport classification, and a structured `critical_transport_override` reason. The report identifies the score type and eligibility basis as an override rather than ordinary visual scoring. The normal v25 factor weights, severity mappings, and score aggregation remain unchanged for sites without a confirmed critical transport failure.

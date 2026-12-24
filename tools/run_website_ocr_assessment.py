@@ -324,7 +324,7 @@ def main():
     if args.replicates < 1 or args.replicates > 3: raise SystemExit("--replicates must be 1, 2, or 3.")
     from nine_site_twelve_view_adapter import safe_http_url, capture_site
     requested_url=safe_http_url(args.url)
-    from http_tls_health import assess_http_https, select_capture_url
+    from http_tls_health import assess_http_https, select_capture_url, apply_critical_transport_override
     transport_health=assess_http_https(requested_url)
     capture_url=select_capture_url(requested_url,transport_health)
     print(json.dumps({"event":"http_https_transport_health","classification":transport_health["classification"],
@@ -818,6 +818,7 @@ def main():
     replicate_scores=[]
     for item in replicates:
         scoring=score_with_v25_contract(item,v25_audit,normalize_and_score)
+        scoring=apply_critical_transport_override(scoring,transport_health["classification"])
         item["scoring"]={"method":"fixed-factors-v25","evidence_mode":"ocr_dom_cv_text_only",**scoring}
         replicate_scores.append({"replicate":item["replicate"],**{
             key:value for key,value in scoring.items() if key!="v25_result"
@@ -834,6 +835,11 @@ def main():
         "limitation":"No historical vision-model score is assumed for an arbitrary website; compare only against an explicitly supplied reference report."
     }
     write_json(args.output.parent/"question-parity.json",question_parity)
+    critical_transport_override=next((row.get("critical_transport_override") for row in replicate_scores
+        if (row.get("critical_transport_override") or {}).get("applied")),{"applied":False})
+    if critical_transport_override.get("applied"):
+        mean_score=100
+        score_verdict="high"
     report={
         "benchmark":"reusable-website-ocr-dom-cv-text-only-v1",
         "site":TARGET["business"],"location":TARGET["location"],"requested_url":requested_url,"capture_url":capture_url,"website":final_url,"capture_status":"loaded",
@@ -841,15 +847,17 @@ def main():
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
         "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),
         "replicate_scores":replicate_scores,"score":mean_score,"verdict":score_verdict,"mean_score":mean_score,
-        "score_type":"fixed_factors_v25_scored_from_ocr_dom_evidence",
+        "score_type":"fixed_factors_v25_with_critical_transport_override" if critical_transport_override.get("applied") else "fixed_factors_v25_scored_from_ocr_dom_evidence",
         "score_method":{"version":"fixed-factors-v25",
             "formula":"Pinned visual_factor_scoring.normalize_and_score; no locally redefined weights or severity points.",
-            "score_eligibility":"All seven factors must be evidence-eligible. Explicit interactions=not_applicable is permitted only when the audit confirms no safe controls exist; uncertain factors block scoring.",
+            "score_eligibility":"Normally all seven factors must be evidence-eligible. Confirmed HTTP-only or TLS transport failure overrides normal factor eligibility and assigns an overall score of 100; normal factor diagnostics remain preserved.",
             "verdict_bands":{"pass":"0-49","medium":"50-74","high":"75-100"},
             "calibration_status":"provisional_until_paired_vision_reference_validation",
             "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9"},
         "assessment_status":"completed_scored" if mean_score is not None else "completed_unscored",
-        "score_eligibility":{"eligible":mean_score is not None,"required_factor_count":7,
+        "score_eligibility":{"eligible":mean_score is not None,
+            "eligibility_basis":"critical_transport_failure_override" if critical_transport_override.get("applied") else "all_required_factors_evidence_eligible",
+            "override_supersedes_factor_gates":bool(critical_transport_override.get("applied")),"required_factor_count":7,
             "blocked_factors":sorted({name for row in replicate_scores for name in row.get("blocked_factors", [])}),
             "replicate_gates":evidence_gate_results},
         "unscored_reason":None if mean_score is not None else "Aggregate score withheld: one or more required factors lack sufficient evidence.",
@@ -858,6 +866,7 @@ def main():
         "nim_request_count":len(REQUEST_LOG),"nim_requests":REQUEST_LOG,
         "derived_visual_signals":derived_signals,
         "transport_health":transport_health,
+        "critical_transport_override":critical_transport_override,
         "design_freshness_evidence":design_freshness_evidence,
         "factor_review_packet":factor_review_packet,
         "interaction_evidence":interaction_evidence,
