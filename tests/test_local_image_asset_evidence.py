@@ -70,6 +70,22 @@ class LocalImageAssetEvidenceTests(unittest.TestCase):
 
     @patch("local_image_asset_evidence._public_url", side_effect=lambda value: value)
     @patch("local_image_asset_evidence._fetch_image")
+    def test_css_background_images_are_included_in_inventory(self, fetch, public_url):
+        fetch.return_value = (png_bytes(), "image/png", "https://cdn.example.test/hero.png")
+        dom = {"desktop": {"css_background_images": [
+            {"url": "https://cdn.example.test/hero.png",
+             "box": {"x": 0, "y": 0, "width": 1440, "height": 500}}
+        ]}}
+        with tempfile.TemporaryDirectory() as temp:
+            result = collect_local_image_asset_evidence(
+                dom, Path(temp) / "assets", captioner=lambda image: "service truck")
+            self.assertEqual(result["candidate_count"], 1)
+            self.assertEqual(result["unique_asset_count"], 1)
+            self.assertEqual(result["assets"][0]["source_kind"], "css_background")
+            self.assertEqual(result["assets"][0]["asset_role"], "background_image")
+
+    @patch("local_image_asset_evidence._public_url", side_effect=lambda value: value)
+    @patch("local_image_asset_evidence._fetch_image")
     def test_retrieval_failure_is_an_evidence_gap_not_a_clean_result(self, fetch, public_url):
         fetch.side_effect = TimeoutError("test timeout")
         with tempfile.TemporaryDirectory() as temp:
