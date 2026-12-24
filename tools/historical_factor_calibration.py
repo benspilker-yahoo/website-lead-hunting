@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Compare OCR/DOM/CV factor assessments with immutable historical factor-point targets."""
+"""Compare OCR/DOM/CV factor assessments with immutable historical factor-point targets.
+
+Historical ledger provenance is recorded as a source blob SHA, not a commit SHA.
+"""
 from __future__ import annotations
 import argparse, hashlib, json, statistics, sys
 from pathlib import Path
