@@ -405,8 +405,14 @@ def main():
         candidate.get("business_name") or TARGET["business"],
         candidate.get("location") or TARGET["location"])
     packet["local_image_asset_evidence"]=local_asset_evidence
+    from image_evidence_review import build_image_evidence_review
+    image_evidence_review=build_image_evidence_review(hero_visual_evidence,local_asset_evidence)
+    packet["image_evidence_review"]=image_evidence_review
+    derived_signals["image_evidence_review"]=image_evidence_review
     factor_review_packet=build_factor_review_packet(
-        local_asset_evidence, design_freshness_evidence, list(VIEWS))
+        local_asset_evidence, design_freshness_evidence, list(VIEWS),
+        hero_visual_evidence=hero_visual_evidence,
+        image_evidence_review=image_evidence_review)
     packet["factor_review_packet"]=factor_review_packet
     derived_signals["factor_review_packet_summary"]={
         "image_quality_review_eligible_assets":factor_review_packet["image_quality"]["human_review_eligible_asset_count"],
@@ -458,6 +464,7 @@ def main():
     packet["interaction_evidence"]=interaction_evidence
     packet["derived_visual_signals"]=derived_signals
     write_json(args.output.parent/"factor-review-packet.json",factor_review_packet)
+    write_json(args.output.parent/"image-evidence-review.json",image_evidence_review)
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
     original_prompt=adapter._cue_prompt
     def v10_text_only_prompt():
