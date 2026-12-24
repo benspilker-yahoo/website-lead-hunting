@@ -85,7 +85,8 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
                     "area_percent": round(area_pct, 2), "src": str(item.get("src") or item.get("url") or "")[:300],
                     "alt": str(item.get("alt") or "")[:180],
                     "natural_dimensions_px": {"width": int(item.get("naturalWidth") or 0),
-                                              "height": int(item.get("naturalHeight") or 0)}})
+                                              "height": int(item.get("naturalHeight") or 0)},
+                    "source_load_state": ("loaded" if kind == "img" and int(item.get("naturalWidth") or 0) > 0 and int(item.get("naturalHeight") or 0) > 0 else "broken_or_unavailable" if kind == "img" else "css_background_not_individually_load_verified")})
     candidates.sort(key=lambda x: (x["viewport"] != "desktop", -x["area_percent"]))
     if not candidates:
         return {"status": "no_hero_media_detected", "business_name": business_name,
@@ -105,6 +106,11 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
     crop_dir.mkdir(parents=True, exist_ok=True)
     for number, candidate in enumerate(selected, 1):
         viewport = candidate["viewport"]
+        if candidate.get("kind") == "img" and candidate.get("source_load_state") == "broken_or_unavailable":
+            candidate["capture_status"] = "source_not_loaded"
+            candidate["caption_status"] = "not_attempted_broken_source"
+            results.append(candidate)
+            continue
         shot_path = screenshots / f"{viewport}_top.jpg"
         if not shot_path.is_file():
             candidate["capture_status"] = "top_screenshot_missing"
@@ -151,6 +157,7 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
         candidate["capture_status"] = "complete"
         results.append(candidate)
     completed = [x for x in results if x.get("capture_status") == "complete"]
+    broken_hero = [x for x in results if x.get("capture_status") == "source_not_loaded"]
     captions_ok = any(x.get("caption_status") in {"complete", "partial"} for x in completed)
     text_lines = [
         f"{x['viewport']} {x['kind']} hero ({x['area_percent']}% of viewport); "
@@ -160,8 +167,10 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
         __import__("json").dumps(x.get("captions") or [], ensure_ascii=False)
         for x in completed
     ]
-    return {"status": "captioned" if captions_ok else "captions_incomplete" if completed else "capture_incomplete",
+    status = "captioned" if captions_ok else "broken_hero_media" if broken_hero and not completed else "captions_incomplete" if completed else "capture_incomplete"
+    return {"status": status,
         "business_name": business_name, "candidate_count": len(candidates), "images": results,
+        "broken_hero_media": [{"viewport": x["viewport"], "src": x.get("src"), "alt": x.get("alt"), "natural_dimensions_px": x.get("natural_dimensions_px")} for x in broken_hero],
         "text_evidence": "\n".join(text_lines)[:7000],
         "captioner": {"model": MODEL_ID, "status": captioner_status, "execution": "local_cpu",
                       "image_bytes_sent_to_nim": False},
