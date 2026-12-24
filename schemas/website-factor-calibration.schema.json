@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Website factor calibration annotation",
+  "type": "object",
+  "required": [
+    "site_id",
+    "factor",
+    "reviewers",
+    "adjudicated_severity",
+    "evidence",
+    "adjudication_rationale"
+  ],
+  "properties": {
+    "site_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "site_group": {
+      "type": "string"
+    },
+    "split": {
+      "enum": [
+        "train",
+        "validation",
+        "holdout"
+      ]
+    },
+    "factor": {
+      "enum": [
+        "hero_imagery",
+        "image_quality",
+        "design_freshness",
+        "readability",
+        "layout_mobile",
+        "broken_images",
+        "interactions"
+      ]
+    },
+    "reviewers": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "reviewer_id",
+          "severity",
+          "rationale"
+        ],
+        "properties": {
+          "reviewer_id": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "none",
+              "minor",
+              "moderate",
+              "severe",
+              "unassessable",
+              "not_applicable"
+            ]
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "adjudicated_severity": {
+      "enum": [
+        "none",
+        "minor",
+        "moderate",
+        "severe",
+        "unassessable",
+        "not_applicable"
+      ]
+    },
+    "adjudication_rationale": {
+      "type": "string"
+    },
+    "model_severity": {
+      "enum": [
+        "none",
+        "minor",
+        "moderate",
+        "severe",
+        "unassessable",
+        "not_applicable",
+        null
+      ]
+    },
+    "model_evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "reference",
+          "note"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "viewport": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "reviewed_at": {
+      "type": "string"
+    }
+  }
+}
