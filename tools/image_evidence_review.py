@@ -25,7 +25,7 @@ def build_image_evidence_review(hero_visual_evidence: dict,
     local_image_asset_evidence = local_image_asset_evidence or {}
     business_context = business_context or {}
     service_terms = [str(x).strip() for x in business_context.get("service_terms") or [] if str(x).strip()]
-    context_tokens = _tokens(" ".join(service_terms))
+    context_tokens = _tokens(" ".join(service_terms)) - {"home","about","us","services","service","portfolio","reviews","review","contact","free","estimate","privacy","policy","legal","notice","site","map","more","in","and","the"}
     hero_by_viewport = {}
     hero_items = hero_visual_evidence.get("images") or []
     for viewport in ("desktop", "mobile"):
