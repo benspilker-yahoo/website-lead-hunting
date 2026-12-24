@@ -19,9 +19,13 @@ def _ratio(value: dict) -> float:
 
 
 def build_image_evidence_review(hero_visual_evidence: dict,
-                                 local_image_asset_evidence: dict) -> dict:
+                                 local_image_asset_evidence: dict,
+                                 business_context: dict | None = None) -> dict:
     hero_visual_evidence = hero_visual_evidence or {}
     local_image_asset_evidence = local_image_asset_evidence or {}
+    business_context = business_context or {}
+    service_terms = [str(x).strip() for x in business_context.get("service_terms") or [] if str(x).strip()]
+    context_tokens = _tokens(" ".join(service_terms))
     hero_by_viewport = {}
     hero_items = hero_visual_evidence.get("images") or []
     for viewport in ("desktop", "mobile"):
@@ -47,6 +51,7 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             "rendered_crop_dimensions_px": item.get("rendered_crop_dimensions_px"),
             "caption_status": item.get("caption_status", "unavailable"),
             "local_captions": caption_text,
+            "captions_by_region": [{"region": x.get("region", "unknown"), "caption": str(x.get("caption") or "").strip()} for x in captions],
             "ocr_status": (item.get("ocr") or {}).get("status", "unavailable"),
             "ocr_text": (item.get("ocr") or {}).get("text", ""),
             "ocr_word_box_area_percent": (item.get("ocr") or {}).get("word_box_area_percent"),
@@ -54,6 +59,21 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             "semantic_interpretation": "caption_evidence_for_review_only",
             "evidence_limit": "Local image captions are fallible observations; they do not independently establish relevance, stock-photo status, or aesthetic quality.",
         }
+        caption_tokens = _tokens(" ".join(caption_text))
+        matched = sorted(caption_tokens & context_tokens)
+        concrete_caption = any(len(_tokens(x)) >= 3 for x in caption_text)
+        if matched:
+            relevance_state = "service_context_alignment_detected"
+        elif concrete_caption and context_tokens:
+            relevance_state = "no_direct_service_term_match_requires_review"
+        else:
+            relevance_state = "insufficient_semantic_evidence"
+        hero_by_viewport[viewport]["service_relevance_evidence"] = {
+            "state": relevance_state, "matched_context_terms": matched,
+            "service_context_terms": service_terms[:40],
+            "caption_tokens": sorted(caption_tokens)[:60],
+            "interpretation_limit": "Lexical alignment is a traceable relevance cue, not a semantic classifier or factor severity."}
+
 
     desktop_tokens = _tokens(" ".join(hero_by_viewport["desktop"].get("local_captions") or []))
     mobile_tokens = _tokens(" ".join(hero_by_viewport["mobile"].get("local_captions") or []))
@@ -95,6 +115,13 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             flags.append("relative_sharpness_outlier")
         if not nw or not nh:
             flags.append("natural_dimensions_unavailable")
+        resolution_state = ("dimensions_unavailable" if not (nw and nh and w and h) else
+            "source_meets_rendered_pixel_dimensions" if max_upscale <= 1.0 else
+            "minor_upscale_1_00_to_1_25x" if max_upscale <= 1.25 else
+            "material_upscale_1_25_to_1_80x" if max_upscale <= 1.8 else "large_upscale_over_1_80x")
+        rendered_ratio = (w / h) if w and h else None
+        source_ratio = (nw / nh) if nw and nh else None
+        aspect_delta = abs(rendered_ratio - source_ratio) / max(0.01, source_ratio) if rendered_ratio and source_ratio else None
         quality_assets.append({
             "asset_id": asset.get("asset_id"),
             "local_file": asset.get("local_file"),
@@ -107,6 +134,13 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             "upscale_ratio": upscale,
             "technical_measurements": cv,
             "technical_review_flags": flags,
+            "technical_criteria": {
+                "source_resolution_state": resolution_state,
+                "source_to_rendered_aspect_ratio_delta": round(aspect_delta, 4) if aspect_delta is not None else None,
+                "aspect_ratio_review_flag": bool(aspect_delta is not None and aspect_delta > 0.12),
+                "sharpness_state": "relative_outlier_candidate" if "relative_sharpness_outlier" in flags else "not_flagged_by_relative_screen",
+                "measurement_completeness": "complete" if nw and nh and w and h and cv else "partial",
+                "severity_assigned": False},
             "semantic_subject_evidence": asset.get("semantic_subject_evidence") or {},
             "aesthetic_screening": asset.get("aesthetic_screening") or {},
             "factor_severity": None,
@@ -128,8 +162,15 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             "technical_measurement_coverage": round(sum(bool(x["technical_measurements"]) for x in content_assets) / max(1, len(content_assets)), 3),
             "site_median_sharpness_proxy": round(site_median, 2) if site_median is not None else None,
             "assets": quality_assets,
-            "calibration_status": "not_calibrated",
-            "interpretation": "Resolution, upscaling and CV metrics are traceable technical observations. Flags are not factor severities and do not establish aesthetic quality or semantic relevance.",
+            "technical_criteria_version": "image-technical-screen-v1",
+            "technical_criteria": {
+                "source_resolution": {"adequate": "source dimensions meet or exceed rendered CSS pixel dimensions", "minor_upscale": "greater than 1.00x and at most 1.25x", "material_upscale": "greater than 1.25x and at most 1.80x", "large_upscale": "greater than 1.80x"},
+                "aspect_ratio": "flag only when source-to-rendered aspect-ratio delta exceeds 12%; object-fit cover/cropping is not automatically distortion",
+                "sharpness": "relative outlier is a review prompt only; no universal Laplacian cutoff and no blur conclusion from one proxy",
+                "aesthetics": "not inferred from brightness, saturation, edge density, or resolution"},
+            "calibration_status": "technical_screen_v1_provisional_requires_human_reference_validation",
+            "human_reference_labels_required": True,
+            "interpretation": "The versioned criteria classify measurable technical conditions only. They are not v25 severity levels or score thresholds. Aesthetics and semantic relevance remain separate; human-labeled reference assets are required before calling this calibrated for overall image quality.",
         },
         "privacy": {
             "image_processing": "local_only",
