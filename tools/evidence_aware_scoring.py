@@ -53,7 +53,7 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
 
         readability = factors.get("readability")
         if readability and readability.get("state") == "assessed":
-            expected = classify_readability_severity(cue_answers)
+            expected = classify_readability_severity(cue_answers, cue_evidence)
             positive = [key for key in READABILITY_CUES
                         if str(cue_answers.get(key, "")).strip().casefold() == "yes"]
             unsupported = [key for key in positive

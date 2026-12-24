@@ -16,16 +16,39 @@ class ReadabilitySeverityTests(unittest.TestCase):
         answers["bottom_dark_text_legibility"] = "yes"
         self.assertEqual(classify_readability_severity(answers), "minor")
 
-    def test_recurring_prominent_sections_are_moderate(self):
+    def test_duplicate_footer_views_do_not_count_as_recurring_prominent_sections(self):
         answers = self.answers()
-        answers["low_contrast_text"] = "yes"
         answers["recurring_readability_problem"] = "yes"
-        self.assertEqual(classify_readability_severity(answers), "moderate")
+        evidence = {"recurring_readability_problem":
+                    "Affected sections: footer; legal links; desktop and mobile footer crops show the same text. Impact: localized."}
+        self.assertEqual(classify_readability_severity(answers, evidence), "minor")
 
-    def test_primary_content_substantially_unreadable_is_severe(self):
+    def test_two_distinct_prominent_sections_are_moderate(self):
+        answers = self.answers()
+        answers["recurring_readability_problem"] = "yes"
+        evidence = {"recurring_readability_problem":
+                    "Affected sections: hero; services; Impact: repeated contrast problems slow reading."}
+        self.assertEqual(classify_readability_severity(answers, evidence), "moderate")
+
+    def test_one_material_prominent_section_is_moderate(self):
+        answers = self.answers()
+        answers["prominent_content_readability_problem"] = "yes"
+        evidence = {"prominent_content_readability_problem":
+                    "Affected section: main_contact; Impact: key phone and inquiry instructions are difficult to read."}
+        self.assertEqual(classify_readability_severity(answers, evidence), "moderate")
+
+    def test_severe_requires_primary_content_and_impact_tags(self):
         answers = self.answers()
         answers["primary_content_substantially_unreadable"] = "yes"
-        self.assertEqual(classify_readability_severity(answers), "severe")
+        evidence = {"primary_content_substantially_unreadable":
+                    "Primary content: main heading and service description. Impact: users cannot understand the main offer."}
+        self.assertEqual(classify_readability_severity(answers, evidence), "severe")
+
+    def test_unscoped_primary_claim_does_not_escalate_to_severe(self):
+        answers = self.answers()
+        answers["primary_content_substantially_unreadable"] = "yes"
+        evidence = {"primary_content_substantially_unreadable": "Some text is hard to read."}
+        self.assertEqual(classify_readability_severity(answers, evidence), "minor")
 
     def test_unknown_only_evidence_remains_uncertain(self):
         answers = self.answers("not_visible")
