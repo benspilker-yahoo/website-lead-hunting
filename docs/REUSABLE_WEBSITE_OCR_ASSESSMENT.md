@@ -113,7 +113,7 @@ The evidence gate reconciles the model's readability severity to this scope-base
 
 Each assessment now emits `image-evidence-review.json` and includes the same evidence in `factor-review-packet.json`:
 
-- Hero candidates are reported separately for desktop and mobile, with rendered area/box, source and alt text, locally generated captions, OCR text/coverage, and crop references.
+- Hero candidates are reported separately for desktop and mobile, with rendered area/box, source and alt text, locally generated whole-image and overlapping left/right panel captions for landscape banners, OCR text/coverage, and crop references.
 - Desktop/mobile caption overlap is a consistency diagnostic only. It does not treat caption disagreement as proof of a bad hero because responsive art direction and caption-model variance can explain differences.
 - Full-resolution local image assets are inventoried with natural/rendered dimensions, upscaling ratios, CV measurements, semantic caption evidence, and separate aesthetic descriptors.
 - Technical flags (for example, substantial upscaling or a relative sharpness outlier) are review prompts, not factor severities. Utility glyphs are distinguished from content-image candidates.
