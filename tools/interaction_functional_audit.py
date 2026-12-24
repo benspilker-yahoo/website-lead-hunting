@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Safely verify a bounded subset of desktop/mobile interactions.
+
+Only same-origin HTTP GET destinations and reversible disclosure controls are
+tested. Forms are never submitted; external, destructive, payment, download,
+and ambiguous controls are skipped and explicitly reported.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+
+from nine_site_twelve_view_adapter import safe_http_url
+
+UNSAFE_WORDS = re.compile(r"delete|remove|purchase|checkout|pay|buy|order|submit|send|unsubscribe|cancel", re.I)
+
+
+def safe_same_origin_target(base_url: str, href: str) -> str | None:
+    if not href or str(href).strip().startswith(("#", "javascript:", "mailto:", "tel:")):
+        return None
+    try:
+        base = urlsplit(safe_http_url(base_url))
+        target = urlsplit(safe_http_url(urljoin(base_url, str(href))))
+    except Exception:
+        return None
+    if target.scheme not in {"http", "https"} or target.netloc.casefold() != base.netloc.casefold():
+        return None
+    if target.username or target.password:
+        return None
+    return target.geturl()
+
+
+def safe_disclosure_control(tag: str, role: str | None, form_owner: bool,
+                            button_type: str | None, aria_expanded: str | None,
+                            aria_controls: str | None, name: str) -> bool:
+    if form_owner or UNSAFE_WORDS.search(name or ""):
+        return False
+    tag = (tag or "").casefold()
+    role = (role or "").casefold()
+    if tag == "summary":
+        return True
+    if tag == "button" and (button_type or "submit").casefold() != "button":
+        return False
+    return tag in {"button", "div", "span"} or role == "button" and bool(aria_controls) if (
+        (tag == "summary") or (aria_expanded in {"true", "false"} and bool(aria_controls))
+    ) else False
+
+
+def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: int) -> dict:
+    context = browser.new_context(viewport={"width": width, "height": height})
+    page = context.new_page()
+    def guard_request(route):
+        request_url = route.request.url
+        if request_url.startswith(("http://", "https://")):
+            try:
+                safe_http_url(request_url)
+                route.continue_()
+            except Exception:
+                route.abort("blockedbyclient")
+        else:
+            route.continue_()
+    page.route("**/*", guard_request)
+    failures = []
+    page.on("requestfailed", lambda req: failures.append({"url": req.url[:220], "failure": str(req.failure)[:120]}))
+    initial = page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+    page.wait_for_timeout(700)
+    inventory = page.evaluate("""() => [...document.querySelectorAll('a,button,input,select,textarea,[role="button"],[role="link"],summary')]
+      .filter(e => { const r=e.getBoundingClientRect(),s=getComputedStyle(e); return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'; })
+      .slice(0,250).map((e,index) => ({index,tag:e.tagName.toLowerCase(),role:e.getAttribute('role'),
+        name:(e.getAttribute('aria-label')||e.innerText||e.value||e.title||'').trim().replace(/\\s+/g,' ').slice(0,100),
+        href:e.getAttribute('href'),download:e.hasAttribute('download'),target:e.getAttribute('target'),
+        form_owner:!!e.form,button_type:e.tagName==='BUTTON'?(e.getAttribute('type')||'submit'):null,
+        aria_expanded:e.getAttribute('aria-expanded'),aria_controls:e.getAttribute('aria-controls'),
+        details_open:e.tagName==='SUMMARY'?!!e.parentElement.open:null}));""")
+    origin = urlsplit(url)
+    route_results = []
+    seen = set()
+    for item in inventory:
+        if item["tag"] != "a":
+            continue
+        target = safe_same_origin_target(url, item.get("href") or "")
+        if item.get("download") or item.get("target") == "_blank" or not target or target in seen:
+            continue
+        seen.add(target)
+        try:
+            response = page.request.get(target, timeout=timeout, max_redirects=0)
+            location = response.headers.get("location")
+            redirect_target = safe_same_origin_target(target, location) if location else None
+            route_results.append({"name": item["name"], "href": target,
+                "http_status": response.status, "reachable": 200 <= response.status < 400,
+                "redirect_location": location, "redirect_same_origin": bool(redirect_target),
+                "verification": "same_origin_get_probe_not_click"})
+        except Exception as exc:
+            route_results.append({"name": item["name"], "href": target,
+                "reachable": False, "error_type": type(exc).__name__,
+                "verification": "same_origin_get_probe_not_click"})
+    toggles = []
+    locators = page.locator('button[aria-expanded][aria-controls], [role="button"][aria-expanded][aria-controls], details > summary')
+    count = min(locators.count(), 40)
+    for index in range(count):
+        locator = locators.nth(index)
+        try:
+            before = locator.get_attribute("aria-expanded")
+            tag = locator.evaluate("(e)=>e.tagName.toLowerCase()")
+            name = (locator.inner_text() or locator.get_attribute("aria-label") or "").strip()[:100]
+            form_owner = locator.evaluate("(e)=>!!e.form")
+            button_type = locator.get_attribute("type") or ("submit" if tag == "button" else None)
+            controls = locator.get_attribute("aria-controls")
+            if not safe_disclosure_control(tag, locator.get_attribute("role"), form_owner,
+                                           button_type, before, controls, name):
+                toggles.append({"name": name, "status": "skipped_unsafe_or_ambiguous"})
+                continue
+            locator.click(timeout=2500)
+            after = locator.get_attribute("aria-expanded")
+            if tag == "summary":
+                after = locator.evaluate("(e)=>String(!!e.parentElement.open)")
+            changed = after != before
+            toggles.append({"name": name, "status": "state_changed" if changed else "no_observed_state_change",
+                            "before": before, "after": after, "restored": False})
+            if changed:
+                locator.click(timeout=2500)
+                restored = locator.get_attribute("aria-expanded")
+                if tag == "summary":
+                    restored = locator.evaluate("(e)=>String(!!e.parentElement.open)")
+                toggles[-1]["restored"] = restored == before
+        except Exception as exc:
+            toggles.append({"status": "test_error", "error_type": type(exc).__name__})
+    context.close()
+    tested_routes = len(route_results)
+    successful_routes = sum(1 for x in route_results if x.get("reachable"))
+    tested_toggles = sum(1 for x in toggles if x.get("status") in {"state_changed", "no_observed_state_change"})
+    return {
+        "viewport": {"name": name, "width": width, "height": height},
+        "initial_http_status": initial.status if initial else None,
+        "control_inventory_count": len(inventory),
+        "same_origin_route_probes": route_results,
+        "route_probe_count": tested_routes,
+        "route_probe_success_count": successful_routes,
+        "disclosure_toggle_tests": toggles,
+        "disclosure_toggle_test_count": tested_toggles,
+        "controls_activated": tested_toggles > 0,
+        "forms_submitted": False,
+        "request_failures": failures[:30],
+    }
+
+
+def run_audit(url: str, timeout: int = 45000) -> dict:
+    safe_url = safe_http_url(url)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            views = [_audit_view(browser, "desktop", 1440, 900, safe_url, timeout),
+                     _audit_view(browser, "mobile", 390, 844, safe_url, timeout)]
+        finally:
+            browser.close()
+    route_count = sum(x["route_probe_count"] for x in views)
+    route_success = sum(x["route_probe_success_count"] for x in views)
+    toggle_count = sum(x["disclosure_toggle_test_count"] for x in views)
+    skipped = sum(sum(1 for item in x["disclosure_toggle_tests"]
+                      if item.get("status") == "skipped_unsafe_or_ambiguous") for x in views)
+    return {
+        "schema_version": "safe-functional-interaction-audit-v1",
+        "url": safe_url,
+        "mode": "desktop_mobile_same_origin_get_and_reversible_disclosure_checks",
+        "actions_performed": ["page load", "same-origin HTTP GET route probes",
+                              "reversible aria-expanded/details disclosure checks"],
+        "controls_activated": toggle_count > 0,
+        "forms_submitted": False,
+        "destructive_actions_attempted": False,
+        "viewports": views,
+        "summary": {
+            "same_origin_route_probe_count": route_count,
+            "same_origin_route_probe_success_count": route_success,
+            "same_origin_route_probe_failure_count": route_count - route_success,
+            "disclosure_toggle_test_count": toggle_count,
+            "disclosure_toggle_skipped_count": skipped,
+            "forms_submitted": False,
+            "factor_severity_assigned": False,
+            "unverified_controls_remain": True,
+        },
+        "interpretation_limit": "GET route probes verify same-origin destination responses, not click handlers. Reversible disclosure checks verify only the tested toggle state. Forms, external links, submit buttons, payments, destructive actions and ambiguous controls are not activated; this artifact does not assign interaction severity.",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    result = run_audit(args.url)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    print(json.dumps({"status": "completed", "summary": result["summary"],
+                      "forms_submitted": False, "factor_severity_assigned": False}, indent=2))
+
+
+if __name__ == "__main__":
+    main()
