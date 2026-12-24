@@ -30,6 +30,8 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
 
     def test_runner_preserves_twelve_view_and_text_only_contract(self):
         source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("if crop.size == 0:", source)
+        self.assertIn('"status":"not_measurable"', source)
         self.assertIn("Twelve-view evidence coverage failed", source)
         self.assertIn('"image_payloads_sent_to_nim":False', source)
         self.assertIn('"evidence_mode":"ocr_dom_cv_text_only"', source)
