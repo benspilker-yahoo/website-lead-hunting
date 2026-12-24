@@ -50,3 +50,5 @@ if __name__=="__main__":unittest.main()
 # CI rerun after correcting PYTHONPATH in the isolated workflow.
 
 # Re-run CI against the finalized ledger provenance and site-scoped report schema.
+
+# Confirm the final provenance-only updates remain covered by the isolated CI job.
