@@ -928,8 +928,8 @@ def main():
         for factor,answer in (response.get("answers") or {}).items():
             choice=answer.get("choice")
             factor_assessments[factor]={
-                "state":"uncertain" if choice=="uncertain" else "assessed",
-                "severity":None if choice=="uncertain" else choice,
+                "state":"not_applicable" if choice=="not_applicable" else "uncertain" if choice=="uncertain" else "assessed",
+                "severity":None if choice in {"uncertain","not_applicable"} else choice,
                 "source":"screenshots",
                 "evidence":str(answer.get("evidence") or "No evidence note returned."),
                 "evidence_mode":"ocr_dom_cv_text_only",
