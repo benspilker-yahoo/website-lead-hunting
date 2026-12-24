@@ -36,22 +36,32 @@ def derive_visual_signals(screenshot_dir,packet):
         box=bg.get("box") or {}
         with Image.open(screenshot_dir/"desktop_top.jpg") as source:
             image=np.asarray(source.convert("RGB"))
-        x=max(0,int(box.get("x") or 0)); y=max(0,int(box.get("y") or 0))
-        w=max(1,min(image.shape[1]-x,int(box.get("width") or 1)))
-        h=max(1,min(image.shape[0]-y,int(box.get("height") or 1)))
+        # DOM boxes are document/viewport coordinates and may not overlap the
+        # captured top screenshot (for example, a background begins below the fold).
+        # Clip the region to the actual screenshot bounds before measuring it.
+        image_h,image_w=image.shape[:2]
+        x=max(0,min(image_w,int(box.get("x") or 0)))
+        y=max(0,min(image_h,int(box.get("y") or 0)))
+        w=max(0,min(image_w-x,int(box.get("width") or 0)))
+        h=max(0,min(image_h-y,int(box.get("height") or 0)))
         crop=image[y:y+h,x:x+w]
-        quantized=(crop//16).astype(np.uint8)
-        _,counts=np.unique(quantized.reshape(-1,3),axis=0,return_counts=True)
-        dominant=float(counts.max()/max(1,counts.sum()))
-        gray=cv2.cvtColor(crop,cv2.COLOR_RGB2GRAY)
-        edge=float(np.mean(cv2.Canny(gray,70,150)>0))
-        flat=dominant>=0.80 and edge<=0.03
-        signals["hero_render"]={"css_background_image_present":True,"visible_box_px":[x,y,w,h],
-            "dominant_16_level_color_share":round(dominant,4),"edge_density":round(edge,4),
-            "visually_flat_color_panel":flat,
-            "evidence":("The large CSS background region renders as a nearly uniform color panel, not discernible hero photography: "
-                +str(round(dominant*100,1))+"% of quantized pixels share one color; edge density "+str(round(edge*100,2))+"%.")
-                if flat else "The rendered background region has sufficient pixel variation that flat-color classification was not triggered."}
+        if crop.size == 0:
+            signals["hero_render"]={"status":"not_measurable","css_background_image_present":True,
+                "visible_box_px":[x,y,w,h],"visually_flat_color_panel":None,
+                "evidence":"The large CSS background region's DOM bounds do not overlap desktop_top screenshot pixels; hero flatness was not inferred."}
+        else:
+            quantized=(crop//16).astype(np.uint8)
+            _,counts=np.unique(quantized.reshape(-1,3),axis=0,return_counts=True)
+            dominant=float(counts.max()/max(1,counts.sum()))
+            gray=cv2.cvtColor(crop,cv2.COLOR_RGB2GRAY)
+            edge=float(np.mean(cv2.Canny(gray,70,150)>0))
+            flat=dominant>=0.80 and edge<=0.03
+            signals["hero_render"]={"status":"measured","css_background_image_present":True,"visible_box_px":[x,y,w,h],
+                "dominant_16_level_color_share":round(dominant,4),"edge_density":round(edge,4),
+                "visually_flat_color_panel":flat,
+                "evidence":("The large CSS background region renders as a nearly uniform color panel, not discernible hero photography: "
+                    +str(round(dominant*100,1))+"% of quantized pixels share one color; edge density "+str(round(edge*100,2))+"%.")
+                    if flat else "The rendered background region has sufficient pixel variation that flat-color classification was not triggered.")}
     headings=desktop.get("headings") or []
     hero_heading=next((str(item.get("text") or "").strip() for item in headings
                        if str(item.get("tag") or "").casefold()=="h1" and str(item.get("text") or "").strip()),"")
