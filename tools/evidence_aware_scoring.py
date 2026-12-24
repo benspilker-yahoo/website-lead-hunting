@@ -56,7 +56,15 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
         cue_evidence = replicate.get("cue_evidence") or {}
 
         if interaction_evidence is not None:
-            factors["interactions"] = dict(interaction_evidence)
+            model_interaction = dict(factors.get("interactions") or {})
+            functional_detail = str(interaction_evidence.get("evidence") or "").strip()
+            model_detail = str(model_interaction.get("evidence") or "").strip()
+            merged = dict(interaction_evidence)
+            merged.update(model_interaction)
+            merged["functional_evidence"] = interaction_evidence.get("functional_outcomes") or model_interaction.get("functional_evidence") or {}
+            if functional_detail and functional_detail not in model_detail:
+                merged["evidence"] = (model_detail + " " + functional_detail).strip()[:2400]
+            factors["interactions"] = merged
         interaction = factors.get("interactions")
         if interaction and interaction.get("state") == "not_applicable" and not (
             interaction.get("not_applicable_eligible") is True
