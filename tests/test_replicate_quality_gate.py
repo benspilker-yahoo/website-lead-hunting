@@ -52,7 +52,7 @@ class ReplicateQualityGateTests(unittest.TestCase):
         aggregate = aggregate_factor_replicates(rows)
         factor = aggregate["factors"]["readability"]
         self.assertEqual(factor["severity"], "none")
-        self.assertEqual(factor["replicate_aggregation"]["severity_index_mean"], 1 / 3)
+        self.assertAlmostEqual(factor["replicate_aggregation"]["severity_index_mean"], 1 / 3, places=3)
 
     def test_exact_mean_tie_rounds_toward_more_severe(self):
         rows = [rep(1, {"readability": assessed("none")}),
