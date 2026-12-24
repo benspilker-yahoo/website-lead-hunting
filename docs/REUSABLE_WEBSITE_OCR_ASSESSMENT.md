@@ -65,3 +65,24 @@ Calibration is a separate next stage: create a human-reviewed reference set span
 ## Pilot and cohort policy
 
 Lawson remains the first validation target. The runner itself accepts arbitrary public websites, but this implementation does not automatically launch the nine-site cohort. Validate baseline-versus-enriched evidence, factor-level changes, uncertainty, and repeatability on Lawson before cohort use.
+
+
+## Human calibration subsystem
+
+Calibration assets are versioned in the repository:
+- docs/calibration/WEBSITE_FACTOR_CALIBRATION_RUBRIC.md: seven factor definitions, severity anchors, evidence rules, and proposed acceptance criteria.
+- schemas/website-factor-calibration.schema.json: structured annotation contract with independent reviewer labels, adjudication, model output, and evidence references.
+- data/calibration/annotations.example.jsonl: illustrative example only; not counted as a labeled reference.
+- tools/website_factor_calibration.py: reports per-factor sample coverage, reviewer unanimity, model exact/adjacent agreement, false-clean rate, class counts, and confusion matrices.
+
+Run the calibration report after collecting adjudicated annotations:
+
+```bash
+python tools/website_factor_calibration.py \
+  --annotations data/calibration/annotations.jsonl \
+  --output artifacts/calibration/report.json
+```
+
+The tool defaults to 20 distinct sites per factor, at least 5 examples in each observed severity class, two independent reviewers per item, reviewer unanimity of 0.80, exact model agreement of 0.75, adjacent agreement of 0.90, and false-clean rate no greater than 0.05. These are proposed gates requiring human approval. A candidate-ready report is not production certification and never modifies factor weights, evidence gates, or score eligibility.
+
+The Lawson run-19 artifact showed heading/text geometry but no semantic section elements. The design-freshness collector now derives a heading/body hierarchy sample from available measurements and reports vertical content-region proxies separately from actual semantic sections. These remain descriptive evidence, not design-age judgments.
