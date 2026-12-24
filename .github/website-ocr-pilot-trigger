@@ -75,3 +75,6 @@ Human-review and interaction reliability update: run the complete reusable asses
 
 
 Historical evidence reuse implementation: compile tools/historical_evidence_fallback.py; run tests/test_historical_evidence_fallback.py and the full reusable assessment suite; run Creative Stone single-site only with three baseline replicates; apply complete same-site NIM_SCORING_MASTER + NIM_HIGH_MEDIUM_CANDIDATES + prior high visual review evidence from data/historical-factor-evidence-v1.jsonl to resolve current gaps; preserve current strong measured factors, pinned v25 maps/weights/bands, source blob provenance, and report factor-level reuse; combine historical reference ledger for calibration comparison; do not generate or require human-visual-review-template.json; no image payloads to NIM; no nine-site cohort; do not modify historical source records or scoring thresholds.
+
+
+All Pro Septic historical High benchmark; https://www.allproseptic.com/; Fort Collins, Colorado; three independent baseline replicates; compare against NIM historical master score 100 with three passed, evidence-supported replicates; single-site validation only; preserve pinned v25 scoring, no image payloads to NIM, no nine-site cohort.
