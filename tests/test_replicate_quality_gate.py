@@ -82,6 +82,16 @@ class ReplicateQualityGateTests(unittest.TestCase):
         self.assertEqual(aggregate["factors"]["design_freshness"]["replicate_aggregation"]["valid_replicates"], [1, 2, 3, 4])
         self.assertEqual(aggregate["factors"]["readability"]["replicate_aggregation"]["valid_replicates"], [1, 2, 3])
 
+    def test_final_gate_reports_evidence_completeness_and_confidence(self):
+        rows = [rep(i, {"image_quality": uncertain()}) for i in range(1, 4)]
+        gate = build_replicate_quality_gate(rows)
+        from replicate_quality_gate import finalize_replicate_quality_gate
+        result = finalize_replicate_quality_gate(
+            gate, {"factors": {"image_quality": uncertain()}})
+        self.assertEqual(result["evidence_completeness"]["status"], "incomplete")
+        self.assertEqual(result["confidence"]["level"], "low")
+        self.assertFalse(result["evidence_completeness"]["scoring_eligible"])
+
     def test_missing_after_retry_does_not_become_clean(self):
         rows = [rep(1, {"interactions": assessed("minor")}),
                 rep(2, {"interactions": uncertain()}),
