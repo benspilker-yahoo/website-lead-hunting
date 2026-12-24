@@ -334,7 +334,8 @@ def main():
     import nim_visual_cue_calibration_v10 as v10
     import nim_ocr_text_rubric_v1 as ocr_rubric
     import nim_text_evidence_adapter as adapter
-    from visual_factor_scoring import ASSESSMENT_VERSION
+    from visual_factor_scoring import ASSESSMENT_VERSION, normalize_and_score
+    from v25_scoring_adapter import score_with_v25_contract
     if ASSESSMENT_VERSION!="fixed-factors-v25": raise SystemExit("Unexpected scoring contract: "+ASSESSMENT_VERSION)
     key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
     if not key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
@@ -799,22 +800,21 @@ def main():
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
     identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in replicates)
-    # Coverage-adjusted diagnostic score. Uncertain factors are excluded from
-    # both numerator and denominator; they are never silently treated as zero.
-    factor_max={"hero_imagery":50,"image_quality":50,"design_freshness":60,"readability":50,
-                "layout_mobile":50,"broken_images":50,"interactions":10}
-    severity_points={"none":0,"minor":5,"moderate":25,"severe":50}
-    design_points={"none":0,"minor":5,"moderate":50,"severe":60}
-    interaction_points={"none":0,"minor":1,"moderate":5,"severe":10}
+    # Use the pinned fixed-factors-v25 scoring contract. OCR/DOM evidence
+    # gates decide whether a replicate is eligible; this adapter owns no weights.
+    v25_audit = dict(audit or {})
+    v25_audit["hero_media"] = v25_audit.get("hero_media") or record.get("hero_media") or {}
+    v25_audit["signals"] = v25_audit.get("signals") or record.get("signals") or {}
+    v25_audit["mobile_layout_overflow"] = v25_audit.get("mobile_layout_overflow") or derived_signals.get("mobile_layout_overflow") or {}
     replicate_scores=[]
     for item in replicates:
-        scoring=score_replicate(item,factor_max,severity_points,design_points,interaction_points)
-        item["scoring"]={"method":"evidence_gated_partial_diagnostic_v2",**scoring}
-        replicate_scores.append({"replicate":item["replicate"],**scoring})
+        scoring=score_with_v25_contract(item,v25_audit,normalize_and_score)
+        item["scoring"]={"method":"fixed-factors-v25","evidence_mode":"ocr_dom_cv_text_only",**scoring}
+        replicate_scores.append({"replicate":item["replicate"],**{
+            key:value for key,value in scoring.items() if key!="v25_result"
+        }})
     valid_scores=[row["score"] for row in replicate_scores if row["score"] is not None]
-    valid_partial_scores=[row["partial_score"] for row in replicate_scores if row["partial_score"] is not None]
-    mean_score=round(sum(valid_scores)/len(valid_scores),1) if valid_scores else None
-    mean_partial_score=round(sum(valid_partial_scores)/len(valid_partial_scores),1) if valid_partial_scores else None
+    mean_score=round(sum(valid_scores)/len(valid_scores),1) if len(valid_scores)==len(replicate_scores) and valid_scores else None
     score_verdict=("high" if mean_score>=75 else "medium" if mean_score>=50 else "pass") if mean_score is not None else None
     from nim_feature_parity import build_question_parity
     reference_report=json.loads(args.reference_report.read_text(encoding="utf-8")) if args.reference_report else None
@@ -831,14 +831,14 @@ def main():
         "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
         "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),
-        "replicate_scores":replicate_scores,"score":mean_score,"partial_diagnostic_score":mean_partial_score,"verdict":score_verdict,"mean_score":mean_score,
-        "score_type":"evidence_gated_diagnostic_not_comparable_to_fixed_factors_v25",
-        "score_method":{"version":"evidence_gated_partial_diagnostic_v2",
-            "formula":"partial diagnostic = 100 * assessed severity points / maximum possible points for assessed factors; publish score only when all seven required factors have sufficient evidence",
-            "score_eligibility":"all seven factors must be assessed; not_applicable and uncertain factors block the aggregate score",
-            "partial_score":"retained for transparency only; not an overall site score or verdict",
-            "excluded":"uncertain/not_applicable factors are never treated as zero",
-            "factor_max_points":factor_max,"verdict_bands":{"pass":"0-49.9","medium":"50-74.9","high":"75-100"}},
+        "replicate_scores":replicate_scores,"score":mean_score,"verdict":score_verdict,"mean_score":mean_score,
+        "score_type":"fixed_factors_v25_scored_from_ocr_dom_evidence",
+        "score_method":{"version":"fixed-factors-v25",
+            "formula":"Pinned visual_factor_scoring.normalize_and_score; no locally redefined weights or severity points.",
+            "score_eligibility":"All seven factors must be evidence-eligible. Explicit interactions=not_applicable is permitted only when the audit confirms no safe controls exist; uncertain factors block scoring.",
+            "verdict_bands":{"pass":"0-49","medium":"50-74","high":"75-100"},
+            "calibration_status":"provisional_until_paired_vision_reference_validation",
+            "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9"},
         "assessment_status":"completed_scored" if mean_score is not None else "completed_unscored",
         "score_eligibility":{"eligible":mean_score is not None,"required_factor_count":7,
             "blocked_factors":sorted({name for row in replicate_scores for name in row["excluded_factors"]}),
@@ -863,16 +863,17 @@ def main():
     factor_names=sorted({name for item in replicates for name in item["factors"]})
     lines=["# Website — reusable OCR/DOM/CV text-only assessment","",
         f"- Status: **{report['assessment_status']}**",
-        f"- Coverage-adjusted diagnostic score: **{mean_score if mean_score is not None else 'unavailable'} / 100**",
+        f"- Fixed-factors-v25 score: **{mean_score if mean_score is not None else 'unavailable'} / 100**",
         f"- Verdict: **{score_verdict or 'unavailable'}**",
         f"- Scoring method: **{report['score_type']}**",
+        "- Calibration status: **provisional; paired vision-reference validation is still required**",
         f"- Replicates: **{len(replicates)}/{args.replicates}**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
         "- Image payloads sent to NIM: **No**",
         f"- Successful text-only NIM requests: **{len(REQUEST_LOG)}**",
         f"- OCR/CV capture views: **{len(VIEWS)} distinct views**",
         f"- Original cue inventory: **{question_parity['original_question_count']} questions**",
         f"- Answer coverage: **{question_parity['candidate_answer_coverage_percent']}%**",
-        "- Historical image-based score: **100 / 100 / 100**",
+        "- Historical image-based score: **Not available for this site**",
         "- Image-model question agreement: **Not measurable; historical per-cue answers unavailable**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
         "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
