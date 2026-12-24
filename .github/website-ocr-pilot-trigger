@@ -8,3 +8,5 @@ Pinned v25 scoring adapter integrated: delegate factor points, score adjustments
 
 Scoring report fix: use v25 adapter blocked_factors field in report aggregation; rerun validation.
 Stale regression assertion corrected to require the pinned fixed-factors-v25 scoring adapter, original scorer delegation, requested High/Medium/Pass thresholds, and preserved evidence gates; trigger full Lawson validation rerun.
+
+Interaction eligibility correction: existing controls remain uncertain until behavior is tested; only an empty desktop and mobile control inventory permits interactions N/A. Added evidence-only review packet for full-resolution image quality and six design-freshness dimensions; small unlabeled utility glyphs excluded from content-image review. Scoring weights/gates unchanged. Lawson validation requested.
