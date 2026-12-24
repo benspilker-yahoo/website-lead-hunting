@@ -16,3 +16,5 @@ Interaction eligibility test fixture correction: provide calibrated image-qualit
 Readability scope reconciliation and expanded read-only desktop/mobile keyboard/accessibility audit; preserve image-quality/design-freshness calibration abstentions and fixed v25 scoring contract. Lawson validation requested after commit f0369aa0c92ddba7820e9c361dfd701071a65672.
 
 Calibration validation now uses a deterministic 25% site-held-out partition; no same-site leakage between reference and validation partitions. Validate held-out thresholds and updated readability/interaction tests.
+
+Regression fixture updated to provide explicit clean readability evidence when isolating interaction N/A eligibility; run complete CI and Lawson validation against current code.
