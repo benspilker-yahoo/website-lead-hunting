@@ -62,6 +62,13 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
             merged = dict(interaction_evidence)
             merged.update(model_interaction)
             merged["functional_evidence"] = interaction_evidence.get("functional_outcomes") or model_interaction.get("functional_evidence") or {}
+            if interaction_evidence.get("state") == "not_applicable":
+                # The DOM inventory is authoritative for applicability; an LLM
+                # cannot make an empty control inventory applicable or vice versa.
+                merged["state"] = "not_applicable"
+                merged["severity"] = None
+                merged["not_applicable_eligible"] = interaction_evidence.get("not_applicable_eligible") is True
+                merged["functional_behavior_tested"] = interaction_evidence.get("functional_behavior_tested") is True
             if functional_detail and functional_detail not in model_detail:
                 merged["evidence"] = (model_detail + " " + functional_detail).strip()[:2400]
             factors["interactions"] = merged
