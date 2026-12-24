@@ -24,6 +24,17 @@ class ImageEvidenceReviewTests(unittest.TestCase):
         self.assertFalse(result["scoring"]["factor_severities_assigned"])
         self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"], "service_context_alignment_detected")
 
+    def test_semantically_identified_logo_is_not_treated_as_portfolio_photography(self):
+        asset = {"asset_id": "brand", "alt": "Company mark",
+                 "natural_dimensions_px": {"width": 508, "height": 200},
+                 "rendered_dimensions_px": {"width": 508, "height": 200},
+                 "upscale_ratio": {"width": 1.0, "height": 1.0},
+                 "technical_quality_screening": {"laplacian_variance_sharpness_proxy": 100},
+                 "semantic_subject_evidence": {"caption": "the logo for the company"}}
+        result = build_image_evidence_review({}, {"assets": [asset]})
+        self.assertFalse(result["image_quality"]["assets"][0]["review_eligible"])
+        self.assertEqual(result["image_quality"]["assets"][0]["role"], "utility_or_decorative_candidate")
+
     def test_cover_cropping_is_not_mislabeled_as_geometric_distortion(self):
         asset = {"asset_id": "crop", "alt": "project photo",
                  "natural_dimensions_px": {"width": 400, "height": 200},
