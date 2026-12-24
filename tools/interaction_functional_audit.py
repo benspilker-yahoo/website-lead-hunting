@@ -64,11 +64,16 @@ def safe_disclosure_control(tag: str, role: str | None, form_owner: bool,
 def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: int) -> dict:
     context = browser.new_context(viewport={"width": width, "height": height})
     page = context.new_page()
+    base_origin = urlsplit(url)
     def guard_request(route):
         request_url = route.request.url
         if request_url.startswith(("http://", "https://")):
             try:
                 safe_http_url(request_url)
+                request_origin = urlsplit(request_url)
+                if route.request.is_navigation_request and request_origin.netloc.casefold() != base_origin.netloc.casefold():
+                    route.abort("blockedbyclient")
+                    return
                 route.continue_()
             except Exception:
                 route.abort("blockedbyclient")
@@ -221,8 +226,9 @@ def run_audit(url: str, timeout: int = 45000) -> dict:
     return {
         "schema_version": "safe-functional-interaction-audit-v1",
         "url": safe_url,
-        "mode": "desktop_mobile_same_origin_get_and_reversible_disclosure_checks",
+        "mode": "desktop_mobile_bounded_same_origin_anchor_clicks_and_reversible_disclosures",
         "actions_performed": ["page load", "same-origin HTTP GET route probes",
+                              "bounded same-origin anchor click/navigation checks",
                               "reversible aria-expanded/details disclosure checks"],
         "controls_activated": toggle_count > 0 or any(v.get("same_origin_click_success_count", 0) > 0 for v in views),
         "forms_submitted": False,
@@ -234,6 +240,8 @@ def run_audit(url: str, timeout: int = 45000) -> dict:
             "same_origin_route_probe_failure_count": route_count - route_success,
             "disclosure_toggle_test_count": toggle_count,
             "disclosure_toggle_skipped_count": skipped,
+            "same_origin_click_test_count": sum(x.get("same_origin_click_test_count", 0) for x in views),
+            "same_origin_click_success_count": sum(x.get("same_origin_click_success_count", 0) for x in views),
             "forms_submitted": False,
             "factor_severity_assigned": False,
             "unverified_controls_remain": True,
