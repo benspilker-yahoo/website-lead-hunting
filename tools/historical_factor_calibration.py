@@ -43,6 +43,10 @@ def score_prediction(factor,assessment,mappings):
     table=mappings["design_freshness"] if factor=="design_freshness" else mappings["interactions"] if factor=="interactions" else mappings["default"]
     return table[severity],None
 
+def supported_point_values(factor,mappings):
+    table=mappings["design_freshness"] if factor=="design_freshness" else mappings["interactions"] if factor=="interactions" else mappings["default"]
+    return set(table.values())
+
 def summarize(pairs):
     if not pairs: return {"comparable_replicate_factor_pairs":0,"exact_point_agreement":None,"mean_absolute_point_error":None,"mean_signed_point_error":None}
     errors=[p["predicted_points"]-p["historical_points"] for p in pairs]
@@ -57,6 +61,19 @@ def analyze(report,history,mappings,holdout_fraction=.25):
     reference_sites,heldout_sites=split_sites(history,holdout_fraction)
     reps=report.get("replicates") or []
     factor_pairs={f:[] for f in FACTORS}; diagnostics=[]
+    historical_points={f:set() for f in FACTORS}
+    for row in history:
+        for rep in row.get("replicates",[]):
+            for factor,value in (rep.get("factor_points") or {}).items():
+                if factor in historical_points and isinstance(value,(int,float)): historical_points[factor].add(value)
+    mapping_compatibility={}
+    for factor in FACTORS:
+        supported=supported_point_values(factor,mappings)
+        observed=historical_points[factor]
+        unmatched=sorted(observed-supported)
+        mapping_compatibility[factor]={"status":"compatible" if not unmatched else "partial_compatibility" if observed&supported else "incompatible",
+            "observed_historical_point_values":sorted(observed),"supported_pinned_v25_severity_points":sorted(supported),
+            "historical_values_outside_pinned_map":unmatched}
     for rep in reps:
         rid=int(rep.get("replicate") or 0); factors=rep.get("factors") or {}
         hrep=next((x for x in (historical or {}).get("replicates",[]) if int(x.get("replicate") or 0)==rid),None)
@@ -66,7 +83,10 @@ def analyze(report,history,mappings,holdout_fraction=.25):
             rec={"site":site,"replicate":rid,"factor":factor,"assessment_state":assessment.get("state"),
                 "severity":assessment.get("severity"),"predicted_points":predicted,"historical_points":target,
                 "evidence":str(assessment.get("evidence") or "")[:700],"blocked_reason":blocked}
-            if predicted is not None and isinstance(target,(int,float)): factor_pairs[factor].append(rec)
+            if isinstance(target,(int,float)) and target not in supported_point_values(factor,mappings):
+                rec["blocked_reason"]="historical_target_outside_pinned_v25_factor_map"
+            if predicted is not None and isinstance(target,(int,float)) and target in supported_point_values(factor,mappings):
+                factor_pairs[factor].append(rec)
             if site and historical and (predicted is not None or target is not None): diagnostics.append(rec)
     summary={}
     for factor,pairs in factor_pairs.items():
@@ -84,7 +104,7 @@ def analyze(report,history,mappings,holdout_fraction=.25):
         "historical_dataset":{"site_count":len(history),"reference_site_count":len(reference_sites),"heldout_site_count":len(heldout_sites),
             "site_split":"deterministic SHA-256 by normalized domain","reference_sites":reference_sites,"heldout_sites":heldout_sites,
             "source_ledger_commit":next((r.get("source_ledger_commit") for r in history if r.get("source_ledger_commit")),None)},
-        "factor_metrics":summary,"site_factor_comparisons":diagnostics,
+        "factor_metrics":summary,"historical_mapping_compatibility":mapping_compatibility,"site_factor_comparisons":diagnostics,
         "limitations":["Historical point labels are preserved as targets; zero is a real target, not missing data.",
             "Unknown or evidence-ineligible new factors are withheld and excluded from point-agreement metrics.",
             "Historical replicate scores, adjustments, and aggregation policy are preserved but are not recomputed here.",
