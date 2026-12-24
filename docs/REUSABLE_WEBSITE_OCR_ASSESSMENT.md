@@ -144,3 +144,21 @@ The runner now builds `factor-evidence-bridge.json`-equivalent structured conten
 The first-viewport hero CV selector ranks only the visible intersection of candidate CSS backgrounds with the captured viewport. This prevents a larger below-the-fold background from displacing the actual hero and creating an empty crop.
 
 The bridge is evidence organization, not a classifier: it assigns no factor severity and changes no v25 weights, severity points, score bands, or score eligibility. Image-quality calibration remains an explicit gate; the system must not label uncalibrated sharpness proxies as proven blur or aesthetics. Interaction evidence continues to distinguish route probes from actual activated controls, and untested controls remain unverified. The runner writes the safe interaction audit before NIM so the model can cite its results; the workflow reuses that artifact rather than running a duplicate audit.
+
+
+## Targeted hero, image-quality, and interaction evidence v2
+
+The text-only fallback now carries explicit site-service context into hero review. Desktop and mobile hero captions are retained by region, and caption tokens are compared with service terms extracted from the page's headings and links. This is a transparent lexical evidence cue only: a match supports relevance review, while a mismatch triggers review rather than an automatic negative label. Responsive caption disagreement remains a diagnostic and is not treated as proof of a fragmented hero.
+
+Image review now emits the versioned `image-technical-screen-v1` protocol per content asset:
+- Source resolution is compared with rendered CSS pixel dimensions: at most 1.00x is source-adequate; greater than 1.00x through 1.25x is minor upscaling; greater than 1.25x through 1.80x is material; greater than 1.80x is large.
+- Source/rendered aspect-ratio delta above 12% is a review flag, not a defect conclusion; `object-fit: cover` and normal cropping are not automatically distortion.
+- Relative sharpness outliers remain review prompts only. There is no universal Laplacian cutoff, and no blur conclusion is made from a single proxy.
+- Brightness, saturation, edge density, and other aesthetic descriptors do not determine aesthetic quality.
+- Every measurement reports completeness, and no technical flag assigns a v25 factor severity.
+
+This is a provisional technical screening protocol, not yet calibrated for overall image quality. Human-labeled reference assets spanning sharp, mildly soft, visibly blurred, low-resolution/upscaled, distorted, and visually strong examples are still required to validate the criteria and any future quality interpretation. Do not change scoring weights or severity points to compensate for missing labels.
+
+The safe interaction audit now activates a bounded sample of up to eight unique, low-risk same-origin navigation anchors per viewport. It records the actual browser click result and verifies that navigation reaches the expected same-origin path. A navigation guard blocks top-level navigation to external origins during these tests. Forms are never submitted; links with unsafe action language, downloads, new-window targets, external destinations, and ambiguous controls are skipped. Existing reversible disclosure checks remain. Route GET probes and actual click tests are reported separately, and untested controls remain explicitly unverified. The audit still assigns no interaction severity.
+
+These changes only improve evidence collection and interpretation. The pinned v25 evaluator, factor weights, severity points, score bands, and score eligibility rules remain unchanged. The nine-site cohort remains paused pending validation.
