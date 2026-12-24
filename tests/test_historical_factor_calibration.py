@@ -46,3 +46,5 @@ class HistoricalCalibrationTests(unittest.TestCase):
   self.assertEqual(result["site"]["historical_score_aggregation"],"arithmetic_mean_rounded_half_up")
   self.assertFalse(result["production_scoring_changed"])
 if __name__=="__main__":unittest.main()
+
+# CI rerun after correcting PYTHONPATH in the isolated workflow.
