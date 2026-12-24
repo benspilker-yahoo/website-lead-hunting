@@ -429,7 +429,7 @@ def main():
     # Run the bounded safe interaction audit before NIM so the text-only
     # assessment receives observed behavior, not just a DOM control inventory.
     from interaction_functional_audit import (run_audit as run_safe_interaction_audit,
-        summarize_functional_interaction_evidence)
+        summarize_functional_interaction_evidence, validate_interaction_assessment)
     interaction_functional_audit=run_safe_interaction_audit(final_url)
     interaction_outcome_classification=summarize_functional_interaction_evidence(interaction_functional_audit)
     interaction_functional_audit["outcome_classification"]=interaction_outcome_classification
@@ -590,6 +590,10 @@ def main():
     def request_with_render_validation(request_key,state,assets):
         response=original_request(request_key,None,None)
         response["evidence_delivery_audit"]=dict(NIM_EVIDENCE_DELIVERY_AUDIT[-1]) if NIM_EVIDENCE_DELIVERY_AUDIT else {"bridge_present_in_actual_prompt":False}
+        response.setdefault("answers",{})
+        response["answers"]["interactions"]=validate_interaction_assessment(
+            response["answers"].get("interactions"),interaction_outcome_classification)
+        response["interaction_behavior_assessment"]=response["answers"]["interactions"]
         cue_answers=response.setdefault("cue_answers",{})
         cue_evidence=response.setdefault("cue_evidence",{})
         hero_text_packet=derived_signals.get("hero_visual_evidence") or {}
