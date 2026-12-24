@@ -1,0 +1,52 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from v25_scoring_adapter import score_with_v25_contract
+
+
+def factors():
+    return {
+        name: {"state": "assessed", "severity": "none", "evidence": f"Checked {name}", "source": "screenshots"}
+        for name in (
+            "hero_imagery", "image_quality", "design_freshness", "readability",
+            "layout_mobile", "broken_images", "interactions",
+        )
+    }
+
+
+def test_adapter_uses_pinned_v25_score_and_verdict():
+    def scorer(values, audit):
+        assert values["hero_imagery"]["severity"] == "moderate"
+        return {"errors": [], "score": 50, "verdict": "medium",
+                "factor_points": {"hero_imagery": 25},
+                "score_contributions": [{"cue": "hero_imagery", "points": 25}]}
+    replicate = {"factors": factors(), "evidence_coverage": {"score_eligible": True, "blocked_factors": []}}
+    replicate["factors"]["hero_imagery"]["severity"] = "moderate"
+    result = score_with_v25_contract(replicate, {"signals": {"no_https": False}}, scorer)
+    assert result["score"] == 50
+    assert result["verdict"] == "medium"
+    assert result["scoring_contract"] == "fixed-factors-v25"
+    assert result["factor_points"]["hero_imagery"] == 25
+
+
+def test_adapter_withholds_score_when_a_factor_is_uncertain():
+    values = factors()
+    values["image_quality"] = {"state": "uncertain", "severity": None, "evidence": "not calibrated"}
+    replicate = {"factors": values, "evidence_coverage": {
+        "score_eligible": False, "blocked_factors": ["image_quality"]
+    }}
+    result = score_with_v25_contract(replicate, {}, lambda *_: (_ for _ in ()).throw(AssertionError()))
+    assert result["score"] is None
+    assert result["score_status"] == "withheld_insufficient_evidence"
+    assert "image_quality" in result["blocked_factors"]
+
+
+def test_explicitly_not_applicable_interactions_can_be_zero_contribution():
+    values = factors()
+    values["interactions"] = {"state": "not_applicable", "severity": None, "evidence": "No controls exist"}
+    replicate = {"factors": values, "evidence_coverage": {"score_eligible": True, "blocked_factors": []}}
+    result = score_with_v25_contract(replicate, {}, lambda *_: {
+        "errors": [], "score": 0, "verdict": "pass", "factor_points": {"interactions": 0}
+    })
+    assert result["score"] == 0
