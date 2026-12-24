@@ -54,3 +54,5 @@ jobs:
           PY
 
 # Revalidate the completed six-dimension design freshness evidence path.
+
+# Include the latest evidence-gate refinements in the validation run.
