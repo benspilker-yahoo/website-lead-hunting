@@ -4,6 +4,14 @@ from factor_evidence_bridge import build_factor_evidence_bridge
 def test_bridge_preserves_hero_viewport_and_image_measurements_without_scoring():
     hero = {"hero_imagery": {
         "status": "captioned", "candidate_count": 2,
+        "image_quality": {"assets": [{
+            "asset_id": "a1", "review_eligible": True, "role": "content_image_candidate",
+            "natural_dimensions_px": {"width": 800, "height": 600},
+            "rendered_dimensions_px": {"width": 1200, "height": 900},
+            "upscale_ratio": {"width": 1.5, "height": 1.5},
+            "technical_quality_screening": {"laplacian_variance_sharpness_proxy": 42.0},
+            "semantic_subject_evidence": {"caption": "a stone patio", "caption_status": "complete"},
+        }]},
         "by_viewport": {
             "desktop": {"status": "observed", "local_captions": ["stone patio and pool"],
                         "rendered_area_percent_of_viewport": 88.5, "ocr_word_box_area_percent": 12.0},
