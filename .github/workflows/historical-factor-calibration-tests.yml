@@ -52,3 +52,5 @@ jobs:
           assert not any("email" in row or "phone" in row or "contact_name" in row for row in rows)
           print(f"validated {len(rows)} minimized historical sites; no contact fields")
           PY
+
+# Revalidate the completed six-dimension design freshness evidence path.
