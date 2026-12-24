@@ -63,3 +63,5 @@ Evidence bridge delivery hardening: compact NIM packet exposes factor_evidence_b
 Interaction N/A regression fix: preserve desktop/mobile empty-control inventory as authoritative when merging NIM interaction severity; invalid N/A still downgrades to uncertain; model severity remains preserved when actual controls and functional outcomes exist. Re-run complete test suite and Creative Stone single-site assessment, three baseline replicates only; keep nine-site cohort paused.
 
 Text-only scoring integration: accept explicit multi-area measured design evidence from the NIM text rubric; resolve hero mismatch/composition only from local caption/service-context alignment; verify safe anchor clicks by same-origin URL transition rather than full page-load timing; preserve image-quality calibration abstention, pinned v25 scoring and bands, no image payloads to NIM; Creative Stone single-site validation only; nine-site cohort remains paused.
+
+Validation rerun after measured-evidence parser regex correction; run complete test suite and Creative Stone single-site assessment with three baseline replicates only; no nine-site cohort.
