@@ -31,7 +31,9 @@ Only `--url` is required. Business name and location are optional context. The r
 - Aesthetic screening is kept separate and descriptive only; no aesthetic rating or factor severity is inferred from brightness, saturation, or edge metrics.
 - Screenshot and image bytes remain local to the runner. NIM receives text-only evidence; no image payload is attached.
 - Artifacts include `evidence-full.json`, `audit.json`, per-replicate diagnostics, `question-parity.json`, `summary.md`, and the final report.
-- Up to three independent NIM replicates are supported.
+- Three independent NIM assessments form the baseline. A factor-level quality gate accepts normal variation and queues at most one additional NIM assessment when exactly one baseline result is missing or the ordered severity spread is at least two levels. The retry uses the same twelve-view evidence packet; it does not silently replace any original replicate.
+- The fourth assessment contributes only to factors that triggered the retry. Factor severities are averaged in the ordered rubric scale; exact ties round toward the more severe category. The resulting factor-level means are passed to the pinned v25 scorer, which remains the sole owner of score weights and points.
+- Repeated missing evidence in two or more baseline replicates is recorded as a systematic evidence gap and does not trigger another request against unchanged evidence. Variation alone never blocks scoring; each required factor needs three valid observations after any retry. Persistent variation is retained as a confidence warning.
 
 ## Design-freshness evidence collection
 
@@ -86,9 +88,9 @@ The Lawson run-19 artifact showed heading/text geometry but no semantic section 
 
 The reusable runner now delegates score arithmetic, severity points, factor treatment, score caps, evidence bonuses/floors, and High/Medium/Pass classification to the pinned `visual_factor_scoring.normalize_and_score` implementation at commit `cfffb542507a760ae525ee70949b50b8bdbd96c9`. The OCR/DOM evidence path supplies factor assessments and source-backed audit evidence; it does not redefine the scoring weights.
 
-The OCR/DOM evidence gate remains in front of the scorer. Missing or uncertain required factors withhold the score. An explicitly not-applicable interactions factor may contribute zero only when the audit confirms there are no safe controls to test, matching the v25 contract. Broken images can never be not-applicable. The runner reports the original score contributions and v25 adjustments for auditability.
+The OCR/DOM evidence gate remains in front of the scorer. Missing or uncertain required factors withhold the score. Replicate aggregation does not convert missing observations into clean findings: a factor requires three valid observations, and a single missing baseline result may be recovered by the one conditional retry. An explicitly not-applicable interactions factor may contribute zero only when the audit confirms there are no safe controls to test, matching the v25 contract. Broken images can never be not-applicable. The runner reports the original score contributions and v25 adjustments for auditability.
 
-This is a scoring-contract integration, not yet proof of vision-model parity. The result remains provisional until paired OCR/DOM versus vision-capable reference assessments are collected and validated on held-out sites. The nine-site cohort remains paused; no factor weights or thresholds were tuned to manufacture agreement.
+This is a scoring-contract integration, not yet proof of vision-model parity. The result remains provisional until paired OCR/DOM versus vision-capable reference assessments are collected and validated on held-out sites. The report preserves each original replicate, factor-level means, severity spread, retry focus, retry outcome, and the aggregate v25 scoring result. The nine-site cohort remains paused; no factor weights or thresholds were tuned to manufacture agreement.
 
 ## Interaction evidence and factor review packet
 
