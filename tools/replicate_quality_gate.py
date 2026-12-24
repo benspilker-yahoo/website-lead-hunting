@@ -26,6 +26,8 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
     systematic, not as a reason to spend another model call on unchanged evidence.
     """
     baseline = list(replicates[:baseline_count])
+    retry_items = list(replicates[baseline_count:baseline_count + 1]) if retry_attempted else []
+    retry_focus = set((retry_items[0].get("retry_focus_factors") or [])) if retry_items else set()
     names = sorted({name for item in baseline for name in _factor_map(item)})
     diagnostics = {}
     retry_focus = []
@@ -43,10 +45,18 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
             reasons.append("factor_severity_spread_at_least_two_levels")
         if reasons and not retry_attempted and baseline_count >= 3:
             retry_focus.append(name)
+        retry_factor = _factor_map(retry_items[0]).get(name) if retry_items and name in retry_focus else None
+        retry_valid = _valid(retry_factor)
+        final_valid_count = len(valid) + (1 if retry_valid else 0)
+        final_values = values + ([SEVERITY_ORDER[str(retry_factor.get("severity")).casefold()]
+                                  for _ in [0] if retry_factor.get("state") == "assessed"] if retry_valid else [])
+        final_spread = max(final_values) - min(final_values) if len(final_values) >= 2 else 0
         if missing >= 2:
             status = "systematic_evidence_gap"
+        elif reasons and retry_attempted and final_valid_count >= baseline_count and final_spread <= 1:
+            status = "retry_resolved"
         elif reasons and retry_attempted:
-            status = "retry_completed_review_variation"
+            status = "retry_completed_variation_persists" if final_valid_count >= baseline_count else "retry_did_not_resolve_gap"
         elif reasons:
             status = "retry_queued"
         elif missing:
@@ -62,8 +72,11 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
             "missing_replicates": missing,
             "severity_values": [factor.get("severity") for _, factor in valid],
             "severity_spread_levels": spread,
+            "retry_replicate_valid": retry_valid if name in retry_focus else None,
+            "final_valid_replicates": final_valid_count,
+            "final_severity_spread_levels": final_spread,
             "retry_reasons": reasons,
-            "retry_attempted": bool(retry_attempted and reasons),
+            "retry_attempted": bool(retry_attempted and name in retry_focus),
         }
     return {
         "version": "replicate-quality-gate-v1",
@@ -149,11 +162,40 @@ def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factor
                 },
             }
             means[name] = factors[name]["replicate_aggregation"]
+    # Merge cue-level support so downstream evidence gates can validate the
+    # averaged factor findings. A cue is retained only when a strict majority agrees.
+    cue_answers = {}
+    cue_evidence = {}
+    cue_names = sorted({cue for item in replicates for cue in (item.get("cue_answers") or {})})
+    for cue in cue_names:
+        observations = [(item.get("cue_answers") or {}).get(cue) for item in baseline]
+        observations = [str(value).strip().casefold() for value in observations if value is not None]
+        if not observations:
+            continue
+        counts = {value: observations.count(value) for value in set(observations)}
+        winner = max(counts, key=counts.get)
+        if counts[winner] * 2 <= len(observations):
+            winner = "not_visible"
+        cue_answers[cue] = winner
+        notes = []
+        for item in baseline:
+            if (item.get("cue_answers") or {}).get(cue) == winner:
+                note = str((item.get("cue_evidence") or {}).get(cue) or "").strip()
+                if note and note not in notes:
+                    notes.append(note)
+        if notes:
+            cue_evidence[cue] = " | ".join(notes)[:4000]
     return {
         "replicate": "aggregate",
         "factors": factors,
         "factor_severities": {name: factor.get("severity") for name, factor in factors.items()},
         "factor_means": means,
+        "cue_answers": cue_answers,
+        "cue_evidence": cue_evidence,
+        "design_freshness_justification": " | ".join(
+            str(item.get("design_freshness_justification") or "").strip()
+            for item in baseline if str(item.get("design_freshness_justification") or "").strip()
+        )[:4000],
         "replicates_included": [item.get("replicate") for item in baseline],
         "retry_replicates_included_for": sorted(retry_focus),
         "evidence_mode": "ocr_dom_cv_text_only",
