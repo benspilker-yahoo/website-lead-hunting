@@ -1,5 +1,5 @@
 import unittest
-from http_tls_health import classify_transport_results
+from http_tls_health import classify_transport_results, select_capture_url
 
 def probe(reachable=False, category=None, stable=False, final_scheme=None):
     return {"reachable": reachable, "error_category": category, "stable_failure": stable,
@@ -27,6 +27,14 @@ class HttpTlsHealthTests(unittest.TestCase):
     def test_https_redirect_downgrade_is_explicit(self):
         result = classify_transport_results(probe(True, final_scheme="http"), probe(True, final_scheme="http"))
         self.assertEqual(result["status"], "https_downgraded_to_http")
+    def test_capture_falls_back_to_http_when_https_is_unavailable(self):
+        health = {"classification": {"https_reachable": False, "http_reachable": True},
+                  "tested_urls": {"http": "http://example.test/"}}
+        self.assertEqual(select_capture_url("https://example.test/", health), "http://example.test/")
+    def test_capture_keeps_https_when_it_is_reachable(self):
+        health = {"classification": {"https_reachable": True, "http_reachable": True},
+                  "tested_urls": {"http": "http://example.test/"}}
+        self.assertEqual(select_capture_url("https://example.test/", health), "https://example.test/")
 
 if __name__ == "__main__":
     unittest.main()

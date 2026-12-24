@@ -324,8 +324,9 @@ def main():
     if args.replicates < 1 or args.replicates > 3: raise SystemExit("--replicates must be 1, 2, or 3.")
     from nine_site_twelve_view_adapter import safe_http_url, capture_site
     requested_url=safe_http_url(args.url)
-    from http_tls_health import assess_http_https
+    from http_tls_health import assess_http_https, select_capture_url
     transport_health=assess_http_https(requested_url)
+    capture_url=select_capture_url(requested_url,transport_health)
     print(json.dumps({"event":"http_https_transport_health","classification":transport_health["classification"],
         "http_reachable":transport_health["classification"]["http_reachable"],
         "https_reachable":transport_health["classification"]["https_reachable"]}),flush=True)
@@ -351,11 +352,11 @@ def main():
     review.make_cue_prompt=ocr_rubric.make_cue_prompt; review.SCREEN_NAMES=VIEWS
     run_dir=args.run_dir.resolve(); run_dir.mkdir(parents=True,exist_ok=True)
     capture_dir=run_dir/"capture"
-    manifest=asyncio.run(capture_site(requested_url,capture_dir))
+    manifest=asyncio.run(capture_site(capture_url,capture_dir))
     final_url=manifest.get("final_url") or requested_url
     final_url=safe_http_url(final_url)
     candidate={"candidate_id":"website-assessment","business_name":TARGET["business"],
-        "location":TARGET["location"],"canonical_url":requested_url,"final_url":final_url,
+        "location":TARGET["location"],"canonical_url":requested_url,"capture_url":capture_url,"final_url":final_url,
         "site_check_status":"loaded","human_label":"unlabeled"}
     review_dir=run_dir/"reviews"/candidate["candidate_id"]
     screenshot_dir=capture_dir
@@ -835,7 +836,7 @@ def main():
     write_json(args.output.parent/"question-parity.json",question_parity)
     report={
         "benchmark":"reusable-website-ocr-dom-cv-text-only-v1",
-        "site":TARGET["business"],"location":TARGET["location"],"requested_url":requested_url,"website":final_url,"capture_status":"loaded",
+        "site":TARGET["business"],"location":TARGET["location"],"requested_url":requested_url,"capture_url":capture_url,"website":final_url,"capture_status":"loaded",
         "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
         "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),

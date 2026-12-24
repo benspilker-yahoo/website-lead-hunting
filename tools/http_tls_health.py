@@ -121,3 +121,11 @@ def assess_http_https(url: str, retries: int = RETRIES, timeout: int = TIMEOUT_S
         "checked_at_utc": datetime.now(timezone.utc).isoformat(),
         "scoring_effect": "diagnostic_only; existing factor weights, points, thresholds and aggregation unchanged",
         "privacy": "Only response metadata and transport error categories are recorded; response bodies are not retained."}
+
+
+def select_capture_url(requested_url: str, health: dict) -> str:
+    """Use HTTP for visual capture only when HTTPS is unavailable and HTTP responds."""
+    classification = health.get("classification") or {}
+    if not classification.get("https_reachable") and classification.get("http_reachable"):
+        return (health.get("tested_urls") or {}).get("http") or requested_url
+    return requested_url
