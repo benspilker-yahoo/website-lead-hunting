@@ -552,7 +552,11 @@ def main():
     adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
     adapter.CURRENT_PACKET["image_payloads_sent_to_nim"]=False
     adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
-    adapter.CURRENT_PACKET["derived_visual_signals"]=derived_signals
+    nim_derived_signals={key:value for key,value in derived_signals.items()
+        if key not in {"factor_evidence_bridge","interaction_functional_audit",
+                       "interaction_outcome_classification","image_evidence_review",
+                       "local_image_asset_evidence"}}
+    adapter.CURRENT_PACKET["derived_visual_signals"]=nim_derived_signals
     adapter.CURRENT_PACKET["factor_evidence_bridge"]=factor_evidence_bridge
     adapter.CURRENT_PACKET["interaction_functional_audit"]=interaction_functional_audit
     adapter.CURRENT_PACKET["ocr_structural_checks"]=structural_checks
