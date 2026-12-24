@@ -123,7 +123,7 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
             "interpretation_limit": interaction.get("interpretation_limit",
                 "No functional interaction audit was supplied; control presence alone does not establish behavior."),
             "assessment_rules": [
-                "A successful GET destination probe is not proof that the visible control's click behavior works.",
+                "A successful GET destination probe is not proof that the visible control's click behavior works; use the recorded same-origin browser click results for the tested anchors.",
                 "Only explicitly activated and observed controls may be called behaviorally verified.",
                 "Never claim forms, payment, destructive, external, or ambiguous actions were tested unless the artifact explicitly records a safe test.",
                 "Unverified controls must remain explicitly unverified; do not convert absence of a failure into a clean finding.",
