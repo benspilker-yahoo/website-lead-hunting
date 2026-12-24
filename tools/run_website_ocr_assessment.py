@@ -483,6 +483,8 @@ def main():
     packet["derived_visual_signals"]=derived_signals
     write_json(args.output.parent/"factor-review-packet.json",factor_review_packet)
     write_json(args.output.parent/"image-evidence-review.json",image_evidence_review)
+    write_json(args.output.parent/"factor-evidence-bridge.json",factor_evidence_bridge)
+    write_json(args.output.parent/"interaction-functional-audit.json",interaction_functional_audit)
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
     original_prompt=adapter._cue_prompt
     def v10_text_only_prompt():
