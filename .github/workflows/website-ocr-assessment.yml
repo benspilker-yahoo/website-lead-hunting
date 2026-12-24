@@ -1,7 +1,7 @@
 name: Reusable website OCR assessment
 on:
   push:
-    branches: [reusable-ocr-assessment]
+    branches: [duckai-chatgpt]
     paths: [.github/website-ocr-pilot-trigger]
   workflow_dispatch:
     inputs:
@@ -39,7 +39,7 @@ jobs:
       - name: Checkout reusable assessment
         uses: actions/checkout@v5
         with:
-          ref: reusable-ocr-assessment
+          ref: duckai-chatgpt
       - name: Checkout pinned v25 factor evaluator
         uses: actions/checkout@v5
         with:
