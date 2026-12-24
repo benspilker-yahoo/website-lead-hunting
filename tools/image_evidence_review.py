@@ -117,9 +117,12 @@ def build_image_evidence_review(hero_visual_evidence: dict,
     quality_assets = []
     for asset, w, h, nw, nh, cv in eligible:
         alt = str(asset.get("alt") or "")
+        semantic_caption = str((asset.get("semantic_subject_evidence") or {}).get("caption") or "")
         upscale = asset.get("upscale_ratio") or {}
         max_upscale = _ratio(upscale)
-        is_utility = w < 80 or h < 80 or bool(re.search(r"logo|icon|badge|social", alt, re.I))
+        is_utility = (w < 80 or h < 80
+            or bool(re.search(r"logo|icon|badge|social|map|rating", alt, re.I))
+            or bool(re.search(r"logo|icon|badge|social|map|rating", semantic_caption, re.I)))
         sharp = cv.get("laplacian_variance_sharpness_proxy")
         flags = []
         if nw and nh and w and h and max_upscale > 1.25:
