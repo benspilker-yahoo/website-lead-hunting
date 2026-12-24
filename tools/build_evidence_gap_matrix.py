@@ -150,7 +150,7 @@ def main():
         summary_path.write_text(summary, encoding="utf-8")
     if args.url:
         audit=interaction_audit(args.url)
-        (root/"interaction-audit.json").write_text(json.dumps(audit,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
+        (root/"interaction-audit.json").write_text(json.dumps(audit,indent=2,ensure_ascii=False)+chr(10),encoding="utf-8")
     print(json.dumps({"question_count":matrix["question_count"],"capability_counts":matrix["capability_counts"],
         "reference_status":matrix["reference_comparison_status"],"interaction_audit_written":bool(args.url)},indent=2))
 
