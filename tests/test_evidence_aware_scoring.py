@@ -57,6 +57,25 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertIn("image_quality", result["excluded_factors"])
         self.assertIn("interactions", result["excluded_factors"])
 
+    def test_interaction_not_applicable_requires_explicit_empty_dom_inventory(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        interaction = {"state": "not_applicable", "severity": None,
+                       "not_applicable_eligible": False,
+                       "functional_behavior_tested": False}
+        apply_evidence_gates([replicate], {}, interaction)
+        self.assertEqual(replicate["factors"]["interactions"]["state"], "uncertain")
+        self.assertEqual(replicate["factors"]["interactions"]["evidence_gate"]["reason"],
+                         "interaction_not_applicable_without_empty_control_inventory")
+
+    def test_empty_control_inventory_allows_interaction_not_applicable(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        interaction = {"state": "not_applicable", "severity": None,
+                       "not_applicable_eligible": True,
+                       "functional_behavior_tested": False}
+        apply_evidence_gates([replicate], {}, interaction)
+        self.assertIn("interactions", replicate["evidence_coverage"]["not_applicable_factors"])
+        self.assertTrue(replicate["evidence_coverage"]["score_eligible"])
+
     def test_factor_weights_remain_external_and_unchanged(self):
         self.assertEqual(len(REQUIRED_FACTORS), 7)
 
