@@ -32,11 +32,16 @@ def build_interaction_evidence(dom_snapshots: dict, functional_evidence: dict | 
         return {
             "state": "uncertain",
             "severity": None,
-            "source": "non_activating_dom_inventory",
+            "source": "dom_inventory_plus_safe_functional_audit",
             "evidence": (
-                f"Relevant controls are present ({counts['desktop']} desktop and "
-                f"{counts['mobile']} mobile DOM entries). Their behavior was not activated "
-                "or verified; functional interaction severity remains unassessed."
+                f"Relevant controls are present ({counts['desktop']} desktop and {counts['mobile']} mobile DOM entries). "
+                + (f"Safe functional audit outcomes: {functional_evidence.get('verified_success_count', 0)} verified successes, "
+                   f"{functional_evidence.get('verified_failure_count', 0)} verified failures, "
+                   f"{functional_evidence.get('inconclusive_timeout_count', 0)} inconclusive timeouts, and "
+                   f"{functional_evidence.get('inconclusive_count', 0)} other inconclusive tests. "
+                   "Untested controls remain unverified."
+                   if functional_evidence.get("tested_outcome_count") else
+                   "Functional behavior was not verified; controls remain unassessed.")
             ),
             "control_count_by_viewport": counts,
             "control_inventory": by_viewport,
@@ -47,7 +52,7 @@ def build_interaction_evidence(dom_snapshots: dict, functional_evidence: dict | 
     return {
         "state": "not_applicable",
         "severity": None,
-        "source": "non_activating_dom_inventory",
+        "source": "dom_inventory_plus_safe_functional_audit",
         "evidence": "No relevant links, buttons, inputs, textareas, selects, or summary controls were found in either viewport.",
         "control_count_by_viewport": counts,
         "control_inventory": by_viewport,
