@@ -155,6 +155,7 @@ def build_factor_review_packet(local_image_asset_evidence: dict,
         "required_human_decisions": {
             "hero_imagery": "Review desktop/mobile hero geometry, local captions, OCR, and cross-viewport consistency; captions are fallible evidence.",
             "image_quality": "Review eligible full-resolution assets and technical flags; separately record relevance and aesthetics. Flags are not factor severities.",
+            "interactions": "Review the observed browser click/disclosure outcomes; distinguish verified failures from inconclusive timeouts and leave untested controls unverified.",
             "design_freshness": "Review desktop/mobile evidence across independent dimensions and assign a factor label with evidence references.",
         },
         "production_scoring_changed": False,
