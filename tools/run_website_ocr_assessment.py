@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 import numpy as np, cv2
 from PIL import Image
 import nim_hero_imagery_evidence as hero_imagery_evidence
-from evidence_aware_scoring import apply_evidence_gates, caption_supported_hero_cues, score_replicate
+from evidence_aware_scoring import apply_evidence_gates, score_replicate
 from replicate_quality_gate import build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
@@ -610,12 +610,6 @@ def main():
         elif hero_text_packet.get("status")=="captioned":
             cue_answers["no_hero_image"]="no"
             cue_evidence["no_hero_image"]="A prominent first-viewport image was cropped and captioned locally; see hero_visual_evidence for subject captions, OCR, and rendered geometry. No image bytes were sent to NIM."
-        # Resolve only semantic mismatch/composition cues when the local caption
-        # evidence independently supports service alignment in both viewports.
-        for cue_id, cue_result in caption_supported_hero_cues(
-                factor_evidence_bridge.get("hero_imagery") or {}).items():
-            cue_answers[cue_id]=cue_result["choice"]
-            cue_evidence[cue_id]=cue_result["evidence"]
         dom_snapshots=packet.get("browser_dom_ground_truth") or {}
         mobile_snapshot=dom_snapshots.get("mobile") or {}
         # Resolve visual questions when local CV/DOM measurements are decisive.
