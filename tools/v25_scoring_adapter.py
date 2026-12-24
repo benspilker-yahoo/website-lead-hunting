@@ -22,7 +22,11 @@ def score_with_v25_contract(replicate: dict, audit: dict, normalize_and_score) -
         name for name in REQUIRED_FACTORS
         if name in factors and (
             factors[name].get("state") == "uncertain"
-            or (factors[name].get("state") == "not_applicable" and name != "interactions")
+            or (factors[name].get("state") == "not_applicable" and (
+                name != "interactions"
+                or name not in (coverage.get("not_applicable_factors") or [])
+                or factors[name].get("not_applicable_eligible") is not True
+            ))
         )
     ]
     if missing or invalid or not coverage.get("score_eligible", False):
