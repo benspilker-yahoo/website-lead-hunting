@@ -173,7 +173,7 @@ def main() -> None:
     interactions = json.loads(args.interaction_audit.read_text(encoding="utf-8"))
     result = build_human_visual_review_template(packet, interactions)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
