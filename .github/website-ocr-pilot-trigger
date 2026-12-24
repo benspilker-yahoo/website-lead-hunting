@@ -65,3 +65,5 @@ Interaction N/A regression fix: preserve desktop/mobile empty-control inventory 
 Text-only scoring integration: accept explicit multi-area measured design evidence from the NIM text rubric; resolve hero mismatch/composition only from local caption/service-context alignment; verify safe anchor clicks by same-origin URL transition rather than full page-load timing; preserve image-quality calibration abstention, pinned v25 scoring and bands, no image payloads to NIM; Creative Stone single-site validation only; nine-site cohort remains paused.
 
 Validation rerun after measured-evidence parser regex correction; run complete test suite and Creative Stone single-site assessment with three baseline replicates only; no nine-site cohort.
+
+Final validation after caption-only diagnostic guardrail restored; run current branch head with full test suite and Creative Stone only, three baseline replicates; preserve image-quality calibration abstention and keep cohort paused.
