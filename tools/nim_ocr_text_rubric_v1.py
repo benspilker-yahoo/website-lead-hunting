@@ -4,6 +4,7 @@ import json
 from playwright.sync_api import sync_playwright
 from nine_site_twelve_view_adapter import safe_http_url
 import nim_visual_cue_calibration_v10 as v10
+from readability_severity import READABILITY_CUES, classify_readability_severity
 
 BASE_FACTOR_SEVERITIES = v10.cue_factor_severities
 BASE_MAKE_CUE_PROMPT = v10.make_cue_prompt
@@ -11,6 +12,8 @@ CUE_QUESTIONS = {key:list(value) for key,value in v10.CUE_QUESTIONS.items()}
 CUE_QUESTIONS.setdefault("readability",[]).extend([
  ("mobile_headline_clipping","Using the structured mobile heading_geometry and OCR/DOM comparison, is a primary heading clipped by its container or viewport? YES only with measured intersection/clipping evidence; cite heading text, viewport, and dimensions. If geometry is absent, NOT_VISIBLE."),
  ("accessibility_widget_obstruction","Does a fixed/floating accessibility widget overlap important text, navigation, or a primary control? YES only when the supplied overlap audit identifies both the widget and covered content with intersecting rectangles. A widget merely present at an edge is NO."),
+ ("primary_content_substantially_unreadable","Is primary content (the main heading, key service descriptions, primary navigation, or primary contact/action information) so difficult to read that users cannot reliably understand or use the page? YES only for substantial impairment, not an isolated footer link or one contrast-threshold failure. Name the primary content and cite the view/measurement."),
+ ("prominent_content_readability_problem","Does a readability defect materially affect important content in a prominent area (hero, primary navigation, service information, or main contact/action area), beyond a localized footer/utility issue? Cite the exact content and view."),
 ])
 CUE_QUESTIONS.setdefault("hero_imagery",[]).extend([
  ("hero_business_relevance_mismatch","Using the locally generated whole-image and panel captions in hero_visual_evidence, does the prominent hero imagery depict subjects materially unrelated to the named business or its services? YES only when the captioned subject is clearly mismatched; do not infer from filenames or alt text. Cite the caption and business context. If captions are absent or vague, NOT_VISIBLE."),
@@ -25,6 +28,7 @@ CUE_QUESTIONS.setdefault("layout_mobile",[]).extend([
 # Alias cue IDs to the same factor question inventory so parser/scorer counts them.
 def cue_factor_severities(answers):
     factors,desktop,mobile=BASE_FACTOR_SEVERITIES(answers)
+    factors["readability"]=classify_readability_severity(answers)
     hero_ids=[cue_id for cue_id,_ in CUE_QUESTIONS["hero_imagery"]]
     yes_count=sum(1 for cue_id in hero_ids if str(answers.get(cue_id,"no")).strip().lower()=="yes")
     moderate_ids={"no_hero_image","hero_promo_overlay","dated_nav_buttons","image_text_obstruction","hero_business_relevance_mismatch"}
@@ -55,8 +59,10 @@ Do not penalize a site for not using Bootstrap. Bootstrap integrity is a failure
 Do not infer hero subject or business relevance from filenames or alt text alone. The packet includes local BLIP image-to-text captions for the whole hero and, for wide banners, overlapping left/right panels. Use these captions with business context and local OCR/geometry to assess subject relevance and composition; captions are fallible, so use not_visible if they are vague or contradictory. Distinguish absence of hero media from the quality or relevance of media that exists. Raw screenshots and image bytes are never sent to NIM.
 Mobile headline clipping requires measured heading/container/viewport geometry; OCR omission alone is only a candidate clue.
 Accessibility obstruction requires intersecting widget and important-content rectangles; a floating widget at the edge is not automatically obstructive.
+READABILITY SEVERITY CALIBRATION: An isolated contrast or small-text defect in a footer, legal link, or utility area is MINOR, even if a numeric contrast threshold is missed. MODERATE requires an explicitly supported material problem in prominent content or recurrence across at least two distinct prominent sections. SEVERE requires the main heading, primary navigation, key service information, or primary contact/action content to be substantially unreadable or unusable. Do not count two descriptions of the same footer defect as recurrence. Cite the exact content, location, and measured/observed impact. If scope is unclear, use not_visible rather than escalating severity.
 Assess design freshness using measured typography, navigation styling, component/section treatment, color surfaces, spacing and responsive geometry. A holistic overall-age YES needs two independent structural patterns across two named areas; a NO requires affirmative modern-style evidence. Use not_visible only when measurements are insufficient. Semantic photo subject/relevance may be assessed from the local image captions and their panel comparisons, but not from filenames or alt text alone. Aesthetic judgments not grounded in captions or measurements remain not_visible. If a usable caption is present, do not mark the hero subject not_visible merely because no raw image is attached.
 """
+
 def collect_structural_evidence(url):
     result={"desktop":{},"mobile":{}}
     with sync_playwright() as p:

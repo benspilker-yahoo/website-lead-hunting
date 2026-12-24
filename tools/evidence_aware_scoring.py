@@ -7,6 +7,8 @@ any required factor is unassessed.
 """
 from __future__ import annotations
 
+from readability_severity import READABILITY_CUES, classify_readability_severity
+
 REQUIRED_FACTORS = (
     "hero_imagery", "image_quality", "design_freshness", "readability",
     "layout_mobile", "broken_images", "interactions",
@@ -18,16 +20,13 @@ def _uncertain(factor: dict, reason: str, detail: str) -> None:
     factor["evidence_gate"] = {"status": "blocked", "reason": reason, "detail": detail}
 
 def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
-    """Downgrade unsupported clean/visual claims before any diagnostic scoring."""
+    """Downgrade unsupported claims and reconcile readability by observed impact."""
     gates = []
     for replicate in replicates:
         factors = replicate.setdefault("factors", {})
         cue_answers = replicate.get("cue_answers") or {}
         cue_evidence = replicate.get("cue_evidence") or {}
 
-        # The non-activating DOM inventory can establish that controls exist,
-        # but cannot establish that their behavior works. N/A is allowed only
-        # when both desktop and mobile inventories explicitly contain zero controls.
         if interaction_evidence is not None:
             factors["interactions"] = dict(interaction_evidence)
         interaction = factors.get("interactions")
@@ -40,7 +39,6 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 "Interactions may be not applicable only when the desktop and mobile DOM inventories both confirm that no relevant controls exist.",
             )
 
-        # Generic model-generated clean labels without cue-level grounding are not evidence.
         for factor_name in ("hero_imagery", "image_quality", "readability", "layout_mobile"):
             value = factors.get(factor_name)
             evidence = str((value or {}).get("evidence") or "").strip().casefold()
@@ -52,6 +50,36 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                     value, "clean_result_without_cue_level_evidence",
                     "A clean factor result requires affirmative evidence that the relevant checks were observable; an empty or generic no-positive-cue response is not proof of absence.",
                 )
+
+        readability = factors.get("readability")
+        if readability and readability.get("state") == "assessed":
+            expected = classify_readability_severity(cue_answers)
+            positive = [key for key in READABILITY_CUES
+                        if str(cue_answers.get(key, "")).strip().casefold() == "yes"]
+            unsupported = [key for key in positive
+                           if not str(cue_evidence.get(key) or "").strip()]
+            if expected == "uncertain":
+                _uncertain(
+                    readability, "readability_scope_not_observable",
+                    "The available cues do not establish whether readability was clean or defective. NOT_VISIBLE findings cannot be treated as clean.",
+                )
+            elif unsupported:
+                _uncertain(
+                    readability, "readability_positive_cue_missing_evidence",
+                    "Positive readability cues require their own evidence note; unsupported claims cannot affect severity.",
+                )
+            else:
+                prior = readability.get("severity")
+                readability["severity"] = expected
+                readability["evidence_gate"] = {
+                    "status": "passed",
+                    "basis": "primary_content_impact" if expected == "severe" else
+                             "prominent_or_recurring_impact" if expected == "moderate" else
+                             "localized_issue_or_observed_clean_state",
+                    "supporting_cue_ids": positive,
+                    "model_severity_before_reconciliation": prior,
+                    "severity_reconciled": prior != expected,
+                }
 
         design = factors.get("design_freshness")
         if design and design.get("state") == "assessed":
@@ -110,9 +138,6 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                     "evidence_gate": {"status": "blocked", "reason": "factor_missing"},
                 }
 
-        # The fixed v25 contract explicitly permits interactions=not_applicable
-        # when the audit confirms there are no safe controls to test. All other
-        # factors must be assessed; uncertainty is never converted to a clean score.
         not_applicable = [
             name for name in REQUIRED_FACTORS
             if name == "interactions" and factors[name].get("state") == "not_applicable"

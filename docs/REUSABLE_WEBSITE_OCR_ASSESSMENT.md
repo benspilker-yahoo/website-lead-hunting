@@ -20,10 +20,6 @@ python tools/run_website_ocr_assessment.py \
 
 Only `--url` is required. Business name and location are optional context. The runner captures the twelve-view desktop/mobile set, builds OCR/DOM/CV evidence, performs local hero-image captioning where dependencies/model availability permit, and runs the OCR text rubric and evidence-gated diagnostic path.
 
-## GitHub Actions
-
-Run **Reusable website OCR assessment** using workflow dispatch. Supply the URL and optionally a business label/location. The NVIDIA API key is read from the repository Actions secret `NVIDIA_API_KEY`.
-
 ## Evidence and safety
 
 - HTTP/HTTPS public URLs only; host resolution and browser requests are checked against public IP space, including redirects and embedded resources.
@@ -39,7 +35,7 @@ Run **Reusable website OCR assessment** using workflow dispatch. Supply the URL 
 
 ## Design-freshness evidence collection
 
-The runner now emits `design_freshness_evidence`, a six-dimension evidence inventory:
+The runner emits `design_freshness_evidence`, a six-dimension evidence inventory:
 - Visual hierarchy and composition
 - Typography
 - Component consistency
@@ -64,16 +60,15 @@ Calibration is a separate next stage: create a human-reviewed reference set span
 
 ## Pilot and cohort policy
 
-Lawson remains the first validation target. The runner itself accepts arbitrary public websites, but this implementation does not automatically launch the nine-site cohort. Validate baseline-versus-enriched evidence, factor-level changes, uncertainty, and repeatability on Lawson before cohort use.
-
+Lawson remains the first validation target. The runner itself accepts arbitrary public websites, but this implementation does not automatically launch the nine-site audit cohort. Validate baseline-versus-enriched evidence, factor-level changes, uncertainty, and repeatability on Lawson before cohort use.
 
 ## Human calibration subsystem
 
 Calibration assets are versioned in the repository:
-- docs/calibration/WEBSITE_FACTOR_CALIBRATION_RUBRIC.md: seven factor definitions, severity anchors, evidence rules, and proposed acceptance criteria.
-- schemas/website-factor-calibration.schema.json: structured annotation contract with independent reviewer labels, adjudication, model output, and evidence references.
-- data/calibration/annotations.example.jsonl: illustrative example only; not counted as a labeled reference.
-- tools/website_factor_calibration.py: reports per-factor sample coverage, reviewer unanimity, model exact/adjacent agreement, false-clean rate, class counts, and confusion matrices.
+- `docs/calibration/WEBSITE_FACTOR_CALIBRATION_RUBRIC.md`: seven factor definitions, severity anchors, evidence rules, and proposed acceptance criteria.
+- `schemas/website-factor-calibration.schema.json`: structured annotation contract with independent reviewer labels, adjudication, model output, and evidence references.
+- `data/calibration/annotations.example.jsonl`: illustrative example only; not counted as a labeled reference.
+- `tools/website_factor_calibration.py`: reports per-factor sample coverage, reviewer unanimity, model exact/adjacent agreement, false-clean rate, class counts, and confusion matrices.
 
 Run the calibration report after collecting adjudicated annotations:
 
@@ -87,20 +82,33 @@ The tool defaults to 20 distinct sites per factor, at least 5 examples in each o
 
 The Lawson run-19 artifact showed heading/text geometry but no semantic section elements. The design-freshness collector now derives a heading/body hierarchy sample from available measurements and reports vertical content-region proxies separately from actual semantic sections. These remain descriptive evidence, not design-age judgments.
 
-
 ## Fixed-factors-v25 scoring adapter
 
-The reusable runner now delegates score arithmetic, severity points, factor treatment, score caps, evidence bonuses/floors, and High/Medium/Pass classification to the pinned `visual_factor_scoring.normalize_and_score` implementation at commit `cfffb542507a760ae525ee70949b50b8bdbd96c9`. The OCR/DOM path supplies factor assessments and the source-backed audit evidence; it does not redefine the scoring weights.
+The reusable runner now delegates score arithmetic, severity points, factor treatment, score caps, evidence bonuses/floors, and High/Medium/Pass classification to the pinned `visual_factor_scoring.normalize_and_score` implementation at commit `cfffb542507a760ae525ee70949b50b8bdbd96c9`. The OCR/DOM evidence path supplies factor assessments and source-backed audit evidence; it does not redefine the scoring weights.
 
 The OCR/DOM evidence gate remains in front of the scorer. Missing or uncertain required factors withhold the score. An explicitly not-applicable interactions factor may contribute zero only when the audit confirms there are no safe controls to test, matching the v25 contract. Broken images can never be not-applicable. The runner reports the original score contributions and v25 adjustments for auditability.
 
 This is a scoring-contract integration, not yet proof of vision-model parity. The result remains provisional until paired OCR/DOM versus vision-capable reference assessments are collected and validated on held-out sites. The nine-site cohort remains paused; no factor weights or thresholds were tuned to manufacture agreement.
 
-
 ## Interaction evidence and factor review packet
 
-The runner now derives interaction applicability from the desktop and mobile DOM control inventories. If any links, buttons, inputs, textareas, selects, or summary controls exist, interactions remain uncertain until functional behavior is tested. A non-activating audit cannot label those controls functional or defective. Not applicable is permitted only when both viewport inventories contain zero relevant controls; the v25 adapter independently enforces this proof.
+The runner derives interaction applicability from desktop and mobile DOM control inventories. If any links, buttons, inputs, textareas, selects, or summary controls exist, interactions remain uncertain until functional behavior is tested. A non-activating audit cannot label those controls functional or defective. Not applicable is permitted only when both viewport inventories contain zero relevant controls.
 
-Each run emits factor-review-packet.json alongside the main evidence. It assigns stable evidence IDs to the six design-freshness dimensions and lists full-resolution image assets with dimensions, technical metrics, captions, and separate semantic/aesthetic evidence. Small unlabeled utility glyphs remain in the raw inventory but are excluded from content-image quality review. The packet intentionally contains no human labels or factor scores.
+Each run emits `factor-review-packet.json` alongside the main evidence. It assigns stable evidence IDs to the six design-freshness dimensions and lists full-resolution image assets with dimensions, technical metrics, captions, and separate semantic/aesthetic evidence. Small unlabeled utility glyphs remain in the raw inventory but are excluded from content-image quality review. The packet intentionally contains no human labels or factor scores.
 
-The packet is a review-workflow improvement, not calibration completion. Image quality and design freshness remain blocked until the reference set is human-labeled and passes the existing per-factor calibration criteria. Original image bytes remain local and are never sent to NIM.
+## Readability severity reconciliation
+
+The OCR rubric now distinguishes defect presence from user impact:
+- An isolated footer/legal/utility contrast issue is minor.
+- Moderate requires a material problem in prominent content or recurrence across at least two distinct prominent sections.
+- Severe requires primary content to be substantially unreadable or unusable.
+- Repeated descriptions of one underlying footer defect do not count as multiple affected sections.
+- A positive cue without its own evidence note, or an unknown-only evidence set, leaves readability uncertain.
+
+The evidence gate reconciles the model's readability severity to this scope-based classification before v25 scoring. This changes no v25 weights, point values, score bands, or other factor thresholds.
+
+## Read-only interaction audit
+
+In addition to the existing non-activating keyboard audit, each run now records desktop and mobile control semantics: accessible names and label associations, focusability, keyboard focus sequence, visible focus indicators, target dimensions, and malformed/missing link references. It only loads the page and traverses focus with Tab. It does not click controls, open menus, submit forms, or trigger purchases/destructive actions. Consequently, it does not claim to prove functional behavior; interaction scoring remains uncertain whenever controls exist until a separately authorized, safe functional test is available.
+
+Image quality and design freshness remain explicitly uncalibrated until the reference labels exist. Their local measurements and six-dimension evidence inventories are retained for human review; no proxy thresholds are converted into severity in this change.
