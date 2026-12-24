@@ -33,6 +33,18 @@ def safe_same_origin_target(base_url: str, href: str) -> str | None:
     return target.geturl()
 
 
+
+def safe_anchor_click_candidate(item: dict, base_url: str) -> str | None:
+    """Return a safe same-origin anchor target eligible for a bounded click test."""
+    if (item.get("tag") != "a" or item.get("download")
+            or item.get("target") == "_blank"
+            or UNSAFE_WORDS.search(str(item.get("name") or ""))):
+        return None
+    target = safe_same_origin_target(base_url, str(item.get("href") or ""))
+    if not target or target.rstrip("/") == base_url.rstrip("/"):
+        return None
+    return target
+
 def safe_disclosure_control(tag: str, role: str | None, form_owner: bool,
                             button_type: str | None, aria_expanded: str | None,
                             aria_controls: str | None, name: str) -> bool:
@@ -103,14 +115,10 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
     click_results = []
     click_seen = set()
     for item in inventory:
-        if item.get("tag") != "a" or item.get("download") or item.get("target") == "_blank":
-            continue
         name = str(item.get("name") or "")
-        if UNSAFE_WORDS.search(name):
-            continue
         raw_href = str(item.get("href") or "")
-        target = safe_same_origin_target(url, raw_href)
-        if not target or target in click_seen or target.rstrip("/") == url.rstrip("/"):
+        target = safe_anchor_click_candidate(item, url)
+        if not target or target in click_seen:
             continue
         click_seen.add(target)
         if len(click_results) >= 8:
