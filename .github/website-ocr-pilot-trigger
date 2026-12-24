@@ -10,3 +10,5 @@ Scoring report fix: use v25 adapter blocked_factors field in report aggregation;
 Stale regression assertion corrected to require the pinned fixed-factors-v25 scoring adapter, original scorer delegation, requested High/Medium/Pass thresholds, and preserved evidence gates; trigger full Lawson validation rerun.
 
 Interaction eligibility correction: existing controls remain uncertain until behavior is tested; only an empty desktop and mobile control inventory permits interactions N/A. Added evidence-only review packet for full-resolution image quality and six design-freshness dimensions; small unlabeled utility glyphs excluded from content-image review. Scoring weights/gates unchanged. Lawson validation requested.
+
+Interaction eligibility test fixture correction: provide calibrated image-quality and affirmative design-freshness evidence so the test isolates the interaction N/A rule; production evidence gates remain unchanged. Rerun Lawson validation.
