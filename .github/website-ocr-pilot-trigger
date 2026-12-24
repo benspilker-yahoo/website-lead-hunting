@@ -46,3 +46,5 @@ creative_stone_validation_after_hero_image_quality_and_safe_interaction_evidence
 single_site_only; three_baseline_replicates; preserve_v25; no_image_payloads_to_nim; no_nine_site_cohort
 
 interaction_audit_test_fixture_uses_globally_routable_example_domains=2026-12-24T12:35-05:00
+
+Factor-specific evidence bridge and visible-hero crop selection
