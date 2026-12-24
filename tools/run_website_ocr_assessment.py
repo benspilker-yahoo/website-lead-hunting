@@ -12,7 +12,7 @@ import numpy as np, cv2
 from PIL import Image
 import nim_hero_imagery_evidence as hero_imagery_evidence
 from evidence_aware_scoring import apply_evidence_gates, score_replicate
-from replicate_quality_gate import build_replicate_quality_gate, aggregate_factor_replicates
+from replicate_quality_gate import build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 MODEL="nvidia/nemotron-3.5-super-120b-a12b"
@@ -870,6 +870,7 @@ def main():
         aggregate_record["factor_means"].setdefault(factor_name,{})
         aggregate_record["factor_means"][factor_name]["evidence_gated_state"]=factor_value.get("state")
         aggregate_record["factor_means"][factor_name]["evidence_gated_severity"]=factor_value.get("severity")
+    quality_gate=finalize_replicate_quality_gate(quality_gate,aggregate_record)
     uncertain_factors=sorted({name for name,value in aggregate_record["factors"].items()
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
