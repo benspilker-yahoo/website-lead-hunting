@@ -48,6 +48,20 @@ class HeroEvidenceTests(unittest.TestCase):
             self.assertEqual(result["status"], "no_hero_media_detected")
             self.assertEqual(result["candidate_count"], 0)
 
+    def test_broken_hero_source_is_not_captioned_as_usable_media(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            packet = {"browser_dom_ground_truth": {"desktop": {
+                "viewport": {"width": 1440, "height": 900},
+                "images": [{"alt": "All Pro Septic", "src": "https://example.test/missing.jpg",
+                    "naturalWidth": 0, "naturalHeight": 0,
+                    "rendered": {"x": 100, "y": 100, "width": 500, "height": 250}}]}}}
+            result = evidence.collect_hero_visual_evidence(
+                Path(tmp), packet, "Example", lambda image: "must not be called")
+            self.assertEqual(result["status"], "broken_hero_media")
+            self.assertEqual(result["images"][0]["capture_status"], "source_not_loaded")
+            self.assertEqual(result["images"][0]["caption_status"], "not_attempted_broken_source")
+            self.assertEqual(len(result["broken_hero_media"]), 1)
+
     def test_hero_factor_severity_uses_new_evidence_cues(self):
         base = {"no_hero_image": "no", "generic_stock_photo": "no",
                 "hero_promo_overlay": "no", "dated_nav_buttons": "no",
