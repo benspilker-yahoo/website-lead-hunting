@@ -74,6 +74,12 @@ class FunctionalInteractionSafetyTests(unittest.TestCase):
         result = validate_interaction_assessment({"choice": "uncertain", "evidence": "No interactions."}, outcomes)
         self.assertEqual(result["choice"], "not_applicable")
 
+    def test_anchor_navigation_verifies_url_without_waiting_for_full_page_load(self):
+        source = (Path(__file__).resolve().parents[1] / "tools" / "interaction_functional_audit.py").read_text(encoding="utf-8")
+        self.assertIn("anchor.click(timeout=5000, no_wait_after=True)", source)
+        self.assertIn("page.wait_for_url(reached_expected, timeout=5000, wait_until=\"domcontentloaded\")", source)
+        self.assertIn('"inconclusive_timeout" if navigation_wait_timed_out', source)
+
     def test_only_reversible_disclosures_are_activated(self):
         self.assertTrue(safe_disclosure_control("button", None, False, "button", "false", "menu", "Menu"))
         self.assertTrue(safe_disclosure_control("summary", None, False, None, None, None, "Details"))
