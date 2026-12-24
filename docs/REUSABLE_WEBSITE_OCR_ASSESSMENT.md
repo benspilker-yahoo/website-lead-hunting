@@ -162,3 +162,26 @@ This is a provisional technical screening protocol, not yet calibrated for overa
 The safe interaction audit now activates a bounded sample of up to eight unique, low-risk same-origin navigation anchors per viewport. It records the actual browser click result and verifies that navigation reaches the expected same-origin path. A navigation guard blocks top-level navigation to external origins during these tests. Forms are never submitted; links with unsafe action language, downloads, new-window targets, external destinations, and ambiguous controls are skipped. Existing reversible disclosure checks remain. Route GET probes and actual click tests are reported separately, and untested controls remain explicitly unverified. The audit still assigns no interaction severity.
 
 These changes only improve evidence collection and interpretation. The pinned v25 evaluator, factor weights, severity points, score bands, and score eligibility rules remain unchanged. The nine-site cohort remains paused pending validation.
+
+
+## Evidence bridge delivery, asset eligibility, and interaction outcomes
+
+The compact text-only NIM packet now carries `factor_evidence_bridge` as a top-level field, not only as a nested diagnostic. Before every NIM text request, the runner verifies that the exact serialized bridge and complete compact evidence packet are present in the actual prompt. A missing bridge blocks the request. Each request records the bridge schema version and SHA-256 digest, whether the complete bridge was present, and confirmation that no image bytes were included. This applies to each baseline replicate and any conditional retry.
+
+The bridge is explicit for all three factors:
+- Hero imagery: desktop/mobile region captions, service-context alignment, panel-composition observations, OCR coverage, and rendered geometry.
+- Image quality: only assets with canonical `review_eligible=true` are presented as content-image candidates, with technical measurements and semantic captions. Technical criteria remain provisional and do not independently assign factor severity.
+- Interactions: observed browser click and disclosure outcomes are classified separately as `verified_success`, `verified_failure`, `inconclusive_timeout`, or other `inconclusive`. Timeouts are never counted as verified failures.
+
+Image eligibility now has one source of truth: `image_evidence_review.image_quality.assets[].review_eligible`. The human-review packet copies that decision by `asset_id`, records role and exclusion reason, and emits an eligibility reconciliation containing the local/canonical ID sets. An asset missing from the canonical review fails closed as ineligible; it is not reclassified from dimensions by a second independent rule. The factor bridge carries the same per-asset eligibility and eligible/excluded counts.
+
+The interaction factor receives a dedicated NIM assessment object. The runner preserves that per-replicate assessment while attaching the independent functional audit evidence; the evidence gate no longer overwrites the NIM factor choice with the older non-activating DOM inventory. The interaction prompt uses these rules:
+- `verified_success`: the tested same-origin browser action reached its expected destination or disclosure state.
+- `verified_failure`: the tested action did not reach its expected destination or produce the expected disclosure state.
+- `inconclusive_timeout` / `inconclusive`: no conclusion; never count as a failure.
+- Untested controls remain unverified. Forms are never submitted.
+- `not_applicable` is allowed only when both viewport inventories contain no relevant controls and no functional test was performed.
+
+The NIM severity assessment is still constrained to the existing interaction severity labels and pinned v25 scoring contract. The new evidence path does not change v25 weights, severity points, or score bands. A timeout alone cannot increase severity, and a small tested sample cannot establish that every untested control works.
+
+The Creative Stone rerun remains a single-site validation with three baseline replicates and the existing conditional-retry rule. The nine-site cohort remains paused until the artifacts show successful per-request bridge delivery, reconciled image asset IDs/eligibility, and the three-way interaction outcome classification in every replicate.
