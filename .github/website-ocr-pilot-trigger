@@ -20,3 +20,5 @@ Calibration validation now uses a deterministic 25% site-held-out partition; no 
 Regression fixture updated to provide explicit clean readability evidence when isolating interaction N/A eligibility; run complete CI and Lawson validation against current code.
 
 Readability severity now requires explicit named section tags for moderate recurrence and primary-content impact tags for severe; duplicate desktop/mobile footer crops cannot inflate severity. Validate updated regression suite.
+
+Ensure site-held-out calibration analyzer and its updated rubric are committed; run validation after adding the missing calibration tool/doc blobs.

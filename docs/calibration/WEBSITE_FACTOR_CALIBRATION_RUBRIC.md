@@ -1,6 +1,6 @@
 # Website assessment calibration rubric
 
-Version: 1.0.0  
+Version: 1.1.0  
 Status: proposed human-review standard; not a production scoring contract.
 
 ## Purpose and review protocol
@@ -33,7 +33,7 @@ Assess technical rendering separately from semantic relevance and aesthetics. In
 - MINOR: isolated, low-impact technical defect.
 - MODERATE: prominent or repeated technical defects.
 - SEVERE: major imagery is visibly broken, unreadable, or substantially degraded.
-Evidence: asset hash/path, original and rendered dimensions, crop, local metrics, screenshot, human visual note. Semantic relevance and aesthetic appeal are separate annotations.
+Evidence: asset hash/path, original and rendered dimensions, crop, local metrics, screenshot, human visual note. Semantic relevance and aesthetic appeal are separate annotations. Sharpness, upscaling, edge density, brightness, saturation, and color concentration remain screening features only; no numeric proxy cutoff may create a severity until evaluated on site-held-out human labels.
 
 ### 3. Design freshness (design_freshness)
 Judge coherence and contemporary usability in context, not publication date or fashion. Review six dimensions: visual hierarchy/composition; typography; component consistency; layout conventions; color/visual consistency; contemporary presentation patterns. No individual font, color, gradient, shadow, border radius, or CSS technique is inherently dated.
@@ -46,10 +46,10 @@ Evidence: desktop/mobile captures and specific examples from at least two indepe
 ### 4. Readability (readability)
 Assess legibility and comprehension: text size, contrast, line length, line height, density, hierarchy, overlays, and content clarity. Distinguish WCAG threshold failures from broader readability judgments.
 - NONE: primary content is comfortably legible at supported viewports.
-- MINOR: isolated low-contrast, small-text, or density issue.
-- MODERATE: repeated issues make important content difficult to read.
+- MINOR: isolated low-contrast, small-text, or density issue, especially in footer/legal/utility content.
+- MODERATE: a material issue affects prominent content or issues recur across at least two distinct prominent sections.
 - SEVERE: primary content is substantially unreadable or inaccessible.
-Evidence: computed contrast and typography samples, text/element locations, screenshots, viewport, applicable accessibility criterion. A contrast threshold alone does not determine the whole factor.
+Evidence: computed contrast and typography samples, text/element locations, screenshots, viewport, applicable accessibility criterion. A contrast threshold alone does not determine the whole factor; duplicate observations of the same text/region are not recurrence.
 
 ### 5. Mobile layout (layout_mobile)
 Assess responsive behavior at declared mobile viewports: horizontal overflow, clipping, overlap, unusable spacing, text wrapping, navigation, image sizing, and touch-target layout. Distinguish visual layout from interaction functionality.
@@ -89,6 +89,6 @@ Evidence: action/expected result/observed result, URL or state change, keyboard/
 
 ## Proposed calibration acceptance criteria
 
-Per factor: at least 20 distinct reference sites with adjudicated labels; at least 5 examples in each severity class used for automated prediction; at least 2 independent reviewers per item; reviewer unanimity >= 0.80 before adjudication; model exact agreement >= 0.75 and adjacent-severity agreement >= 0.90 on a site-held-out set; false-clean rate <= 0.05. Report per-class precision/recall and confusion matrix. These sample-size minimums make metrics provisional, not statistically definitive.
+Per factor: at least 20 distinct reference sites with adjudicated labels; at least 5 examples in each observed severity class used for automated prediction; at least 2 independent reviewers per item; reviewer unanimity >= 0.80 before adjudication; model exact agreement >= 0.75 and adjacent-severity agreement >= 0.90 on a deterministic 25% site-held-out set with at least 5 held-out sites; false-clean rate <= 0.05 on that held-out set. The held-out partition must contain examples of every severity class represented in the full factor sample. Report per-class precision/recall and confusion matrix. These minimums make metrics provisional, not statistically definitive.
 
-These are proposed gates, not approved production thresholds. The calibration tool reports readiness but never changes scoring eligibility or factor weights. Human approval and a separately authorized scoring-gate change are required.
+These are proposed gates, not approved production thresholds. The calibration tool reports readiness but never fits thresholds, changes scoring eligibility, or changes factor weights. Human approval and a separately authorized scoring-gate change are required.
