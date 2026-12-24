@@ -116,6 +116,25 @@ def collect_local_image_asset_evidence(dom_snapshots: dict, output_dir: Path,
                                "object_fit": item.get("objectFit") or "unknown",
                                "source_kind": "img_element",
                                "asset_role": "logo_or_branding" if re.search(r"logo|brand.?mark", alt + " " + src, re.I) else "content_or_utility_image"})
+        for index, item in enumerate(snapshot.get("css_background_images") or []):
+            src = str(item.get("src") or item.get("url") or "").strip()
+            if not src:
+                continue
+            try:
+                src = _public_url(src)
+            except Exception:
+                continue
+            if src in seen_urls:
+                continue
+            seen_urls.add(src)
+            box = item.get("box") or {}
+            candidates.append({"viewport": viewport, "dom_index": index, "src": src,
+                               "alt": str(item.get("alt") or "CSS background image")[:180],
+                               "natural_width": 0, "natural_height": 0,
+                               "rendered": {"width": int(box.get("width") or 0),
+                                            "height": int(box.get("height") or 0)},
+                               "object_fit": "background-size", "source_kind": "css_background",
+                               "asset_role": "background_image"})
     candidates = candidates[:MAX_ASSETS]
     by_hash, records, errors = {}, [], []
     model = captioner
