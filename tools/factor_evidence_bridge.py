@@ -81,6 +81,8 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
         },
         "image_quality": {
             "asset_count": len(quality_assets),
+            "review_eligible_asset_count": sum(1 for item in quality_assets if item.get("review_eligible") is True),
+            "excluded_asset_count": sum(1 for item in quality_assets if item.get("review_eligible") is False),
             "asset_retrieval_error_count": local_assets.get("retrieval_error_count", 0),
             "content_asset_evidence": quality_assets,
             "rendered_region_count": metrics.get("region_count", 0),
