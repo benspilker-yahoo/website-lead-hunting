@@ -22,6 +22,7 @@ class HistoricalCalibrationTests(unittest.TestCase):
    "image_quality":{"state":"uncertain","severity":None,"evidence":"Insufficient evidence."}}}]}
   result=analyze(report,[history_row()],M); row=result["site_factor_comparisons"][0]
   self.assertEqual(result["factor_metrics"]["image_quality"]["all_sites"]["comparable_replicate_factor_pairs"],0)
+  row=next(x for x in result["site_factor_comparisons"] if x["factor"]=="image_quality")
   self.assertIsNone(row["predicted_points"]);self.assertEqual(row["blocked_reason"],"factor_not_evidence_eligible")
  def test_missing_historical_site_is_not_fabricated(self):
   result=analyze({"requested_url":"https://new.test/","replicates":[]},[history_row()],M)
