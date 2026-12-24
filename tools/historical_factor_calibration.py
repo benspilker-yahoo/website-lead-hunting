@@ -25,6 +25,30 @@ def load_jsonl(path):
         rows.append(row)
     return rows
 
+def prefer_authoritative_rows(rows):
+    """Keep one calibration target per domain, preferring complete NIM master evidence."""
+    grouped={}
+    for row in rows:
+        site=domain(row.get("website_url"))
+        if not site:
+            continue
+        reps=row.get("replicates") or []
+        complete=(row.get("assessment_state")=="complete" and len(reps)==3
+                  and {int(x.get("replicate") or 0) for x in reps}=={1,2,3}
+                  and all(x.get("status")=="passed" for x in reps)
+                  and bool(row.get("source_ledger_blob_sha")))
+        source=str(row.get("source_ledger") or "")
+        authoritative=("NIM_SCORING_MASTER.csv" in source)
+        excluded=(row.get("used_for_scoring") is False)
+        rank=(4 if authoritative and complete else 3 if complete else 1 if authoritative else 0)
+        if excluded:
+            rank=-1
+        previous=grouped.get(site)
+        if previous is None or rank>previous[0]:
+            grouped[site]=(rank,row)
+    return [item[1] for _,item in sorted(grouped.items()) if item[0]>=0]
+
+
 def load_severity_points(evaluator_root):
     sys.path.insert(0,str(Path(evaluator_root).resolve()/"tools"))
     import visual_factor_scoring as scorer
@@ -59,6 +83,7 @@ def summarize(pairs):
         "underprediction_count":sum(e<0 for e in errors)}
 
 def analyze(report,history,mappings,holdout_fraction=.25):
+    history=prefer_authoritative_rows(history)
     site=domain(report.get("requested_url") or report.get("website") or "")
     historical=next((r for r in history if domain(r.get("website_url"))==site),None)
     reference_sites,heldout_sites=split_sites(history,holdout_fraction)
@@ -101,9 +126,9 @@ def analyze(report,history,mappings,holdout_fraction=.25):
             "mean_signed_point_error":round(statistics.mean(errors),3) if errors else None,
             "withheld_replicates":sum(x["predicted_points"] is None for x in diagnostics if x["factor"]==factor),
             "historical_targets_outside_pinned_map":sum(x["blocked_reason"]=="historical_target_outside_pinned_v25_factor_map" for x in diagnostics if x["factor"]==factor)}
-    return {"schema_version":"historical_factor_calibration_comparison_v1","production_scoring_changed":False,
+    return {"schema_version":"historical_factor_calibration_comparison_v1","production_scoring_changed":False,"historical_evidence_used_for_scoring":False,
         "scoring_contract":"fixed-factors-v25","evaluator_version":mappings["evaluator_version"],
-        "method":"direct evidence severity to pinned v25 factor-points comparison; no fitted parameters",
+        "method":"calibration-only direct evidence severity to pinned v25 factor-points comparison; no fitted parameters or score mutation",
         "site":{"domain":site,"historical_match":bool(historical),"business_name":(historical or {}).get("business_name"),
             "historical_score":(historical or {}).get("final_score"),"historical_outcome":(historical or {}).get("final_outcome"),
             "historical_score_aggregation":(historical or {}).get("score_aggregation"),
