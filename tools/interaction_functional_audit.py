@@ -128,48 +128,71 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
         click_seen.add(target)
         if len(click_results) >= 8:
             break
-        try:
-            # Restore a known page before each test so one SPA or navigation
-            # cannot contaminate the next control's result.
-            page.goto(url, wait_until="domcontentloaded", timeout=timeout)
-            anchor_index = page.locator("a").evaluate_all(
-                "(els, href) => els.findIndex(e => e.getAttribute('href') === href)", raw_href)
-            if anchor_index < 0:
-                click_results.append({"name": name, "href": target,
-                    "status": "control_not_found_after_reload"})
-                continue
-            anchor = page.locator("a").nth(anchor_index)
-            expected_parts = urlsplit(target)
-            def reached_expected(current_url):
-                actual_parts = urlsplit(str(current_url))
-                return (actual_parts.scheme in {"http", "https"}
-                    and actual_parts.netloc.casefold() == expected_parts.netloc.casefold()
-                    and actual_parts.path.rstrip("/") == expected_parts.path.rstrip("/")
-                    and actual_parts.query == expected_parts.query)
-            # Do not let a slow post-click page-load event turn a completed click
-            # into a false timeout. Verify the actual same-origin destination URL.
-            anchor.click(timeout=5000, no_wait_after=True)
-            navigation_wait_timed_out = False
+        attempt_history = []
+        expected_parts = urlsplit(target)
+
+        def reached_expected(current_url):
+            actual_parts = urlsplit(str(current_url))
+            return (actual_parts.scheme in {"http", "https"}
+                and actual_parts.netloc.casefold() == expected_parts.netloc.casefold()
+                and actual_parts.path.rstrip("/") == expected_parts.path.rstrip("/")
+                and actual_parts.query == expected_parts.query)
+
+        final_status = "inconclusive_error"
+        final_actual = ""
+        final_error = None
+        # Retry only inconclusive click/navigation checks. A completed navigation
+        # to a different destination is recorded as a failure and is not repeated.
+        for attempt in range(1, 4):
             try:
-                page.wait_for_url(reached_expected, timeout=5000, wait_until="domcontentloaded")
-            except Exception as wait_exc:
-                if "timeout" in type(wait_exc).__name__.casefold() or "timeout" in str(wait_exc).casefold():
-                    navigation_wait_timed_out = True
+                # Restore a known page before each attempt so one SPA or navigation
+                # cannot contaminate the next control's result.
+                page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+                anchor_index = page.locator("a").evaluate_all(
+                    "(els, href) => els.findIndex(e => e.getAttribute('href') === href)", raw_href)
+                if anchor_index < 0:
+                    final_status = "inconclusive_error"
+                    final_error = "control_not_found_after_reload"
+                    attempt_history.append({"attempt": attempt, "status": final_status})
+                    break
+                anchor = page.locator("a").nth(anchor_index)
+                # Do not let a slow post-click page-load event turn a completed click
+                # into a false timeout. Verify the actual same-origin destination URL.
+                anchor.click(timeout=5000, no_wait_after=True)
+                navigation_wait_timed_out = False
+                try:
+                    page.wait_for_url(reached_expected, timeout=5000, wait_until="domcontentloaded")
+                except Exception as wait_exc:
+                    if "timeout" in type(wait_exc).__name__.casefold() or "timeout" in str(wait_exc).casefold():
+                        navigation_wait_timed_out = True
+                    else:
+                        raise
+                final_actual = page.url
+                if reached_expected(final_actual):
+                    final_status = "click_navigation_verified"
+                elif not navigation_wait_timed_out and final_actual.rstrip("/") != url.rstrip("/"):
+                    final_status = "click_did_not_reach_expected_destination"
                 else:
-                    raise
-            actual = page.url
-            navigated = reached_expected(actual)
-            status = ("click_navigation_verified" if navigated else
-                      "inconclusive_timeout" if navigation_wait_timed_out else
-                      "click_did_not_reach_expected_destination")
-            click_results.append({"name": name, "href": target, "actual_url": actual[:400],
-                "status": status, "verification": "browser_anchor_click_same_origin_url"})
-        except Exception as exc:
-            error_type = type(exc).__name__
-            error_text = str(exc)[:180]
-            status = "inconclusive_timeout" if "timeout" in error_type.casefold() or "timeout" in error_text.casefold() else "inconclusive_error"
-            click_results.append({"name": name, "href": target,
-                "status": status, "error_type": error_type, "error": error_text})
+                    final_status = "inconclusive_timeout" if navigation_wait_timed_out else "inconclusive_error"
+                attempt_history.append({"attempt": attempt, "status": final_status,
+                                         "actual_url": final_actual[:400]})
+                if final_status in {"click_navigation_verified", "click_did_not_reach_expected_destination"}:
+                    break
+            except Exception as exc:
+                error_type = type(exc).__name__
+                error_text = str(exc)[:180]
+                final_status = ("inconclusive_timeout" if "timeout" in error_type.casefold()
+                                or "timeout" in error_text.casefold() else "inconclusive_error")
+                final_error = {"error_type": error_type, "error": error_text}
+                attempt_history.append({"attempt": attempt, "status": final_status,
+                                         "error_type": error_type})
+                if final_status != "inconclusive_timeout":
+                    break
+        click_results.append({"name": name, "href": target, "actual_url": final_actual[:400],
+            "status": final_status, "attempt_count": len(attempt_history),
+            "attempt_history": attempt_history,
+            "verification": "browser_anchor_click_same_origin_url_with_bounded_retries",
+            **(final_error or {})})
     # Restore the base URL before checking reversible disclosure controls.
     page.goto(url, wait_until="domcontentloaded", timeout=timeout)
     toggles = []
