@@ -38,10 +38,13 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn("normalize_and_score", source)
         self.assertIn('"high" if mean_score>=75 else "medium" if mean_score>=50 else "pass"', source)
         self.assertIn('"image_payloads_sent_to_nim":False', source)
-        self.assertIn("apply_evidence_gates(replicates,derived_signals)", source)
+        self.assertIn("apply_evidence_gates(replicates,derived_signals,interaction_evidence)", source)
         self.assertIn("Aggregate score withheld", source)
         self.assertIn("apply_evidence_gates(replicates,derived_signals)", source)
         self.assertIn("Aggregate score withheld", source)
+        self.assertIn("build_factor_review_packet", source)
+        self.assertIn('packet["interaction_evidence"]=interaction_evidence', source)
+        self.assertIn('write_json(args.output.parent/"factor-review-packet.json"', source)
 
 if __name__ == "__main__":
     unittest.main()
