@@ -557,6 +557,7 @@ def compact_evidence_packet(packet: dict) -> dict:
         "browser_dom_ground_truth": compact_dom,
         "interpretation_rules": packet.get("interpretation_rules") or [],
         "derived_visual_signals": packet.get("derived_visual_signals") or {},
+        "factor_evidence_bridge": packet.get("factor_evidence_bridge") or {},
         "ocr_structural_checks": packet.get("ocr_structural_checks") or {},
         "mobile_layout_geometry": packet.get("mobile_layout_geometry") or {},
         "capture_view_inventory": packet.get("capture_view_inventory") or list(compact_views),
@@ -726,7 +727,8 @@ def _cue_prompt() -> str:
         "large_blank_section_gap={choice:yes|no|unclear,evidence:string}. "
         "JSON schema: {cue_answers:{cue_id:yes|no|not_visible},cue_evidence:{cue_id:string},"
         "design_freshness_justification:string,project_timing:{...},mobile_overflow:{...},"
-        "image_text_obstruction:{...},large_blank_section_gap:{...}}"
+        "image_text_obstruction:{...},large_blank_section_gap:{...},"
+        "interaction_behavior_assessment:{choice:none|minor|moderate|severe|uncertain,evidence:string}}"
         "\nEVIDENCE PACKET:\n" + _evidence_text()
     )
 
@@ -881,6 +883,17 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             if not evidence:
                 evidence = "Evidence packet contained no positive cue; see per-cue visibility and structured evidence."
             answers[factor] = {"choice": choice, "confidence": None, "probabilities": {}, "evidence": evidence[:1800]}
+        interaction_raw = parsed.get("interaction_behavior_assessment") or {}
+        interaction_choice = str(interaction_raw.get("choice") or "").casefold().strip()
+        interaction_evidence = str(interaction_raw.get("evidence") or "").strip()
+        if interaction_choice not in {"none", "minor", "moderate", "severe", "uncertain"} or not interaction_evidence:
+            interaction_choice = "uncertain"
+            interaction_evidence = "Unverified: NIM omitted a valid interaction behavior assessment or its evidence note; actual test outcomes remain available in factor_evidence_bridge.interactions."
+        answers["interactions"] = {
+            "choice": interaction_choice, "confidence": None, "probabilities": {},
+            "evidence": interaction_evidence[:1800],
+            "functional_outcome_assessment": interaction_raw,
+        }
         calibration = {}
         recovered_calibration = []
         for key in ("project_timing", "mobile_overflow", "image_text_obstruction", "large_blank_section_gap"):
@@ -905,7 +918,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             "cue_answers": cue_answers, "cue_evidence": cue_evidence, "answers": answers,
             "focused_recheck": {"status": "not_needed_text_packet"},
             "focused_recheck_usage": {}, "design_freshness_justification": parsed.get("design_freshness_justification", ""),
-            "factor_severities": factors, "desktop_freshness": desktop, "mobile_freshness": mobile,
+            "factor_severities": {**factors, "interactions": interaction_choice}, "desktop_freshness": desktop, "mobile_freshness": mobile,
+            "interaction_behavior_assessment": answers["interactions"],
             "calibration_cues": calibration,
         }
 
