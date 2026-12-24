@@ -258,6 +258,54 @@ def summarize_functional_interaction_evidence(audit: dict | None) -> dict:
     }
 
 
+def validate_interaction_assessment(assessment: dict | None, outcome_classification: dict | None) -> dict:
+    """Reject severity claims unsupported by observed success/failure/timeout outcomes."""
+    result = dict(assessment or {})
+    outcomes = outcome_classification or {}
+    choice = str(result.get("choice") or "uncertain").casefold().strip()
+    evidence = str(result.get("evidence") or "").strip()
+    successes = int(outcomes.get("verified_success_count") or 0)
+    failures = int(outcomes.get("verified_failure_count") or 0)
+    timeouts = int(outcomes.get("inconclusive_timeout_count") or 0)
+    inconclusive = int(outcomes.get("inconclusive_count") or 0)
+    tested = int(outcomes.get("tested_outcome_count") or 0)
+    controls = int(outcomes.get("control_inventory_count") or 0)
+    reason = None
+    if controls == 0 and tested == 0:
+        choice = "not_applicable"
+        reason = "Both viewport inventories contain no relevant controls and no functional action was tested."
+    elif tested == 0:
+        choice = "uncertain"
+        reason = "Relevant controls exist, but no actual interaction outcome was verified."
+    elif failures > 0 and choice in {"none", "not_applicable"}:
+        choice = "uncertain"
+        reason = f"The model returned {choice}, but the audit recorded {failures} verified interaction failure(s); a clean or not-applicable result is unsupported."
+    elif failures == 0 and (timeouts > 0 or inconclusive > 0):
+        choice = "uncertain"
+        reason = f"No verified failure was observed, but {timeouts} timeout(s) and {inconclusive} other inconclusive test(s) prevent a clean conclusion."
+    elif failures == 0 and successes > 0 and choice in {"minor", "moderate", "severe"}:
+        choice = "uncertain"
+        reason = "No verified interaction failure supports a non-clean severity; successful tests cannot be converted into a defect."
+    elif choice not in {"none", "minor", "moderate", "severe", "uncertain", "not_applicable"}:
+        choice = "uncertain"
+        reason = "The model returned an unsupported interaction severity label."
+    if reason:
+        evidence = (evidence + " " + "Evidence guard: " + reason).strip()
+    result["choice"] = choice
+    result["evidence"] = evidence or "Unverified: no supported interaction assessment evidence was returned."
+    result["validation"] = {
+        "status": "guarded" if reason else "supported_by_observed_outcomes",
+        "verified_success_count": successes,
+        "verified_failure_count": failures,
+        "inconclusive_timeout_count": timeouts,
+        "inconclusive_count": inconclusive,
+        "tested_outcome_count": tested,
+        "control_inventory_count": controls,
+        "reason": reason,
+    }
+    return result
+
+
 def run_audit(url: str, timeout: int = 45000) -> dict:
     safe_url = safe_http_url(url)
     from playwright.sync_api import sync_playwright
