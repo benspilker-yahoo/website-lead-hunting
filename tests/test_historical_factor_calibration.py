@@ -24,6 +24,16 @@ class HistoricalCalibrationTests(unittest.TestCase):
   self.assertEqual(result["factor_metrics"]["image_quality"]["all_sites"]["comparable_replicate_factor_pairs"],0)
   row=next(x for x in result["site_factor_comparisons"] if x["factor"]=="image_quality")
   self.assertIsNone(row["predicted_points"]);self.assertEqual(row["blocked_reason"],"factor_not_evidence_eligible")
+ def test_historical_points_outside_pinned_mapping_are_not_force_fit(self):
+  row=history_row()
+  row["replicates"][0]["factor_points"]["design_freshness"]=40
+  report={"requested_url":"https://sample.test/","replicates":[{"replicate":1,"factors":{
+   "design_freshness":{"state":"assessed","severity":"moderate","evidence":"Design cues."}}}]}
+  result=analyze(report,[row],M)
+  self.assertEqual(result["historical_mapping_compatibility"]["design_freshness"]["status"],"partial_compatibility")
+  self.assertEqual(result["factor_metrics"]["design_freshness"]["all_sites"]["comparable_replicate_factor_pairs"],0)
+  comparison=next(x for x in result["site_factor_comparisons"] if x["factor"]=="design_freshness")
+  self.assertEqual(comparison["blocked_reason"],"historical_target_outside_pinned_v25_factor_map")
  def test_missing_historical_site_is_not_fabricated(self):
   result=analyze({"requested_url":"https://new.test/","replicates":[]},[history_row()],M)
   self.assertFalse(result["site"]["historical_match"]);self.assertIsNone(result["site"]["historical_score"])
