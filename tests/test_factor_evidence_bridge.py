@@ -1,0 +1,41 @@
+from factor_evidence_bridge import build_factor_evidence_bridge
+
+
+def test_bridge_preserves_hero_viewport_and_image_measurements_without_scoring():
+    hero = {"hero_imagery": {
+        "status": "captioned", "candidate_count": 2,
+        "by_viewport": {
+            "desktop": {"status": "observed", "local_captions": ["stone patio and pool"],
+                        "rendered_area_percent_of_viewport": 88.5, "ocr_word_box_area_percent": 12.0},
+            "mobile": {"status": "observed", "local_captions": ["pool and stone patio"],
+                       "rendered_area_percent_of_viewport": 90.0},
+        },
+        "cross_viewport": {"desktop_mobile_caption_token_overlap": 0.5},
+    }}
+    assets = {"retrieval_error_count": 0, "assets": [{
+        "asset_id": "a1", "source_url": "https://example.com/a.jpg", "alt": "patio",
+        "natural_dimensions_px": {"width": 800, "height": 600},
+        "rendered_dimensions_px": {"width": 1200, "height": 900},
+        "upscale_ratio": {"width": 1.5, "height": 1.5},
+        "technical_quality_screening": {"laplacian_variance_sharpness_proxy": 42.0},
+        "semantic_subject_evidence": {"caption": "a stone patio", "caption_status": "complete"},
+    }]}
+    metrics = {"region_count": 1, "regions": [{
+        "view": "desktop_top", "alt": "patio", "visible_coverage_ratio": 1.0,
+        "natural_dimensions_px": {"width": 800, "height": 600},
+        "upscale_ratio": {"width": 1.5, "height": 1.5},
+        "cv": {"laplacian_variance_sharpness_proxy": 42.0},
+    }]}
+    result = build_factor_evidence_bridge(hero, assets, metrics)
+    assert result["hero_imagery"]["by_viewport"]["desktop"]["captions"] == ["stone patio and pool"]
+    assert result["image_quality"]["content_asset_evidence"][0]["upscale_ratio"]["width"] == 1.5
+    assert result["image_quality"]["rendered_regions"][0]["view"] == "desktop_top"
+    assert result["scoring"]["factor_severities_assigned"] is False
+    assert result["privacy"]["image_bytes_sent_to_nim"] is False
+
+
+def test_bridge_marks_missing_interaction_audit_as_unverified():
+    result = build_factor_evidence_bridge({}, {}, {})
+    assert result["interactions"]["audit_status"] == "not_run"
+    assert "does not establish behavior" in result["interactions"]["interpretation_limit"]
+    assert result["scoring"]["v25_evaluator_unchanged"] is True
