@@ -111,7 +111,7 @@ def collect_local_image_asset_evidence(dom_snapshots: dict, output_dir: Path,
             candidates.append({"viewport": viewport, "dom_index": index, "src": src,
                                "alt": alt[:180], "natural_width": int(item.get("naturalWidth") or 0),
                                "natural_height": int(item.get("naturalHeight") or 0),
-                               "rendered": item.get("rendered") or {}})
+                               "rendered": item.get("rendered") or {},\n                               "object_fit": item.get("objectFit") or "unknown"})
     candidates = candidates[:MAX_ASSETS]
     by_hash, records, errors = {}, [], []
     model = captioner
@@ -161,7 +161,7 @@ def collect_local_image_asset_evidence(dom_snapshots: dict, output_dir: Path,
                 "local_file": str(asset_path.relative_to(output_dir.parent)),
                 "natural_dimensions_px": {"width": image.width, "height": image.height},
                 "dom_natural_dimensions_px": {"width": candidate["natural_width"], "height": candidate["natural_height"]},
-                "rendered_dimensions_px": {"width": rendered_w, "height": rendered_h},
+                "rendered_dimensions_px": {"width": rendered_w, "height": rendered_h},\n                "object_fit": candidate.get("object_fit", "unknown"),
                 "upscale_ratio": {
                     "width": round(rendered_w / max(1, image.width), 3) if rendered_w else None,
                     "height": round(rendered_h / max(1, image.height), 3) if rendered_h else None},
