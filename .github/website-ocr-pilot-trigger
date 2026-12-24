@@ -37,3 +37,5 @@ Replicate quality gate v1: average factor severities across three baseline asses
 Replicate quality gate precision-test correction: round factor severity means to nearest ordinal level (half up), assert rounded mean with precision-safe expected values; rerun Creative Stone single-site validation after complete test suite. Keep nine-site cohort paused.
 
 Replicate quality gate confidence/completeness reporting integrated; run complete Creative Stone single-site CI and assessment against latest implementation. No nine-site cohort dispatch.
+
+Precision-safe assertion correction for factor mean test; run full Creative Stone single-site workflow on latest branch head. Keep cohort paused.
