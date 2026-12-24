@@ -29,6 +29,7 @@ def test_bridge_preserves_hero_viewport_and_image_measurements_without_scoring()
     result = build_factor_evidence_bridge(hero, assets, metrics)
     assert result["hero_imagery"]["by_viewport"]["desktop"]["captions"] == ["stone patio and pool"]
     assert result["image_quality"]["content_asset_evidence"][0]["upscale_ratio"]["width"] == 1.5
+    assert result["image_quality"]["review_eligible_asset_count"] == 1
     assert result["image_quality"]["rendered_regions"][0]["view"] == "desktop_top"
     assert result["scoring"]["factor_severities_assigned"] is False
     assert result["privacy"]["image_bytes_sent_to_nim"] is False
