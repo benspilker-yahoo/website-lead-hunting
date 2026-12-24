@@ -67,3 +67,5 @@ Text-only scoring integration: accept explicit multi-area measured design eviden
 Validation rerun after measured-evidence parser regex correction; run complete test suite and Creative Stone single-site assessment with three baseline replicates only; no nine-site cohort.
 
 Final validation after caption-only diagnostic guardrail restored; run current branch head with full test suite and Creative Stone only, three baseline replicates; preserve image-quality calibration abstention and keep cohort paused.
+
+Human-review and interaction reliability update: run the complete reusable assessment test suite including tests/test_human_visual_review.py; compile tools/human_visual_review.py; run Creative Stone single-site only with three baseline replicates; generate human-visual-review-template.json from factor-review-packet.json and interaction-functional-audit.json; exercise bounded retry logic for inconclusive same-origin click timeouts; preserve all seven factor gates, image-quality calibration abstention, pinned v25 weights and High/Medium/Pass thresholds; no image bytes to NIM; do not launch the nine-site cohort or change historical labels.
