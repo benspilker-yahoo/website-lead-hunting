@@ -12,7 +12,7 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('p.add_argument("--url",required=True', source)
         self.assertIn('p.add_argument("--business",default=""', source)
         self.assertIn('p.add_argument("--location",default=""', source)
-        self.assertIn("capture_site(requested_url,capture_dir)", source)
+        self.assertIn("capture_site(capture_url,capture_dir)", source)
         self.assertNotIn("beechgrovegaragedoorin.com", source)
         self.assertNotIn("Beech Grove Garage Door", source)
         self.assertNotIn('host!="', source)
