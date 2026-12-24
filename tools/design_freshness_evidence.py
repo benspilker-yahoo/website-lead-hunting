@@ -37,6 +37,65 @@ def _viewport(snapshot):
     return snapshot.get("viewport") or {}
 
 
+
+STYLE_PROFILE_FIELDS = (
+    "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing",
+    "textTransform", "textAlign", "display", "position", "width", "maxWidth",
+    "margin", "padding", "gap", "background", "backgroundColor",
+    "backgroundImage", "border", "borderRadius", "boxShadow",
+)
+
+def _distribution(items, key):
+    values = [str(_style(item).get(key) or "").strip() for item in items]
+    values = [value for value in values if value and value.lower() not in {"none", "normal", "auto"}]
+    counts = Counter(values)
+    return {"sample_count": len(values), "distinct_value_count": len(counts),
+            "most_common": [{"value": value, "count": count} for value, count in counts.most_common(8)]}
+
+def _measured_style_profile(headings, blocks, sections, controls, images):
+    groups = {"headings": headings, "text_blocks": blocks, "sections": sections,
+              "controls": controls, "images": images}
+    profile = {group: {field: _distribution(items, field) for field in STYLE_PROFILE_FIELDS
+                       if any(_style(item).get(field) not in (None, "") for item in items)}
+               for group, items in groups.items()}
+    all_items = headings + blocks + sections + controls + images
+    displays = [str(_style(item).get("display") or "").lower() for item in all_items]
+    positions = [str(_style(item).get("position") or "").lower() for item in all_items]
+    backgrounds = [str(_style(item).get("backgroundImage") or "").lower() for item in all_items]
+    spacing = []
+    for item in all_items:
+        style = _style(item)
+        for field in ("margin", "padding", "gap"):
+            value = str(style.get(field) or "").strip()
+            if value and value not in {"0px", "0px 0px 0px 0px"}:
+                spacing.append({"property": field, "value": value})
+    spacing_counts = Counter((x["property"], x["value"]) for x in spacing)
+    return {
+        "groups": profile,
+        "layout_technique_counts": {
+            "css_grid_elements": sum("grid" in value for value in displays),
+            "flex_elements": sum("flex" in value for value in displays),
+            "fixed_positioned_elements": positions.count("fixed"),
+            "sticky_positioned_elements": positions.count("sticky"),
+            "absolute_positioned_elements": positions.count("absolute"),
+        },
+        "background_treatment_counts": {
+            "gradient_backgrounds": sum("gradient(" in value for value in backgrounds),
+            "image_backgrounds": sum(bool(value) and value != "none" and "gradient(" not in value for value in backgrounds),
+        },
+        "spacing_value_sample_count": len(spacing),
+        "spacing_value_distinct_count": len(spacing_counts),
+        "most_repeated_spacing_values": [
+            {"property": key[0], "value": key[1], "count": count}
+            for key, count in spacing_counts.most_common(12)
+        ],
+        "interpretation_guard": (
+            "These are descriptive measurements only. Grid/flex use, serif fonts, gradients, "
+            "simple controls, low style diversity, or any single CSS choice are not inherently "
+            "modern or dated. Interpret combinations in their named page context."
+        ),
+    }
+
 def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dict | None = None) -> dict:
     """Return six independent evidence areas with explicit coverage and limits."""
     dom_snapshots = dom_snapshots or {}
@@ -136,6 +195,7 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
             "most_common_control_style_share": round(repeated_control_styles / len(control_styles), 3) if control_styles else None,
             "horizontal_overflow_px": max(0, (doc_width or 0) - (width or 0)) if width and doc_width else None,
         }
+        viewport_data["measured_style_profile"] = _measured_style_profile(headings, blocks, sections, controls, images)
         by_viewport[viewport_name] = viewport_data
 
         # Pair heading and body geometry/styles; one-heading sites still
@@ -232,6 +292,14 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
         "by_viewport": by_viewport,
         "capture_view_count": len((capture_metadata or {}).get("views") or []),
         "evidence_sources": ["browser_dom", "computed_css", "desktop_mobile_geometry"],
+        "evaluation_dimensions": {
+            "visual_hierarchy_composition": "heading/body scale, text hierarchy, section and image geometry",
+            "typography": "font families, sizes, weights, line heights, letter spacing and text transforms",
+            "component_consistency": "repeated control and section style signatures",
+            "layout_conventions": "grid/flex/positioning patterns, widths, spacing and responsive overflow",
+            "color_visual_consistency": "computed foreground/background/border palette and gradient/image surfaces",
+            "contemporary_presentation_patterns": "combined responsive behavior, composition and component treatment; no single technology is a freshness proxy",
+        },
         "limits": (
             "This collector inventories measurable design evidence; it does not infer design age, "
             "freshness severity, aesthetic quality, or a numeric score. Modernity requires human-labeled "
