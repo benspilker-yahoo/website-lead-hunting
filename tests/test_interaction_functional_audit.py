@@ -4,7 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from interaction_functional_audit import (safe_same_origin_target, safe_disclosure_control,
-    safe_anchor_click_candidate, summarize_functional_interaction_evidence)
+    safe_anchor_click_candidate, summarize_functional_interaction_evidence,
+    validate_interaction_assessment)
 
 
 class FunctionalInteractionSafetyTests(unittest.TestCase):
@@ -43,6 +44,35 @@ class FunctionalInteractionSafetyTests(unittest.TestCase):
         self.assertEqual(result["inconclusive_timeout_count"], 1)
         self.assertEqual(result["inconclusive_count"], 1)
         self.assertFalse(result["factor_severity_assigned"])
+
+    def test_interaction_severity_guard_does_not_treat_timeout_as_failure_or_clean(self):
+        timeouts = {"control_inventory_count": 10, "tested_outcome_count": 2,
+                    "verified_success_count": 1, "verified_failure_count": 0,
+                    "inconclusive_timeout_count": 1, "inconclusive_count": 0}
+        result = validate_interaction_assessment({"choice": "none", "evidence": "One click worked."}, timeouts)
+        self.assertEqual(result["choice"], "uncertain")
+        self.assertIn("timeout", result["validation"]["reason"])
+
+    def test_interaction_severity_guard_rejects_clean_result_when_click_failure_verified(self):
+        outcomes = {"control_inventory_count": 10, "tested_outcome_count": 3,
+                    "verified_success_count": 2, "verified_failure_count": 1,
+                    "inconclusive_timeout_count": 0, "inconclusive_count": 0}
+        result = validate_interaction_assessment({"choice": "none", "evidence": "Everything works."}, outcomes)
+        self.assertEqual(result["choice"], "uncertain")
+        self.assertIn("1 verified interaction failure", result["validation"]["reason"])
+
+    def test_interaction_severity_guard_allows_none_only_for_fully_successful_sample(self):
+        outcomes = {"control_inventory_count": 10, "tested_outcome_count": 3,
+                    "verified_success_count": 3, "verified_failure_count": 0,
+                    "inconclusive_timeout_count": 0, "inconclusive_count": 0}
+        result = validate_interaction_assessment({"choice": "none", "evidence": "All tested links worked."}, outcomes)
+        self.assertEqual(result["choice"], "none")
+        self.assertEqual(result["validation"]["status"], "supported_by_observed_outcomes")
+
+    def test_interaction_severity_guard_allows_not_applicable_only_without_controls(self):
+        outcomes = {"control_inventory_count": 0, "tested_outcome_count": 0}
+        result = validate_interaction_assessment({"choice": "uncertain", "evidence": "No interactions."}, outcomes)
+        self.assertEqual(result["choice"], "not_applicable")
 
     def test_only_reversible_disclosures_are_activated(self):
         self.assertTrue(safe_disclosure_control("button", None, False, "button", "false", "menu", "Menu"))
