@@ -558,6 +558,7 @@ def compact_evidence_packet(packet: dict) -> dict:
         "interpretation_rules": packet.get("interpretation_rules") or [],
         "derived_visual_signals": packet.get("derived_visual_signals") or {},
         "factor_evidence_bridge": packet.get("factor_evidence_bridge") or {},
+        "interaction_functional_audit": packet.get("interaction_functional_audit") or {},
         "ocr_structural_checks": packet.get("ocr_structural_checks") or {},
         "mobile_layout_geometry": packet.get("mobile_layout_geometry") or {},
         "capture_view_inventory": packet.get("capture_view_inventory") or list(compact_views),
