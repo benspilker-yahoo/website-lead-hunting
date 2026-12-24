@@ -26,3 +26,5 @@ Ensure site-held-out calibration analyzer and its updated rubric are committed; 
 Updated NIM readability instructions to emit the exact named section/impact tags consumed by the deterministic severity reconciler.
 
 Creative Stone and Woodwork single-site benchmark; three independent OCR/NIM replicates; https://www.creativestoneandwoodwork.com/; Noblesville, Indiana; do not start nine-site cohort.
+
+Retry after compile/test fixes: runner documents design freshness collector as uncalibrated; capture invocation test follows transport-selected capture_url. Creative Stone single-site only; three replicates; no cohort.
