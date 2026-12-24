@@ -95,3 +95,12 @@ The reusable runner now delegates score arithmetic, severity points, factor trea
 The OCR/DOM evidence gate remains in front of the scorer. Missing or uncertain required factors withhold the score. An explicitly not-applicable interactions factor may contribute zero only when the audit confirms there are no safe controls to test, matching the v25 contract. Broken images can never be not-applicable. The runner reports the original score contributions and v25 adjustments for auditability.
 
 This is a scoring-contract integration, not yet proof of vision-model parity. The result remains provisional until paired OCR/DOM versus vision-capable reference assessments are collected and validated on held-out sites. The nine-site cohort remains paused; no factor weights or thresholds were tuned to manufacture agreement.
+
+
+## Interaction evidence and factor review packet
+
+The runner now derives interaction applicability from the desktop and mobile DOM control inventories. If any links, buttons, inputs, textareas, selects, or summary controls exist, interactions remain uncertain until functional behavior is tested. A non-activating audit cannot label those controls functional or defective. Not applicable is permitted only when both viewport inventories contain zero relevant controls; the v25 adapter independently enforces this proof.
+
+Each run emits factor-review-packet.json alongside the main evidence. It assigns stable evidence IDs to the six design-freshness dimensions and lists full-resolution image assets with dimensions, technical metrics, captions, and separate semantic/aesthetic evidence. Small unlabeled utility glyphs remain in the raw inventory but are excluded from content-image quality review. The packet intentionally contains no human labels or factor scores.
+
+The packet is a review-workflow improvement, not calibration completion. Image quality and design freshness remain blocked until the reference set is human-labeled and passes the existing per-factor calibration criteria. Original image bytes remain local and are never sent to NIM.
