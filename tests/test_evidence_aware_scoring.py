@@ -16,6 +16,49 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(design["evidence_gate"]["reason"],
                          "no_affirmative_modern_design_evidence")
 
+    def test_clean_design_can_pass_with_six_dimension_modern_evidence(self):
+        cues = {
+            "modern_hierarchy_coherent": "yes",
+            "modern_typography_coherent": "yes",
+            "modern_component_system_consistent": "yes",
+        }
+        evidence = {
+            "modern_hierarchy_coherent": "Area: homepage hero; Measurement: heading/body ratio 2.4 and 32px section gap.",
+            "modern_typography_coherent": "Area: services section; Measurement: Inter 700/400, 1.5 line-height, 42px/16px hierarchy.",
+            "modern_component_system_consistent": "Area: navigation and service cards; Measurement: repeated 8px radius and 16px padding.",
+        }
+        dimensions = {str(i): {"status": "evidence_available"} for i in range(5)}
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
+
+    def test_clean_design_stays_uncertain_when_modern_evidence_is_too_thin(self):
+        cues = {"modern_hierarchy_coherent": "yes", "modern_typography_coherent": "yes"}
+        evidence = {
+            "modern_hierarchy_coherent": "Area: hero; Measurement: heading/body ratio 2.4.",
+            "modern_typography_coherent": "Area: hero; Measurement: Inter 700/400.",
+        }
+        dimensions = {str(i): {"status": "evidence_available"} for i in range(6)}
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        self.assertEqual(replicate["factors"]["design_freshness"]["state"], "uncertain")
+
+    def test_modern_design_yes_requires_area_and_measurement_tags(self):
+        cues = {
+            "modern_hierarchy_coherent": "yes",
+            "modern_typography_coherent": "yes",
+            "modern_component_system_consistent": "yes",
+        }
+        evidence = {key: "Looks current and professional." for key in cues}
+        dimensions = {str(i): {"status": "evidence_available"} for i in range(6)}
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        self.assertEqual(replicate["factors"]["design_freshness"]["state"], "uncertain")
     def test_generic_clean_label_without_evidence_becomes_uncertain(self):
         replicate = {"replicate": 1, "factors": self.factors()}
         replicate["factors"]["readability"]["evidence"] = "Evidence packet contained no positive cue."
