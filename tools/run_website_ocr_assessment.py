@@ -368,7 +368,7 @@ def main():
     packet["transport_health"]=transport_health
     audit["transport_health"]=transport_health
     derived_signals=derive_visual_signals(screenshot_dir,packet)
-    # Six-dimension evidence inventory; explicitly not a freshness classifier.
+    # Six-dimension evidence inventory; collector is uncalibrated and is not a freshness classifier.
     from design_freshness_evidence import collect_design_freshness_evidence
     design_freshness_evidence=collect_design_freshness_evidence(
         packet.get("browser_dom_ground_truth") or {},
