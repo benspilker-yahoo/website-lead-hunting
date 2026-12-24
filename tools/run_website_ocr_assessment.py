@@ -607,6 +607,9 @@ def main():
         if hero_text_packet.get("status")=="no_hero_media_detected":
             cue_answers["no_hero_image"]="yes"
             cue_evidence["no_hero_image"]="Local desktop/mobile first-viewport scan found no prominent rendered image or CSS-background hero media."
+        elif hero_text_packet.get("status")=="broken_hero_media":
+            cue_answers["no_hero_image"]="yes"
+            cue_evidence["no_hero_image"]="The prominent first-viewport image element has zero natural dimensions and its source failed to load; it is broken media, not usable hero imagery. See broken_hero_media source evidence."
         elif hero_text_packet.get("status")=="captioned":
             cue_answers["no_hero_image"]="no"
             cue_evidence["no_hero_image"]="A prominent first-viewport image was cropped and captioned locally; see hero_visual_evidence for subject captions, OCR, and rendered geometry. No image bytes were sent to NIM."
