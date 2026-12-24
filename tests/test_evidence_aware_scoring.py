@@ -72,7 +72,14 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         interaction = {"state": "not_applicable", "severity": None,
                        "not_applicable_eligible": True,
                        "functional_behavior_tested": False}
-        apply_evidence_gates([replicate], {}, interaction)
+        calibrated_signals = {
+            "image_region_metrics": {"quality_validation": {"status": "calibrated"}},
+            "measured_design_style": {
+                "calibration": {"status": "validated"},
+                "affirmative_modern_evidence": {"status": "sufficient"},
+            },
+        }
+        apply_evidence_gates([replicate], calibrated_signals, interaction)
         self.assertIn("interactions", replicate["evidence_coverage"]["not_applicable_factors"])
         self.assertTrue(replicate["evidence_coverage"]["score_eligible"])
 
