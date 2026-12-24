@@ -123,12 +123,12 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 "calibration", {}
             ).get("status") == "validated"
             cue_modern = _modern_design_evidence(cue_answers, cue_evidence, derived_signals)
-            affirmative_modern = (
+            legacy_modern = calibrated and (
                 (derived_signals.get("measured_design_style") or {}).get(
                     "affirmative_modern_evidence", {}
                 ).get("status") == "sufficient"
-                or cue_modern.get("status") == "sufficient"
             )
+            affirmative_modern = legacy_modern or cue_modern.get("status") == "sufficient"
             if severity == "none" and not affirmative_modern:
                 _uncertain(
                     design, "no_affirmative_modern_design_evidence",
