@@ -452,7 +452,8 @@ def main():
     derived_signals["factor_review_packet_summary"]={
         "image_quality_review_eligible_assets":factor_review_packet["image_quality"]["human_review_eligible_asset_count"],
         "design_freshness_dimensions_with_evidence":factor_review_packet["design_freshness"]["dimensions_with_evidence"],
-        "calibration_status":factor_review_packet["calibration_status"]}
+        "calibration_status":factor_review_packet["calibration_status"],
+        "image_eligibility_reconciliation":factor_review_packet["image_quality"]["eligibility_reconciliation"]}
     derived_signals["local_image_asset_evidence"]={
         "status":local_asset_evidence["status"],
         "candidate_count":local_asset_evidence["candidate_count"],
@@ -531,7 +532,8 @@ def main():
             "FACTOR-SPECIFIC EVIDENCE BRIDGE: The packet includes factor_evidence_bridge, a compact, structured index of the existing local hero, image-asset, rendered-region, and interaction-audit evidence. "
             "For hero_imagery, when desktop/mobile captions are complete and describe concrete subjects, make an explicit relevance and composition judgment against the supplied business/service context; reserve NOT_VISIBLE for vague, missing, or contradictory captions. "
             "Do not confuse caption disagreement across different responsive crops with proof of fragmentation. Use OCR coverage and rendered geometry to assess embedded text and prominence. "
-            "For image_quality, inspect each content image's natural/rendered dimensions, upscaling, local sharpness/edge measurements, captions, and retrieval status. Separate technical defects from semantics and aesthetics; do not call an image blurry from a single uncalibrated sharpness proxy. "
+            "For image_quality, inspect only assets marked review_eligible=true in factor_evidence_bridge.image_quality.content_asset_evidence; the review packet and bridge must use the same canonical eligibility decisions. " 
+            "Inspect natural/rendered dimensions, upscaling, local sharpness/edge measurements, captions, and retrieval status. Separate technical defects from semantics and aesthetics; do not call an image blurry from a single uncalibrated sharpness proxy. "
             "If the evidence supports only technical observations and not an overall quality judgment, state exactly which subdimension remains unassessable rather than returning a generic no-positive-cue response. "
             "For interactions, distinguish same-origin GET reachability from actual activated behavior. Only report tested behavior when the interaction audit explicitly records activation and an observed state or navigation result; list untested forms and controls as unverified. "
             "INTERACTION FACTOR ASSESSMENT: factor_evidence_bridge.interactions.outcome_classification lists individual tested actions and counts. "
