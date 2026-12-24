@@ -48,3 +48,5 @@ single_site_only; three_baseline_replicates; preserve_v25; no_image_payloads_to_
 interaction_audit_test_fixture_uses_globally_routable_example_domains=2026-12-24T12:35-05:00
 
 Factor-specific evidence bridge and visible-hero crop selection
+
+Persist bridge and interaction audit artifacts in the run output
