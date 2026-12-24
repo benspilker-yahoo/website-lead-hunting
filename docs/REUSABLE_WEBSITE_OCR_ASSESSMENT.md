@@ -90,7 +90,7 @@ The reusable runner now delegates score arithmetic, severity points, factor trea
 
 The OCR/DOM evidence gate remains in front of the scorer. Missing or uncertain required factors withhold the score. Replicate aggregation does not convert missing observations into clean findings: a factor requires three valid observations, and a single missing baseline result may be recovered by the one conditional retry. An explicitly not-applicable interactions factor may contribute zero only when the audit confirms there are no safe controls to test, matching the v25 contract. Broken images can never be not-applicable. The runner reports the original score contributions and v25 adjustments for auditability.
 
-This is a scoring-contract integration, not yet proof of vision-model parity. The result remains provisional until paired OCR/DOM versus vision-capable reference assessments are collected and validated on held-out sites. The report preserves each original replicate, factor-level means, severity spread, retry focus, retry outcome, and the aggregate v25 scoring result. The nine-site cohort remains paused; no factor weights or thresholds were tuned to manufacture agreement.
+This is a scoring-contract integration, not yet proof of vision-model parity. The result remains provisional until paired OCR/DOM versus vision-capable reference assessments are collected and validated on held-out sites. The report preserves each original replicate, factor-level means, severity spread, retry focus, retry outcome, descriptive confidence level, evidence-completeness status, and the aggregate v25 scoring result. The nine-site cohort remains paused; no factor weights or thresholds were tuned to manufacture agreement.
 
 ## Interaction evidence and factor review packet
 
