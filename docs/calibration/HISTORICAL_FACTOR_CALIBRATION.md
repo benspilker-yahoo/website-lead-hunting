@@ -1,0 +1,58 @@
+# Historical factor calibration
+
+## Contract
+
+This layer compares new evidence-derived factor severities against historical
+factor-point targets. It is diagnostic and does not fit or modify the production
+scorer.
+
+- The v25 evaluator's own severity-to-points maps are imported at runtime from the
+  pinned evaluator checkout. No duplicate or locally tuned weights are introduced.
+- Historical per-replicate factor points are retained separately from averages,
+  final scores, adjustments, and each site's aggregation policy.
+- New factor predictions are produced only for assessed factors with recognized
+  severities. Uncertain, missing, or not-applicable factors are withheld, never
+  converted to zero.
+- Comparison is paired by site and replicate number. Per-factor exact agreement,
+  mean absolute point error, and signed error are reported.
+- A deterministic 25% site-held-out partition is reported. No site can appear in
+  both reference and held-out partitions. No fitted model is trained; held-out
+  statistics are descriptive and cannot certify a change as generalizable.
+- Historical score aggregation is preserved as metadata. The tool never replaces
+  highest-valid-replicate policies with an arithmetic mean.
+
+## Data provenance and privacy
+
+The minimized historical reference contains 122 complete rows from
+benspilker-yahoo/website-lead-hunting-operations:scores/SCORING_MASTER.csv,
+source commit 33267a55caa8750427801c8eb077aaabd41484cb. It contains public
+business identity/site URLs, historical replicate factor points and scores,
+aggregation metadata, outcomes, and provenance. Contact names, email addresses,
+phone numbers, and lead-contact fields are excluded.
+
+Rows with retry-needed status or no factor targets are not imputed. Creative
+Stone and Woodwork is absent from this complete factor-target export and remains
+an unresolved historical-label gap.
+
+## Run
+
+The assessment workflow invokes the comparison after generating report.json:
+
+    python tools/historical_factor_calibration.py \
+      --ledger data/historical-factor-ledger-v1.jsonl \
+      --report website-ocr-artifacts/report.json \
+      --output website-ocr-artifacts/historical-factor-calibration.json \
+      --evaluator-root evaluator-v25
+
+For an unscored run, the report still identifies historical targets and compares
+factor predictions wherever evidence is sufficient. Blocked factors are listed
+with evidence and excluded from agreement denominators. No aggregate score is
+manufactured.
+
+## Interpretation
+
+Use residuals to locate where evidence interpretation differs from historical
+factor scoring. Correct evidence collection, cue interpretation, or factor
+evidence gates. Do not tune factor weights, severity-point maps, score
+thresholds, or aggregation policy to improve agreement. Evaluate authorized
+evidence-layer changes on sites excluded from the reference partition.
