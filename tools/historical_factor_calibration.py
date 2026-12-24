@@ -108,7 +108,7 @@ def analyze(report,history,mappings,holdout_fraction=.25):
             "historical_replicate_count":len((historical or {}).get("replicates",[]))},
         "historical_dataset":{"site_count":len(history),"reference_site_count":len(reference_sites),"heldout_site_count":len(heldout_sites),
             "site_split":"deterministic SHA-256 by normalized domain","reference_sites":reference_sites,"heldout_sites":heldout_sites,
-            "source_ledger_commit":next((r.get("source_ledger_commit") for r in history if r.get("source_ledger_commit")),None)},
+            "source_ledger_branch":"git-chatgpt","source_ledger_blob_sha":next((r.get("source_ledger_blob_sha") for r in history if r.get("source_ledger_blob_sha")),None)},
         "site_factor_summary":site_summary,"historical_mapping_compatibility":mapping_compatibility,"site_factor_comparisons":diagnostics,
         "limitations":["Historical point labels are preserved as targets; zero is a real target, not missing data.",
             "Unknown or evidence-ineligible new factors are withheld and excluded from point-agreement metrics.",
