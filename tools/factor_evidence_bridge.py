@@ -35,17 +35,18 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
             "alt_text": item.get("alt_text"),
         }
 
-    assets = local_assets.get("assets") or []
+    reviewed_assets = (hero_review.get("image_quality") or {}).get("assets") or []
+    assets = reviewed_assets or (local_assets.get("assets") or [])
     quality_assets = []
     for asset in assets:
         dims = asset.get("natural_dimensions_px") or {}
         rendered = asset.get("rendered_dimensions_px") or {}
-        cv = asset.get("technical_quality_screening") or {}
+        cv = asset.get("technical_measurements") or asset.get("technical_quality_screening") or {}
         semantic = asset.get("semantic_subject_evidence") or {}
         quality_assets.append({
             "asset_id": asset.get("asset_id"),
             "source_url": asset.get("source_url"),
-            "alt_text": asset.get("alt") or None,
+            "alt_text": asset.get("alt_text") or asset.get("alt") or None,
             "natural_dimensions_px": dims,
             "rendered_dimensions_px": rendered,
             "upscale_ratio": asset.get("upscale_ratio") or {},
