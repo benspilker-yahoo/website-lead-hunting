@@ -28,6 +28,16 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('"status") == "validated"', scoring)
         self.assertIn("no_affirmative_modern_design_evidence", scoring)
 
+    def test_runner_delivers_complete_factor_bridge_to_each_text_only_nim_request(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('adapter.CURRENT_PACKET["factor_evidence_bridge"]=factor_evidence_bridge', source)
+        self.assertIn("bridge_serialized in str(prompt)", source)
+        self.assertIn("adapter.CURRENT_EVIDENCE_TEXT in str(prompt)", source)
+        self.assertIn("NIM request blocked: complete factor_evidence_bridge", source)
+        self.assertIn('"evidence_delivery_audit":response.get("evidence_delivery_audit")', source)
+        self.assertIn("interaction_behavior_assessment", source)
+        self.assertIn("interaction_outcome_classification", source)
+
     def test_runner_preserves_twelve_view_and_text_only_contract(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("if crop.size == 0:", source)
