@@ -9,6 +9,18 @@ def history_row(site="sample.test"):
  "source_ledger_commit":"abc","replicates":[{"replicate":n,"factor_points":{"hero_imagery":25,"image_quality":5,
  "design_freshness":50,"readability":0,"layout_mobile":5,"broken_images":25,"interactions":0}} for n in (1,2,3)]}
 class HistoricalCalibrationTests(unittest.TestCase):
+ def test_complete_nim_master_row_wins_over_incomplete_legacy_duplicate(self):
+  legacy=history_row("same.test")
+  legacy["source_ledger"]="scores/SCORING_MASTER.csv"
+  legacy["source_ledger_blob_sha"]="legacy-sha"
+  legacy["assessment_state"]="retry-needed"
+  legacy["replicates"][2]["status"]="retry-needed"
+  nim=history_row("same.test")
+  nim["source_ledger"]="scores/NIM_SCORING_MASTER.csv"
+  nim["source_ledger_blob_sha"]="nim-sha"
+  selected=prefer_authoritative_rows([legacy,nim])
+  self.assertEqual(len(selected),1)
+  self.assertEqual(selected[0]["source_ledger_blob_sha"],"nim-sha")
  def test_direct_factor_mapping_uses_v25_points(self):
   report={"requested_url":"https://sample.test/","replicates":[{"replicate":1,"factors":{
    "hero_imagery":{"state":"assessed","severity":"moderate","evidence":"Hero is flat."},
