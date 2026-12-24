@@ -15,6 +15,10 @@ scorer.
   converted to zero.
 - Comparison is paired by site and replicate number. Per-factor exact agreement,
   mean absolute point error, and signed error are reported.
+- Before comparing a factor, the tool checks whether its historical point values
+  are represented by the pinned v25 severity map. Out-of-map targets are flagged
+  and excluded, never remapped to a convenient severity or forced into agreement.
+  This is important for factors whose historical point scale differs from v25.
 - A deterministic 25% site-held-out partition is reported. No site can appear in
   both reference and held-out partitions. No fitted model is trained; held-out
   statistics are descriptive and cannot certify a change as generalizable.
@@ -32,7 +36,10 @@ phone numbers, and lead-contact fields are excluded.
 
 Rows with retry-needed status or no factor targets are not imputed. Creative
 Stone and Woodwork is absent from this complete factor-target export and remains
-an unresolved historical-label gap.
+an unresolved historical-label gap. Initial inspection found historical point
+values outside the pinned v25 severity maps for design freshness and interactions,
+and a special hero-imagery value that needs the original audit override to compare.
+The report exposes these mapping-compatibility gaps explicitly.
 
 ## Run
 
