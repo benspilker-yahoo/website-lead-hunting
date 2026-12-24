@@ -728,7 +728,7 @@ def _cue_prompt() -> str:
         "JSON schema: {cue_answers:{cue_id:yes|no|not_visible},cue_evidence:{cue_id:string},"
         "design_freshness_justification:string,project_timing:{...},mobile_overflow:{...},"
         "image_text_obstruction:{...},large_blank_section_gap:{...},"
-        "interaction_behavior_assessment:{choice:none|minor|moderate|severe|uncertain,evidence:string}}"
+        "interaction_behavior_assessment:{choice:none|minor|moderate|severe|uncertain|not_applicable,evidence:string}}"
         "\nEVIDENCE PACKET:\n" + _evidence_text()
     )
 
@@ -886,7 +886,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         interaction_raw = parsed.get("interaction_behavior_assessment") or {}
         interaction_choice = str(interaction_raw.get("choice") or "").casefold().strip()
         interaction_evidence = str(interaction_raw.get("evidence") or "").strip()
-        if interaction_choice not in {"none", "minor", "moderate", "severe", "uncertain"} or not interaction_evidence:
+        if interaction_choice not in {"none", "minor", "moderate", "severe", "uncertain", "not_applicable"} or not interaction_evidence:
             interaction_choice = "uncertain"
             interaction_evidence = "Unverified: NIM omitted a valid interaction behavior assessment or its evidence note; actual test outcomes remain available in factor_evidence_bridge.interactions."
         answers["interactions"] = {
