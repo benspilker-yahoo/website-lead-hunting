@@ -263,6 +263,7 @@ def validate_interaction_assessment(assessment: dict | None, outcome_classificat
     result = dict(assessment or {})
     outcomes = outcome_classification or {}
     choice = str(result.get("choice") or "uncertain").casefold().strip()
+    original_choice = choice
     evidence = str(result.get("evidence") or "").strip()
     successes = int(outcomes.get("verified_success_count") or 0)
     failures = int(outcomes.get("verified_failure_count") or 0)
@@ -279,7 +280,7 @@ def validate_interaction_assessment(assessment: dict | None, outcome_classificat
         reason = "Relevant controls exist, but no actual interaction outcome was verified."
     elif failures > 0 and choice in {"none", "not_applicable"}:
         choice = "uncertain"
-        reason = f"The model returned {choice}, but the audit recorded {failures} verified interaction failure(s); a clean or not-applicable result is unsupported."
+        reason = f"The model returned {original_choice}, but the audit recorded {failures} verified interaction failure(s); a clean or not-applicable result is unsupported."
     elif failures == 0 and (timeouts > 0 or inconclusive > 0):
         choice = "uncertain"
         reason = f"No verified failure was observed, but {timeouts} timeout(s) and {inconclusive} other inconclusive test(s) prevent a clean conclusion."
