@@ -64,6 +64,28 @@ Calibration is a separate next stage: create a human-reviewed reference set span
 
 Lawson remains the first validation target. The runner itself accepts arbitrary public websites, but this implementation does not automatically launch the nine-site audit cohort. Validate baseline-versus-enriched evidence, factor-level changes, uncertainty, and repeatability on Lawson before cohort use.
 
+## Actionable human visual review and interaction retries
+
+Every assessment now builds `human-visual-review-template.json` from the existing
+factor-review packet and functional interaction audit. It provides evidence-linked
+review rows for desktop/mobile hero crops, eligible full-resolution content images,
+the six design-freshness dimensions, and unresolved interaction checks.
+
+The template deliberately leaves all factor severities and score fields blank.
+Reviewers record hero visibility, relevance, composition and text legibility
+separately; image technical quality, semantic relevance and aesthetics separately;
+and design observations with a named page area and independent-pattern rationale.
+It is a review aid, not an automatic calibration label and is not consumed by the
+v25 scorer. A completed review must be adjudicated and added to the calibration
+annotation dataset before any scoring gate can rely on it.
+
+The safe same-origin anchor audit now retries an inconclusive timeout up to two
+additional times, reloading the base page and re-resolving the anchor before each
+attempt. It records per-attempt outcomes and the final attempt count. A completed
+navigation to the wrong destination remains a verified failure and is not retried;
+persistent timeouts remain inconclusive, never clean or failed. Forms, destructive
+actions, external navigation and downloads remain excluded.
+
 ## Human calibration subsystem
 
 Calibration assets are versioned in the repository:
