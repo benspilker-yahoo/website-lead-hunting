@@ -31,7 +31,7 @@ scorer.
 
 The minimized historical reference contains 122 complete rows from
 benspilker-yahoo/website-lead-hunting-operations:scores/SCORING_MASTER.csv,
-source commit 33267a55caa8750427801c8eb077aaabd41484cb. It contains public
+source file blob 33267a55caa8750427801c8eb077aaabd41484cb on branch git-chatgpt. It contains public
 business identity/site URLs, historical replicate factor points and scores,
 aggregation metadata, outcomes, and provenance. Contact names, email addresses,
 phone numbers, and lead-contact fields are excluded.
