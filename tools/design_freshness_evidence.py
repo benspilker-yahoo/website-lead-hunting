@@ -301,8 +301,8 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
             "contemporary_presentation_patterns": "combined responsive behavior, composition and component treatment; no single technology is a freshness proxy",
         },
         "limits": (
-            "This collector inventories measurable design evidence; it does not infer design age, "
-            "freshness severity, aesthetic quality, or a numeric score. Modernity requires human-labeled "
-            "calibration and contextual visual review. Individual CSS choices are not inherently dated."
+            "This collector inventories six independent dimensions of measurable design evidence for a text-only contextual evaluator. "
+            "It does not infer design age or assign severity by itself. Unsupported or incomplete patterns remain uncertain; "
+            "individual CSS choices are not inherently dated."
         ),
     }
