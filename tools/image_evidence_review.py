@@ -122,6 +122,11 @@ def build_image_evidence_review(hero_visual_evidence: dict,
         rendered_ratio = (w / h) if w and h else None
         source_ratio = (nw / nh) if nw and nh else None
         aspect_delta = abs(rendered_ratio - source_ratio) / max(0.01, source_ratio) if rendered_ratio and source_ratio else None
+        object_fit = str(asset.get("object_fit") or "unknown").casefold()
+        aspect_state = ("ratio_consistent" if aspect_delta is not None and aspect_delta <= 0.12 else
+            "cropping_expected_not_distortion" if aspect_delta is not None and object_fit == "cover" else
+            "possible_geometric_distortion" if aspect_delta is not None and object_fit == "fill" else
+            "ratio_mismatch_needs_object_fit_context" if aspect_delta is not None else "dimensions_unavailable")
         quality_assets.append({
             "asset_id": asset.get("asset_id"),
             "local_file": asset.get("local_file"),
