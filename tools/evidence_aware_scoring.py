@@ -95,15 +95,26 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict) -> list[
                     "evidence_gate": {"status": "blocked", "reason": "factor_missing"},
                 }
 
+        # The fixed v25 contract explicitly permits interactions=not_applicable
+        # when the audit confirms there are no safe controls to test. All other
+        # factors must be assessed; uncertainty is never converted to a clean score.
+        not_applicable = [
+            name for name in REQUIRED_FACTORS
+            if name == "interactions" and factors[name].get("state") == "not_applicable"
+            and factors[name].get("severity") is None
+        ]
         blocked = [
             name for name in REQUIRED_FACTORS
-            if factors[name].get("state") != "assessed"
-            or factors[name].get("severity") not in {"none", "minor", "moderate", "severe"}
+            if name not in not_applicable and (
+                factors[name].get("state") != "assessed"
+                or factors[name].get("severity") not in {"none", "minor", "moderate", "severe"}
+            )
         ]
         replicate["evidence_coverage"] = {
             "required_factor_count": len(REQUIRED_FACTORS),
             "assessed_factor_count": len(REQUIRED_FACTORS) - len(blocked),
             "assessed_factors": [name for name in REQUIRED_FACTORS if name not in blocked],
+            "not_applicable_factors": not_applicable,
             "blocked_factors": blocked,
             "score_eligible": not blocked,
         }
