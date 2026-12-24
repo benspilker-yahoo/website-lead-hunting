@@ -1,0 +1,37 @@
+import unittest
+from historical_factor_calibration import analyze, split_sites
+M={"default":{"none":0,"minor":5,"moderate":25,"severe":50},
+"design_freshness":{"none":0,"minor":5,"moderate":50,"severe":60},
+"interactions":{"none":0,"minor":1,"moderate":5,"severe":10},"evaluator_version":"fixed-factors-v25"}
+def history_row(site="sample.test"):
+ return {"website_key":site,"business_name":"Sample","website_url":"https://"+site+"/","final_score":80,
+ "final_outcome":"high","score_aggregation":"arithmetic_mean_rounded_half_up","average_score_exact":80,
+ "source_ledger_commit":"abc","replicates":[{"replicate":n,"factor_points":{"hero_imagery":25,"image_quality":5,
+ "design_freshness":50,"readability":0,"layout_mobile":5,"broken_images":25,"interactions":0}} for n in (1,2,3)]}
+class HistoricalCalibrationTests(unittest.TestCase):
+ def test_direct_factor_mapping_uses_v25_points(self):
+  report={"requested_url":"https://sample.test/","replicates":[{"replicate":1,"factors":{
+   "hero_imagery":{"state":"assessed","severity":"moderate","evidence":"Hero is flat."},
+   "design_freshness":{"state":"assessed","severity":"moderate","evidence":"Dated design."},
+   "interactions":{"state":"assessed","severity":"minor","evidence":"One small defect."}}}]}
+  result=analyze(report,[history_row()],M); by={x["factor"]:x for x in result["site_factor_comparisons"]}
+  self.assertEqual(by["hero_imagery"]["predicted_points"],25);self.assertEqual(by["design_freshness"]["predicted_points"],50)
+  self.assertEqual(by["interactions"]["predicted_points"],1)
+ def test_unknown_factor_is_withheld_not_zero(self):
+  report={"requested_url":"https://sample.test/","replicates":[{"replicate":1,"factors":{
+   "image_quality":{"state":"uncertain","severity":None,"evidence":"Insufficient evidence."}}}]}
+  result=analyze(report,[history_row()],M); row=result["site_factor_comparisons"][0]
+  self.assertEqual(result["factor_metrics"]["image_quality"]["all_sites"]["comparable_replicate_factor_pairs"],0)
+  self.assertIsNone(row["predicted_points"]);self.assertEqual(row["blocked_reason"],"factor_not_evidence_eligible")
+ def test_missing_historical_site_is_not_fabricated(self):
+  result=analyze({"requested_url":"https://new.test/","replicates":[]},[history_row()],M)
+  self.assertFalse(result["site"]["historical_match"]);self.assertIsNone(result["site"]["historical_score"])
+ def test_site_split_is_disjoint_and_deterministic(self):
+  rows=[history_row(f"s{i}.test") for i in range(20)]
+  ref1,hold1=split_sites(rows);ref2,hold2=split_sites(list(reversed(rows)))
+  self.assertEqual(hold1,hold2);self.assertFalse(set(ref1)&set(hold1))
+ def test_historical_aggregation_metadata_is_preserved(self):
+  result=analyze({"requested_url":"https://sample.test/","replicates":[]},[history_row()],M)
+  self.assertEqual(result["site"]["historical_score_aggregation"],"arithmetic_mean_rounded_half_up")
+  self.assertFalse(result["production_scoring_changed"])
+if __name__=="__main__":unittest.main()
