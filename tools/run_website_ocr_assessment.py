@@ -971,7 +971,9 @@ def main():
         f"- Answer coverage: **{question_parity['candidate_answer_coverage_percent']}%**",
         "- Historical image-based score: **Not available for this site**",
         "- Image-model question agreement: **Not measurable; historical per-cue answers unavailable**",
-        f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
+        f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}",
+        f"- Evidence completeness: {quality_gate.get('evidence_completeness',{}).get('status','pending')}",
+        f"- Replicate confidence: {quality_gate.get('confidence',{}).get('level','pending')}","",
         "| Factor | Aggregate state | Mean severity | Evidence |","|---|---|---|---|"]
     first_factors=aggregate_record["factors"] if aggregate_record else {}
     for name in factor_names:
