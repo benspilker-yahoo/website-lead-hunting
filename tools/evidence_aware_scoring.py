@@ -34,8 +34,8 @@ def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signa
         if str(cue_answers.get(cue_id, "")).strip().casefold() != "yes":
             continue
         note = str(cue_evidence.get(cue_id) or "")
-        area_match = re.search(r"Area:\\s*([^;\\n]+)", note, re.IGNORECASE)
-        measurement_match = re.search(r"Measurement:\\s*([^\\n]+)", note, re.IGNORECASE)
+        area_match = re.search(r"Area:\s*([^;\n]+)", note, re.IGNORECASE)
+        measurement_match = re.search(r"Measurement:\s*([^\n]+)", note, re.IGNORECASE)
         if area_match and measurement_match and measurement_match.group(1).strip():
             supported.append(cue_id)
             areas.add(area_match.group(1).strip().casefold())
