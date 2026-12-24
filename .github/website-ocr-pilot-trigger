@@ -1,80 +1,9 @@
-lawson-validation-retry-2026-12-23\npytest-run-2\n
-cli-fix-rerun-2026-12-23
-
-Full-resolution local image asset retrieval, deduplication, technical screening, separate semantic caption evidence and aesthetic descriptors; guarded redirect/size handling; tests/docs updated; Lawson validation 2026-12-23T23:20:00Z
-Test-fixture correction: isolate safe public URL validation from mocked image retrieval in collector unit tests; rerun Lawson validation after full suite.
-Six-dimension design freshness evidence collector integrated: DOM/computed CSS inventory for hierarchy, typography, component consistency, layout geometry, color/contrast, and presentation patterns; uncalibrated/not scored; existing design freshness gate unchanged; compile/tests and Lawson validation requested 2026-12-23T23:55:00Z
-
-Calibration framework: seven-factor rubric, reviewer annotation schema, per-factor calibration analysis, hierarchy evidence correction, and CI validation.
-
-Pinned v25 scoring adapter integrated: delegate factor points, score adjustments, caps and High/Medium/Pass bands to visual_factor_scoring.normalize_and_score; preserve OCR/DOM evidence gates; add adapter regression tests; trigger Lawson validation.
-
-Scoring report fix: use v25 adapter blocked_factors field in report aggregation; rerun validation.
-Stale regression assertion corrected to require the pinned fixed-factors-v25 scoring adapter, original scorer delegation, requested High/Medium/Pass thresholds, and preserved evidence gates; trigger full Lawson validation rerun.
-
-Interaction eligibility correction: existing controls remain uncertain until behavior is tested; only an empty desktop and mobile control inventory permits interactions N/A. Added evidence-only review packet for full-resolution image quality and six design-freshness dimensions; small unlabeled utility glyphs excluded from content-image review. Scoring weights/gates unchanged. Lawson validation requested.
-
-Interaction eligibility test fixture correction: provide calibrated image-quality and affirmative design-freshness evidence so the test isolates the interaction N/A rule; production evidence gates remain unchanged. Rerun Lawson validation.
-
-Readability scope reconciliation and expanded read-only desktop/mobile keyboard/accessibility audit; preserve image-quality/design-freshness calibration abstentions and fixed v25 scoring contract. Lawson validation requested after commit f0369aa0c92ddba7820e9c361dfd701071a65672.
-
-Calibration validation now uses a deterministic 25% site-held-out partition; no same-site leakage between reference and validation partitions. Validate held-out thresholds and updated readability/interaction tests.
-
-Regression fixture updated to provide explicit clean readability evidence when isolating interaction N/A eligibility; run complete CI and Lawson validation against current code.
-
-Readability severity now requires explicit named section tags for moderate recurrence and primary-content impact tags for severe; duplicate desktop/mobile footer crops cannot inflate severity. Validate updated regression suite.
-
-Ensure site-held-out calibration analyzer and its updated rubric are committed; run validation after adding the missing calibration tool/doc blobs.
-
-Updated NIM readability instructions to emit the exact named section/impact tags consumed by the deterministic severity reconciler.
-
-Creative Stone and Woodwork single-site benchmark; three independent OCR/NIM replicates; https://www.creativestoneandwoodwork.com/; Noblesville, Indiana; do not start nine-site cohort.
-
-Retry after compile/test fixes: runner documents design freshness collector as uncalibrated; capture invocation test follows transport-selected capture_url. Creative Stone single-site only; three replicates; no cohort.
-retry_after_empty_hero_crop_guard=2026-12-24T15:25Z
-syntax_fix_rerun_creative_stone_single_site_three_replicates=2026-12-24T16:10Z
-measured_style_context_fix_validated; rerun_creative_stone_single_site_three_replicates=2026-12-24T16:31Z
-
-Replicate quality gate v1: average factor severities across three baseline assessments; allow normal one-level variation; queue one conditional fourth NIM assessment for a single missing factor or >=2 severity-level spread; systematic gaps do not retry; preserve raw replicates and use pinned v25 scoring on aggregate factors; run Creative Stone single-site validation only, keep nine-site cohort paused.
-
-Replicate quality gate precision-test correction: round factor severity means to nearest ordinal level (half up), assert rounded mean with precision-safe expected values; rerun Creative Stone single-site validation after complete test suite. Keep nine-site cohort paused.
-
-Replicate quality gate confidence/completeness reporting integrated; run complete Creative Stone single-site CI and assessment against latest implementation. No nine-site cohort dispatch.
-
-Precision-safe assertion correction for factor mean test; run full Creative Stone single-site workflow on latest branch head. Keep cohort paused.
-
-Hero-image evidence review: desktop/mobile local captions, OCR and rendered geometry; full-resolution asset technical review flags; safe same-origin route probes and reversible disclosure checks; no image payloads to NIM; no score weights/threshold changes; no nine-site cohort.
-
-creative_stone_validation_after_hero_image_quality_and_safe_interaction_evidence_implementation=2026-12-24T12:20-05:00
-single_site_only; three_baseline_replicates; preserve_v25; no_image_payloads_to_nim; no_nine_site_cohort
-
-interaction_audit_test_fixture_uses_globally_routable_example_domains=2026-12-24T12:35-05:00
-
-Factor-specific evidence bridge and visible-hero crop selection
-
-Persist bridge and interaction audit artifacts in the run output
-
-Targeted evidence improvements: versioned technical image-quality criteria with conservative provisional bands and explicit human-reference validation requirement; hero caption-to-service-context alignment and retained region captions; bounded real same-origin anchor click tests with external-navigation guard; preserve v25 weights/points/bands and no image bytes to NIM; rerun Creative Stone only, three baseline replicates, cohort remains paused.
-
-final_targeted_evidence_validation=2026-12-24T18:xxZ; include crop-aware aspect criteria and within-hero panel composition evidence; verify full test suite and rerun Creative Stone single-site three replicates; keep v25 unchanged and nine-site cohort paused
-
-final_evidence_review_tweak=exclude_semantically_captioned logos from portfolio photo quality cohort; preserve role/review eligibility in bridge; validate full head on Creative Stone single-site only; no v25 changes; no nine-site cohort
-
-
-Evidence bridge delivery hardening: compact NIM packet exposes factor_evidence_bridge at top level; each actual NIM prompt is checked for the complete bridge and packet and logged per replicate; request is blocked if evidence is absent or an image payload marker appears. NIM interaction answer now consumes observed click/disclosure outcomes, with verified success, verified failure, and inconclusive timeout kept distinct. Interaction evidence gate preserves NIM factor choice while attaching audit evidence; timeout-only or unsupported clean/severe claims are guarded. Image eligibility has one source of truth keyed by asset_id; factor review packet copies canonical eligibility and fails closed on missing IDs; reconciliation is emitted in both image evidence and bridge artifacts. Run full tests and Creative Stone single-site only, three baseline replicates; preserve pinned v25, no image bytes to NIM, keep nine-site cohort paused.
-
-Interaction N/A regression fix: preserve desktop/mobile empty-control inventory as authoritative when merging NIM interaction severity; invalid N/A still downgrades to uncertain; model severity remains preserved when actual controls and functional outcomes exist. Re-run complete test suite and Creative Stone single-site assessment, three baseline replicates only; keep nine-site cohort paused.
-
-Text-only scoring integration: accept explicit multi-area measured design evidence from the NIM text rubric; resolve hero mismatch/composition only from local caption/service-context alignment; verify safe anchor clicks by same-origin URL transition rather than full page-load timing; preserve image-quality calibration abstention, pinned v25 scoring and bands, no image payloads to NIM; Creative Stone single-site validation only; nine-site cohort remains paused.
-
-Validation rerun after measured-evidence parser regex correction; run complete test suite and Creative Stone single-site assessment with three baseline replicates only; no nine-site cohort.
-
-Final validation after caption-only diagnostic guardrail restored; run current branch head with full test suite and Creative Stone only, three baseline replicates; preserve image-quality calibration abstention and keep cohort paused.
-
-Human-review and interaction reliability update: run the complete reusable assessment test suite including tests/test_human_visual_review.py; compile tools/human_visual_review.py; run Creative Stone single-site only with three baseline replicates; generate human-visual-review-template.json from factor-review-packet.json and interaction-functional-audit.json; exercise bounded retry logic for inconclusive same-origin click timeouts; preserve all seven factor gates, image-quality calibration abstention, pinned v25 weights and High/Medium/Pass thresholds; no image bytes to NIM; do not launch the nine-site cohort or change historical labels.
-
-
-Historical evidence reuse implementation: compile tools/historical_evidence_fallback.py; run tests/test_historical_evidence_fallback.py and the full reusable assessment suite; run Creative Stone single-site only with three baseline replicates; apply complete same-site NIM_SCORING_MASTER + NIM_HIGH_MEDIUM_CANDIDATES + prior high visual review evidence from data/historical-factor-evidence-v1.jsonl to resolve current gaps; preserve current strong measured factors, pinned v25 maps/weights/bands, source blob provenance, and report factor-level reuse; combine historical reference ledger for calibration comparison; do not generate or require human-visual-review-template.json; no image payloads to NIM; no nine-site cohort; do not modify historical source records or scoring thresholds.
-
-
-All Pro Septic historical High benchmark; https://www.allproseptic.com/; Fort Collins, Colorado; three independent baseline replicates; compare against NIM historical master score 100 with three passed, evidence-supported replicates; single-site validation only; preserve pinned v25 scoring, no image payloads to NIM, no nine-site cohort.
+All Pro Septic single-site regression validation on duckai-chatgpt.
+URL: https://www.allproseptic.com/
+Run three baseline replicates using current-run evidence only.
+Historical NIM master and High/Medium CSV are calibration references only. They must not fill, replace, or alter any current factor assessment, replicate, evidence gate, or score.
+Generate the separate historical calibration comparison after report.json is finalized. Do not mutate report.json or summary.md from historical records.
+Keep pinned v25 evaluator, weights, point maps, and verdict thresholds unchanged.
+Keep NIM text-only: no screenshot or image bytes in NIM requests.
+Validate broken hero source handling, full local DOM image inventory including logos and CSS backgrounds, failed-asset diagnostics, and design-freshness evidence gates.
+Do not launch the nine-site cohort.
