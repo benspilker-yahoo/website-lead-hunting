@@ -186,7 +186,7 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
         "route_probe_success_count": successful_routes,
         "disclosure_toggle_tests": toggles,
         "disclosure_toggle_test_count": tested_toggles,
-        "controls_activated": tested_toggles > 0,
+        "controls_activated": tested_toggles > 0 or any(x.get("status") == "click_navigation_verified" for x in click_results),
         "forms_submitted": False,
         "request_failures": failures[:30],
     }
