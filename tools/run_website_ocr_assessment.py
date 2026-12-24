@@ -819,6 +819,9 @@ def main():
             "model":item["model"],"uncertain_factors":[name for name,value in factor_assessments.items()
                 if value.get("state")=="uncertain"],"image_payloads_sent":False}),flush=True)
 
+    # Apply evidence gates to each original replicate before measuring variation;
+    # unsupported clean claims must not count as valid observations.
+    replicate_evidence_gate_results=apply_evidence_gates(replicates,derived_signals,interaction_evidence)
     # Average factor-level results. Retry only isolated gaps or material disagreement.
     quality_gate=build_replicate_quality_gate(replicates,baseline_count=args.replicates)
     retry_focus_factors=list(quality_gate.get("retry_focus_factors") or [])
@@ -853,6 +856,7 @@ def main():
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
             "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
         }
+        retry_evidence_gate_results=apply_evidence_gates([retry_item],derived_signals,interaction_evidence)
         replicates.append(retry_item)
         write_json(diagnostics_dir/("replicate-"+str(retry_number)+".json"),retry_item)
         quality_gate=build_replicate_quality_gate(replicates,baseline_count=args.replicates,retry_attempted=True)
@@ -861,8 +865,11 @@ def main():
 
     aggregate_record=aggregate_factor_replicates(
         replicates,baseline_count=args.replicates,retry_focus_factors=retry_focus_factors)
-    replicate_evidence_gate_results=apply_evidence_gates(replicates[:args.replicates],derived_signals,interaction_evidence)
     evidence_gate_results=apply_evidence_gates([aggregate_record],derived_signals,interaction_evidence)
+    for factor_name,factor_value in aggregate_record["factors"].items():
+        aggregate_record["factor_means"].setdefault(factor_name,{})
+        aggregate_record["factor_means"][factor_name]["evidence_gated_state"]=factor_value.get("state")
+        aggregate_record["factor_means"][factor_name]["evidence_gated_severity"]=factor_value.get("severity")
     uncertain_factors=sorted({name for name,value in aggregate_record["factors"].items()
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
@@ -964,7 +971,7 @@ def main():
         "- Historical image-based score: **Not available for this site**",
         "- Image-model question agreement: **Not measurable; historical per-cue answers unavailable**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
-        "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
+        "| Factor | Aggregate state | Mean severity | Evidence |","|---|---|---|---|"]
     first_factors=aggregate_record["factors"] if aggregate_record else {}
     for name in factor_names:
         item=first_factors.get(name,{})
