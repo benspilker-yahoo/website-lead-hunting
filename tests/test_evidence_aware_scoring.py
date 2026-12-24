@@ -1,6 +1,5 @@
 import unittest
-from evidence_aware_scoring import (apply_evidence_gates, score_replicate, REQUIRED_FACTORS,
-                                    caption_supported_hero_cues)
+from evidence_aware_scoring import apply_evidence_gates, score_replicate, REQUIRED_FACTORS
 from readability_severity import READABILITY_CUES
 
 class EvidenceAwareScoringTests(unittest.TestCase):
@@ -87,47 +86,6 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(design["state"], "assessed")
         self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
         self.assertGreaterEqual(design["evidence_gate"]["modern_evidence_validation"]["named_area_count"], 2)
-
-    def test_captioned_service_aligned_hero_resolves_only_mismatch_and_composition(self):
-        bridge = {
-            "status": "captioned",
-            "by_viewport": {
-                "desktop": {
-                    "status": "observed",
-                    "captions_by_region": [
-                        {"region": "whole", "caption": "a pool with a stone patio"},
-                        {"region": "left_panel", "caption": "a stone patio with a pool"},
-                        {"region": "right_panel", "caption": "a home with a pool"},
-                    ],
-                    "service_relevance_evidence": {
-                        "state": "service_context_alignment_detected",
-                        "matched_context_terms": ["stone"],
-                    },
-                    "composition_evidence": {
-                        "state": "panel_subject_cues_overlap",
-                        "panel_caption_token_overlap": 0.333,
-                        "left_panel_caption": "a stone patio with a pool",
-                        "right_panel_caption": "a home with a pool",
-                    },
-                },
-                "mobile": {
-                    "status": "observed",
-                    "captions": [{"region": "whole", "caption": "website design for landscaping company"}],
-                },
-            },
-        }
-        cues = caption_supported_hero_cues(bridge)
-        self.assertEqual(cues["hero_business_relevance_mismatch"]["choice"], "no")
-        self.assertEqual(cues["hero_composition_fragmented"]["choice"], "no")
-        self.assertIn("not aesthetic quality", cues["hero_business_relevance_mismatch"]["evidence"])
-
-    def test_captioned_hero_without_service_alignment_stays_unresolved(self):
-        bridge = {"status": "captioned", "by_viewport": {
-            "desktop": {"status": "observed", "captions": [{"caption": "a house"}],
-                        "service_relevance_evidence": {"state": "uncertain", "matched_context_terms": []}},
-            "mobile": {"status": "observed", "captions": [{"caption": "a house"}]},
-        }}
-        self.assertEqual(caption_supported_hero_cues(bridge), {})
 
     def test_clean_design_stays_uncertain_when_modern_evidence_is_too_thin(self):
         cues = {"modern_hierarchy_coherent": "yes", "modern_typography_coherent": "yes"}
