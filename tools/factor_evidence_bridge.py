@@ -70,6 +70,7 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
         "hero_imagery": {
             "status": hero.get("status", "unavailable"),
             "candidate_count": hero.get("candidate_count", 0),
+            "broken_media": hero.get("broken_media") or [],
             "by_viewport": by_viewport,
             "cross_viewport": hero.get("cross_viewport") or {},
             "assessment_rules": [
@@ -84,6 +85,7 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
             "review_eligible_asset_count": sum(1 for item in quality_assets if item.get("review_eligible") is True),
             "excluded_asset_count": sum(1 for item in quality_assets if item.get("review_eligible") is False),
             "asset_retrieval_error_count": local_assets.get("retrieval_error_count", 0),
+            "failed_asset_sources": local_assets.get("retrieval_errors") or [],
             "content_asset_evidence": quality_assets,
             "rendered_region_count": metrics.get("region_count", 0),
             "rendered_regions": [
