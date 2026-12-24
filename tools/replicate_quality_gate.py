@@ -27,7 +27,7 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
     """
     baseline = list(replicates[:baseline_count])
     retry_items = list(replicates[baseline_count:baseline_count + 1]) if retry_attempted else []
-    retry_focus = set((retry_items[0].get("retry_focus_factors") or [])) if retry_items else set()
+    prior_retry_focus = set((retry_items[0].get("retry_focus_factors") or [])) if retry_items else set()
     names = sorted({name for item in baseline for name in _factor_map(item)})
     diagnostics = {}
     retry_focus = []
@@ -45,7 +45,7 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
             reasons.append("factor_severity_spread_at_least_two_levels")
         if reasons and not retry_attempted and baseline_count >= 3:
             retry_focus.append(name)
-        retry_factor = _factor_map(retry_items[0]).get(name) if retry_items and name in retry_focus else None
+        retry_factor = _factor_map(retry_items[0]).get(name) if retry_items and name in prior_retry_focus else None
         retry_valid = _valid(retry_factor)
         final_valid_count = len(valid) + (1 if retry_valid else 0)
         final_values = values + ([SEVERITY_ORDER[str(retry_factor.get("severity")).casefold()]
@@ -72,18 +72,18 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
             "missing_replicates": missing,
             "severity_values": [factor.get("severity") for _, factor in valid],
             "severity_spread_levels": spread,
-            "retry_replicate_valid": retry_valid if name in retry_focus else None,
+            "retry_replicate_valid": retry_valid if name in prior_retry_focus else None,
             "final_valid_replicates": final_valid_count,
             "final_severity_spread_levels": final_spread,
             "retry_reasons": reasons,
-            "retry_attempted": bool(retry_attempted and name in retry_focus),
+            "retry_attempted": bool(retry_attempted and name in prior_retry_focus),
         }
     return {
         "version": "replicate-quality-gate-v1",
         "baseline_replicates": len(baseline),
         "maximum_additional_replicates": 1,
         "retry_attempted": bool(retry_attempted),
-        "retry_focus_factors": retry_focus,
+        "retry_focus_factors": sorted(prior_retry_focus) if retry_attempted else retry_focus,
         "retry_queued": bool(retry_focus and not retry_attempted),
         "factor_diagnostics": diagnostics,
         "policy": {
