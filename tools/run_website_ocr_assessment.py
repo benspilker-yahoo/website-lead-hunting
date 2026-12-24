@@ -453,7 +453,7 @@ def main():
             "component consistency, layout conventions, color/visual consistency, and contemporary presentation patterns. "
             "Treat it as a measured evidence inventory, not a design-age verdict. Use only listed DOM/CSS/viewport observations; "
             "no individual CSS choice is inherently dated. Keep missing dimensions uncertain. A nonzero freshness severity requires "
-            "multiple contextual, independent positive observations; a clean result requires affirmative calibrated evidence. "
+            "multiple contextual, independent positive observations; a clean result requires at least three affirmative modern-evidence cues from distinct dimensions, across two named areas, and measurements in at least four dimensions. "
             "The collector is descriptive and must not itself produce a design_freshness severity or make scoring eligible. The six modern-evidence cue answers and their tagged measurements are evaluated separately by the evidence gate. "
             "Answer every cue ID in the active OCR rubric exactly once; cite only the twelve exact view keys. "
             "The DOM packet now includes computed fontFamily, fontSize, contrastRatio, background, border, borderRadius, boxShadow, padding and margin. "
