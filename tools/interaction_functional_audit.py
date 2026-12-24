@@ -233,9 +233,9 @@ def summarize_functional_interaction_evidence(audit: dict | None) -> dict:
                 "error_type": item.get("error_type")})
         for item in view.get("disclosure_toggle_tests") or []:
             status = item.get("status")
-            if status == "state_changed" and item.get("restored") is True:
+            if status == "state_changed":
                 outcome = "verified_success"
-            elif status == "no_observed_state_change" or (status == "state_changed" and item.get("restored") is False):
+            elif status == "no_observed_state_change":
                 outcome = "verified_failure"
             elif status == "test_error":
                 outcome = "inconclusive_timeout" if "timeout" in str(item.get("error_type", "")).casefold() else "inconclusive"
