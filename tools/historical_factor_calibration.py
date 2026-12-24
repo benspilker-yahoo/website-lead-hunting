@@ -116,7 +116,7 @@ def analyze(report,history,mappings,holdout_fraction=.25):
         "limitations":["Historical point labels are preserved as targets; zero is a real target, not missing data.",
             "Unknown or evidence-ineligible new factors are withheld and excluded from point-agreement metrics.",
             "Historical replicate scores, adjustments, and aggregation policy are preserved but are not recomputed here.",
-            "Held-out metrics are descriptive until an authorized evidence-layer change is evaluated on held-out sites.",
+            "This single-site report does not compute cross-site held-out metrics; multiple independent site reports are required before generalization can be measured.",
             "Historical labels reproduce the prior methodology; they are not independent proof of objective quality."],
         "aggregation_policy":"Do not replace per-site score_aggregation with a universal mean."}
 
