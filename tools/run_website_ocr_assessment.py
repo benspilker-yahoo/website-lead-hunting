@@ -428,10 +428,15 @@ def main():
     derived_signals["image_evidence_review"]=image_evidence_review
     # Run the bounded safe interaction audit before NIM so the text-only
     # assessment receives observed behavior, not just a DOM control inventory.
-    from interaction_functional_audit import run_audit as run_safe_interaction_audit
+    from interaction_functional_audit import (run_audit as run_safe_interaction_audit,
+        summarize_functional_interaction_evidence)
     interaction_functional_audit=run_safe_interaction_audit(final_url)
+    interaction_outcome_classification=summarize_functional_interaction_evidence(interaction_functional_audit)
+    interaction_functional_audit["outcome_classification"]=interaction_outcome_classification
+    interaction_evidence=build_interaction_evidence(dom_context,interaction_outcome_classification)
     packet["interaction_functional_audit"]=interaction_functional_audit
     derived_signals["interaction_functional_audit"]=interaction_functional_audit
+    derived_signals["interaction_outcome_classification"]=interaction_outcome_classification
     from factor_evidence_bridge import build_factor_evidence_bridge
     factor_evidence_bridge=build_factor_evidence_bridge(
         image_evidence_review,local_asset_evidence,
@@ -536,16 +541,39 @@ def main():
     adapter.CURRENT_PACKET["image_payloads_sent_to_nim"]=False
     adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
     adapter.CURRENT_PACKET["derived_visual_signals"]=derived_signals
+    adapter.CURRENT_PACKET["factor_evidence_bridge"]=factor_evidence_bridge
+    adapter.CURRENT_PACKET["interaction_functional_audit"]=interaction_functional_audit
     adapter.CURRENT_PACKET["ocr_structural_checks"]=structural_checks
     adapter.CURRENT_PACKET["mobile_layout_geometry"]=packet["mobile_layout_geometry"]
     adapter.CURRENT_PACKET["capture_view_inventory"]=list(VIEWS)
     adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
     adapter._cue_prompt=v10_text_only_prompt
+    NIM_EVIDENCE_DELIVERY_AUDIT=[]
+    original_post_text=adapter._post_text
+    def audited_text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
+        bridge=adapter.CURRENT_PACKET.get("factor_evidence_bridge") or {}
+        bridge_serialized=json.dumps(bridge,ensure_ascii=False,separators=(",",":"))
+        delivered=bool(bridge.get("schema_version")=="factor-evidence-bridge-v1"
+                       and bridge_serialized in str(prompt)
+                       and adapter.CURRENT_EVIDENCE_TEXT in str(prompt))
+        if not delivered:
+            raise RuntimeError("NIM request blocked: complete factor_evidence_bridge was not present in the actual prompt.")
+        if "data:image/" in str(prompt):
+            raise RuntimeError("NIM request blocked: image payload marker detected in text-only prompt.")
+        audit_entry={"bridge_schema_version":bridge.get("schema_version"),
+            "bridge_sha256":__import__("hashlib").sha256(bridge_serialized.encode("utf-8")).hexdigest(),
+            "bridge_present_in_actual_prompt":delivered,
+            "prompt_contains_complete_compact_packet":adapter.CURRENT_EVIDENCE_TEXT in str(prompt),
+            "image_bytes_sent":False}
+        NIM_EVIDENCE_DELIVERY_AUDIT.append(audit_entry)
+        return original_post_text(api_key,prompt,max_tokens,state,assets)
+    adapter._post_text=audited_text_only_post
     screenshot_state=None
     screenshot_assets=None
     original_request=review.request_nim
     def request_with_render_validation(request_key,state,assets):
         response=original_request(request_key,None,None)
+        response["evidence_delivery_audit"]=dict(NIM_EVIDENCE_DELIVERY_AUDIT[-1]) if NIM_EVIDENCE_DELIVERY_AUDIT else {"bridge_present_in_actual_prompt":False}
         cue_answers=response.setdefault("cue_answers",{})
         cue_evidence=response.setdefault("cue_evidence",{})
         hero_text_packet=derived_signals.get("hero_visual_evidence") or {}
@@ -836,7 +864,8 @@ def main():
         response=review.request_nim(key,None,None)
         REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
             "image_payloads_sent":False,"content_type":"plain_text_string",
-            "usage":response.get("usage") or {},"replicate":replicate})
+            "usage":response.get("usage") or {},"replicate":replicate,
+            "evidence_delivery_audit":response.get("evidence_delivery_audit")})
         factor_assessments={}
         for factor,answer in (response.get("answers") or {}).items():
             choice=answer.get("choice")
@@ -850,13 +879,17 @@ def main():
             }
         factor_assessments["broken_images"]={**(audit.get("broken_images") or {}),
             "evidence_mode":"ocr_dom_cv_text_only"}
+        interaction_model_assessment=factor_assessments.get("interactions") or {}
         factor_assessments["interactions"]={**(audit.get("interactions") or {}),
+            **interaction_model_assessment,
+            "functional_evidence":interaction_outcome_classification,
             "evidence_mode":"ocr_dom_cv_text_only"}
         item={
             "replicate":replicate,"model":response.get("model"),"usage":response.get("usage") or {},
             "cue_answers":response.get("cue_answers") or {},"cue_evidence":response.get("cue_evidence") or {},
             "design_freshness_justification":response.get("design_freshness_justification") or "",
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
+            "evidence_delivery_audit":response.get("evidence_delivery_audit"),
             "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
         }
         replicates.append(item)
@@ -877,7 +910,8 @@ def main():
         REQUEST_LOG.append({"request_number":len(REQUEST_LOG)+1,"status":"success",
             "returned_model":response.get("model"),"image_payloads_sent":False,
             "content_type":"plain_text_string","usage":response.get("usage") or {},
-            "replicate":retry_number,"retry_focus_factors":retry_focus_factors})
+            "replicate":retry_number,"retry_focus_factors":retry_focus_factors,
+            "evidence_delivery_audit":response.get("evidence_delivery_audit")})
         factor_assessments={}
         for factor,answer in (response.get("answers") or {}).items():
             choice=answer.get("choice")
@@ -891,7 +925,10 @@ def main():
             }
         factor_assessments["broken_images"]={**(audit.get("broken_images") or {}),
             "evidence_mode":"ocr_dom_cv_text_only"}
+        interaction_model_assessment=factor_assessments.get("interactions") or {}
         factor_assessments["interactions"]={**(audit.get("interactions") or {}),
+            **interaction_model_assessment,
+            "functional_evidence":interaction_outcome_classification,
             "evidence_mode":"ocr_dom_cv_text_only"}
         retry_item={
             "replicate":retry_number,"replicate_type":"conditional_quality_retry",
@@ -900,6 +937,7 @@ def main():
             "cue_evidence":response.get("cue_evidence") or {},
             "design_freshness_justification":response.get("design_freshness_justification") or "",
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
+            "evidence_delivery_audit":response.get("evidence_delivery_audit"),
             "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
         }
         retry_evidence_gate_results=apply_evidence_gates([retry_item],derived_signals,interaction_evidence)
@@ -991,6 +1029,8 @@ def main():
         "design_freshness_evidence":design_freshness_evidence,
         "factor_review_packet":factor_review_packet,
         "interaction_evidence":interaction_evidence,
+        "interaction_outcome_classification":interaction_outcome_classification,
+        "nim_evidence_delivery_audit":NIM_EVIDENCE_DELIVERY_AUDIT,
         "ocr_structural_checks":structural_checks,
         "captured_views":list(VIEWS),"capture_view_count":len(VIEWS),
         "capture_coverage":manifest.get("capture_coverage"),
