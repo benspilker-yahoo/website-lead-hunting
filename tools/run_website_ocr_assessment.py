@@ -59,9 +59,12 @@ def derive_visual_signals(screenshot_dir,packet):
             signals["hero_render"]={"status":"measured","css_background_image_present":True,"visible_box_px":[x,y,w,h],
                 "dominant_16_level_color_share":round(dominant,4),"edge_density":round(edge,4),
                 "visually_flat_color_panel":flat,
-                "evidence":("The large CSS background region renders as a nearly uniform color panel, not discernible hero photography: "
-                    +str(round(dominant*100,1))+"% of quantized pixels share one color; edge density "+str(round(edge*100,2))+"%.")
-                    if flat else "The rendered background region has sufficient pixel variation that flat-color classification was not triggered.")}
+                "evidence":(
+                    ("The large CSS background region renders as a nearly uniform color panel, not discernible hero photography: "
+                     +str(round(dominant*100,1))+"% of quantized pixels share one color; edge density "+str(round(edge*100,2))+"%.")
+                    if flat else
+                    "The rendered background region has sufficient pixel variation that flat-color classification was not triggered."
+                )}
     headings=desktop.get("headings") or []
     hero_heading=next((str(item.get("text") or "").strip() for item in headings
                        if str(item.get("tag") or "").casefold()=="h1" and str(item.get("text") or "").strip()),"")
