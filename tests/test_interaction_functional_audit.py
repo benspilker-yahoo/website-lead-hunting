@@ -8,11 +8,11 @@ from interaction_functional_audit import safe_same_origin_target, safe_disclosur
 
 class FunctionalInteractionSafetyTests(unittest.TestCase):
     def test_only_same_origin_http_targets_are_probed(self):
-        base = "https://example.test/"
-        self.assertEqual(safe_same_origin_target(base, "/contact"), "https://example.test/contact")
-        self.assertIsNone(safe_same_origin_target(base, "https://external.test/"))
+        base = "https://example.com/"
+        self.assertEqual(safe_same_origin_target(base, "/contact"), "https://example.com/contact")
+        self.assertIsNone(safe_same_origin_target(base, "https://example.org/"))
         self.assertIsNone(safe_same_origin_target(base, "javascript:;"))
-        self.assertIsNone(safe_same_origin_target(base, "mailto:test@example.test"))
+        self.assertIsNone(safe_same_origin_target(base, "mailto:test@example.com"))
 
     def test_only_reversible_disclosures_are_activated(self):
         self.assertTrue(safe_disclosure_control("button", None, False, "button", "false", "menu", "Menu"))
