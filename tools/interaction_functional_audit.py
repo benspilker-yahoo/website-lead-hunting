@@ -139,17 +139,31 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
                     "status": "control_not_found_after_reload"})
                 continue
             anchor = page.locator("a").nth(anchor_index)
-            anchor.click(timeout=2500)
-            page.wait_for_timeout(400)
+            expected_parts = urlsplit(target)
+            def reached_expected(current_url):
+                actual_parts = urlsplit(str(current_url))
+                return (actual_parts.scheme in {"http", "https"}
+                    and actual_parts.netloc.casefold() == expected_parts.netloc.casefold()
+                    and actual_parts.path.rstrip("/") == expected_parts.path.rstrip("/")
+                    and actual_parts.query == expected_parts.query)
+            # Do not let a slow post-click page-load event turn a completed click
+            # into a false timeout. Verify the actual same-origin destination URL.
+            anchor.click(timeout=5000, no_wait_after=True)
+            navigation_wait_timed_out = False
+            try:
+                page.wait_for_url(reached_expected, timeout=5000, wait_until="domcontentloaded")
+            except Exception as wait_exc:
+                if "timeout" in type(wait_exc).__name__.casefold() or "timeout" in str(wait_exc).casefold():
+                    navigation_wait_timed_out = True
+                else:
+                    raise
             actual = page.url
-            actual_parts, expected_parts = urlsplit(actual), urlsplit(target)
-            navigated = (actual_parts.scheme in {"http", "https"}
-                and actual_parts.netloc.casefold() == expected_parts.netloc.casefold()
-                and actual_parts.path.rstrip("/") == expected_parts.path.rstrip("/")
-                and actual_parts.query == expected_parts.query)
+            navigated = reached_expected(actual)
+            status = ("click_navigation_verified" if navigated else
+                      "inconclusive_timeout" if navigation_wait_timed_out else
+                      "click_did_not_reach_expected_destination")
             click_results.append({"name": name, "href": target, "actual_url": actual[:400],
-                "status": "click_navigation_verified" if navigated else "click_did_not_reach_expected_destination",
-                "verification": "browser_anchor_click_same_origin"})
+                "status": status, "verification": "browser_anchor_click_same_origin_url"})
         except Exception as exc:
             error_type = type(exc).__name__
             error_text = str(exc)[:180]
