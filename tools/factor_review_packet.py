@@ -56,7 +56,9 @@ def build_interaction_evidence(dom_snapshots: dict) -> dict:
 
 def build_factor_review_packet(local_image_asset_evidence: dict,
                                design_freshness_evidence: dict,
-                               captured_views: list[str]) -> dict:
+                               captured_views: list[str],
+                               hero_visual_evidence: dict | None = None,
+                               image_evidence_review: dict | None = None) -> dict:
     """Package evidence references for human labels; never infer severity."""
     assets = (local_image_asset_evidence or {}).get("assets") or []
     image_reviews = []
@@ -112,6 +114,8 @@ def build_factor_review_packet(local_image_asset_evidence: dict,
             "design_freshness": (design.get("calibration") or {}).get("status", "not_calibrated"),
         },
         "captured_views": list(captured_views or []),
+        "hero_visual_evidence": deepcopy(hero_visual_evidence or {}),
+        "image_evidence_review": deepcopy(image_evidence_review or {}),
         "image_quality": {
             "candidate_asset_count": len(image_reviews),
             "human_review_eligible_asset_count": sum(1 for item in image_reviews if item["review_eligible"]),
@@ -125,7 +129,8 @@ def build_factor_review_packet(local_image_asset_evidence: dict,
             "note": "Measurements are contextual evidence only; reviewers must assign labels from the rubric. No dimension or factor severity is inferred.",
         },
         "required_human_decisions": {
-            "image_quality": "Review eligible full-resolution assets and label technical quality; separately record relevance and aesthetics.",
+            "hero_imagery": "Review desktop/mobile hero geometry, local captions, OCR, and cross-viewport consistency; captions are fallible evidence.",
+            "image_quality": "Review eligible full-resolution assets and technical flags; separately record relevance and aesthetics. Flags are not factor severities.",
             "design_freshness": "Review desktop/mobile evidence across independent dimensions and assign a factor label with evidence references.",
         },
         "production_scoring_changed": False,
