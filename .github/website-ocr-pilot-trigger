@@ -33,3 +33,5 @@ syntax_fix_rerun_creative_stone_single_site_three_replicates=2026-12-24T16:10Z
 measured_style_context_fix_validated; rerun_creative_stone_single_site_three_replicates=2026-12-24T16:31Z
 
 Replicate quality gate v1: average factor severities across three baseline assessments; allow normal one-level variation; queue one conditional fourth NIM assessment for a single missing factor or >=2 severity-level spread; systematic gaps do not retry; preserve raw replicates and use pinned v25 scoring on aggregate factors; run Creative Stone single-site validation only, keep nine-site cohort paused.
+
+Replicate quality gate precision-test correction: round factor severity means to nearest ordinal level (half up), assert rounded mean with precision-safe expected values; rerun Creative Stone single-site validation after complete test suite. Keep nine-site cohort paused.
