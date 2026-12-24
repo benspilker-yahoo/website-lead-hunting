@@ -137,7 +137,7 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             "technical_criteria": {
                 "source_resolution_state": resolution_state,
                 "source_to_rendered_aspect_ratio_delta": round(aspect_delta, 4) if aspect_delta is not None else None,
-                "aspect_ratio_review_flag": bool(aspect_delta is not None and aspect_delta > 0.12),
+                "aspect_ratio_assessment": aspect_state,\n                "object_fit": object_fit,
                 "sharpness_state": "relative_outlier_candidate" if "relative_sharpness_outlier" in flags else "not_flagged_by_relative_screen",
                 "measurement_completeness": "complete" if nw and nh and w and h and cv else "partial",
                 "severity_assigned": False},
