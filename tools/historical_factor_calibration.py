@@ -60,7 +60,7 @@ def analyze(report,history,mappings,holdout_fraction=.25):
     historical=next((r for r in history if domain(r.get("website_url"))==site),None)
     reference_sites,heldout_sites=split_sites(history,holdout_fraction)
     reps=report.get("replicates") or []
-    factor_pairs={f:[] for f in FACTORS}; diagnostics=[]
+    diagnostics=[]
     historical_points={f:set() for f in FACTORS}
     for row in history:
         for rep in row.get("replicates",[]):
@@ -80,19 +80,24 @@ def analyze(report,history,mappings,holdout_fraction=.25):
         for factor in FACTORS:
             assessment=factors.get(factor) or {}; predicted,blocked=score_prediction(factor,assessment,mappings)
             target=(hrep or {}).get("factor_points",{}).get(factor)
-            rec={"site":site,"replicate":rid,"factor":factor,"assessment_state":assessment.get("state"),
-                "severity":assessment.get("severity"),"predicted_points":predicted,"historical_points":target,
-                "evidence":str(assessment.get("evidence") or "")[:700],"blocked_reason":blocked}
             if isinstance(target,(int,float)) and target not in supported_point_values(factor,mappings):
-                rec["blocked_reason"]="historical_target_outside_pinned_v25_factor_map"
-            if predicted is not None and isinstance(target,(int,float)) and target in supported_point_values(factor,mappings):
-                factor_pairs[factor].append(rec)
-            if site and historical and (predicted is not None or target is not None): diagnostics.append(rec)
-    summary={}
-    for factor,pairs in factor_pairs.items():
-        summary[factor]={"all_sites":summarize(pairs),
-            "heldout_sites":summarize([p for p in pairs if p["site"] in heldout_sites]),
-            "reference_sites":summarize([p for p in pairs if p["site"] in reference_sites])}
+                blocked="historical_target_outside_pinned_v25_factor_map"
+            diagnostics.append({"site":site,"replicate":rid,"factor":factor,
+                "assessment_state":assessment.get("state"),"severity":assessment.get("severity"),
+                "predicted_points":predicted,"historical_points":target,
+                "evidence":str(assessment.get("evidence") or "")[:700],"blocked_reason":blocked})
+    site_summary={}
+    for factor in FACTORS:
+        pairs=[x for x in diagnostics if x["factor"]==factor and x["predicted_points"] is not None
+               and isinstance(x["historical_points"],(int,float)) and
+               x["historical_points"] in supported_point_values(factor,mappings)]
+        errors=[x["predicted_points"]-x["historical_points"] for x in pairs]
+        site_summary[factor]={"replicate_comparisons":len(pairs),
+            "exact_point_agreement":round(sum(e==0 for e in errors)/len(errors),4) if errors else None,
+            "mean_absolute_point_error":round(statistics.mean(abs(e) for e in errors),3) if errors else None,
+            "mean_signed_point_error":round(statistics.mean(errors),3) if errors else None,
+            "withheld_replicates":sum(x["predicted_points"] is None for x in diagnostics if x["factor"]==factor),
+            "historical_targets_outside_pinned_map":sum(x["blocked_reason"]=="historical_target_outside_pinned_v25_factor_map" for x in diagnostics if x["factor"]==factor)}
     return {"schema_version":"historical_factor_calibration_comparison_v1","production_scoring_changed":False,
         "scoring_contract":"fixed-factors-v25","evaluator_version":mappings["evaluator_version"],
         "method":"direct evidence severity to pinned v25 factor-points comparison; no fitted parameters",
@@ -104,7 +109,7 @@ def analyze(report,history,mappings,holdout_fraction=.25):
         "historical_dataset":{"site_count":len(history),"reference_site_count":len(reference_sites),"heldout_site_count":len(heldout_sites),
             "site_split":"deterministic SHA-256 by normalized domain","reference_sites":reference_sites,"heldout_sites":heldout_sites,
             "source_ledger_commit":next((r.get("source_ledger_commit") for r in history if r.get("source_ledger_commit")),None)},
-        "factor_metrics":summary,"historical_mapping_compatibility":mapping_compatibility,"site_factor_comparisons":diagnostics,
+        "site_factor_summary":site_summary,"historical_mapping_compatibility":mapping_compatibility,"site_factor_comparisons":diagnostics,
         "limitations":["Historical point labels are preserved as targets; zero is a real target, not missing data.",
             "Unknown or evidence-ineligible new factors are withheld and excluded from point-agreement metrics.",
             "Historical replicate scores, adjustments, and aggregation policy are preserved but are not recomputed here.",
@@ -121,5 +126,5 @@ def main():
     result=analyze(report,history,load_severity_points(a.evaluator_root),a.holdout_fraction)
     Path(a.output).parent.mkdir(parents=True,exist_ok=True);Path(a.output).write_text(json.dumps(result,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
     print(json.dumps({"site":result["site"],"historical_sites":result["historical_dataset"]["site_count"],
-        "factor_metrics":{k:v["all_sites"] for k,v in result["factor_metrics"].items()},"production_scoring_changed":False},indent=2))
+        "site_factor_summary":result["site_factor_summary"],"production_scoring_changed":False},indent=2))
 if __name__=="__main__": main()
