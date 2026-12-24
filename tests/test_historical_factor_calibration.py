@@ -18,6 +18,8 @@ class HistoricalCalibrationTests(unittest.TestCase):
   nim=history_row("same.test")
   nim["source_ledger"]="scores/NIM_SCORING_MASTER.csv"
   nim["source_ledger_blob_sha"]="nim-sha"
+  nim["assessment_state"]="complete"
+  for replicate in nim["replicates"]: replicate["status"]="passed"
   selected=prefer_authoritative_rows([legacy,nim])
   self.assertEqual(len(selected),1)
   self.assertEqual(selected[0]["source_ledger_blob_sha"],"nim-sha")
@@ -57,6 +59,7 @@ class HistoricalCalibrationTests(unittest.TestCase):
   result=analyze({"requested_url":"https://sample.test/","replicates":[]},[history_row()],M)
   self.assertEqual(result["site"]["historical_score_aggregation"],"arithmetic_mean_rounded_half_up")
   self.assertFalse(result["production_scoring_changed"])
+  self.assertFalse(result["historical_evidence_used_for_scoring"])
 if __name__=="__main__":unittest.main()
 
 # CI rerun after correcting PYTHONPATH in the isolated workflow.
