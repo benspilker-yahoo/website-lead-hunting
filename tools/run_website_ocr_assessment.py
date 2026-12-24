@@ -12,6 +12,7 @@ import numpy as np, cv2
 from PIL import Image
 import nim_hero_imagery_evidence as hero_imagery_evidence
 from evidence_aware_scoring import apply_evidence_gates, score_replicate
+from replicate_quality_gate import build_replicate_quality_gate, aggregate_factor_replicates
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 MODEL="nvidia/nemotron-3.5-super-120b-a12b"
@@ -818,8 +819,51 @@ def main():
             "model":item["model"],"uncertain_factors":[name for name,value in factor_assessments.items()
                 if value.get("state")=="uncertain"],"image_payloads_sent":False}),flush=True)
 
-    evidence_gate_results=apply_evidence_gates(replicates,derived_signals,interaction_evidence)
-    uncertain_factors=sorted({name for item in replicates for name,value in item["factors"].items()
+    # Average factor-level results. Retry only isolated gaps or material disagreement.
+    quality_gate=build_replicate_quality_gate(replicates,baseline_count=args.replicates)
+    retry_focus_factors=list(quality_gate.get("retry_focus_factors") or [])
+    if retry_focus_factors:
+        retry_number=len(replicates)+1
+        response=review.request_nim(key,None,None)
+        REQUEST_LOG.append({"request_number":len(REQUEST_LOG)+1,"status":"success",
+            "returned_model":response.get("model"),"image_payloads_sent":False,
+            "content_type":"plain_text_string","usage":response.get("usage") or {},
+            "replicate":retry_number,"retry_focus_factors":retry_focus_factors})
+        factor_assessments={}
+        for factor,answer in (response.get("answers") or {}).items():
+            choice=answer.get("choice")
+            factor_assessments[factor]={
+                "state":"uncertain" if choice=="uncertain" else "assessed",
+                "severity":None if choice=="uncertain" else choice,
+                "source":"screenshots",
+                "evidence":str(answer.get("evidence") or "No evidence note returned."),
+                "evidence_mode":"ocr_dom_cv_text_only",
+                "evidence_source":"Same twelve-view OCR/DOM/CV packet; conditional independent NIM retry",
+            }
+        factor_assessments["broken_images"]={**(audit.get("broken_images") or {}),
+            "evidence_mode":"ocr_dom_cv_text_only"}
+        factor_assessments["interactions"]={**(audit.get("interactions") or {}),
+            "evidence_mode":"ocr_dom_cv_text_only"}
+        retry_item={
+            "replicate":retry_number,"replicate_type":"conditional_quality_retry",
+            "retry_focus_factors":retry_focus_factors,"model":response.get("model"),
+            "usage":response.get("usage") or {},"cue_answers":response.get("cue_answers") or {},
+            "cue_evidence":response.get("cue_evidence") or {},
+            "design_freshness_justification":response.get("design_freshness_justification") or "",
+            "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
+            "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
+        }
+        replicates.append(retry_item)
+        write_json(diagnostics_dir/("replicate-"+str(retry_number)+".json"),retry_item)
+        quality_gate=build_replicate_quality_gate(replicates,baseline_count=args.replicates,retry_attempted=True)
+        print(json.dumps({"event":"conditional_quality_retry_complete","replicate":retry_number,
+            "focus_factors":retry_focus_factors,"image_payloads_sent":False}),flush=True)
+
+    aggregate_record=aggregate_factor_replicates(
+        replicates,baseline_count=args.replicates,retry_focus_factors=retry_focus_factors)
+    replicate_evidence_gate_results=apply_evidence_gates(replicates[:args.replicates],derived_signals,interaction_evidence)
+    evidence_gate_results=apply_evidence_gates([aggregate_record],derived_signals,interaction_evidence)
+    uncertain_factors=sorted({name for name,value in aggregate_record["factors"].items()
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
     identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in replicates)
@@ -837,8 +881,13 @@ def main():
         replicate_scores.append({"replicate":item["replicate"],**{
             key:value for key,value in scoring.items() if key!="v25_result"
         }})
-    valid_scores=[row["score"] for row in replicate_scores if row["score"] is not None]
-    mean_score=round(sum(valid_scores)/len(valid_scores),1) if len(valid_scores)==len(replicate_scores) and valid_scores else None
+    # Score the factor-level means with the pinned v25 contract. Raw replicate
+    # diagnostics remain intact; no locally defined weights or point mappings.
+    aggregate_scoring=score_with_v25_contract(aggregate_record,v25_audit,normalize_and_score)
+    aggregate_scoring=apply_critical_transport_override(aggregate_scoring,transport_health["classification"])
+    aggregate_record["scoring"]={"method":"fixed-factors-v25","evidence_mode":"ocr_dom_cv_text_only",**aggregate_scoring}
+    aggregate_score_row={key:value for key,value in aggregate_scoring.items() if key!="v25_result"}
+    mean_score=aggregate_scoring.get("score")
     score_verdict=("high" if mean_score>=75 else "medium" if mean_score>=50 else "pass") if mean_score is not None else None
     from nim_feature_parity import build_question_parity
     reference_report=json.loads(args.reference_report.read_text(encoding="utf-8")) if args.reference_report else None
@@ -849,8 +898,7 @@ def main():
         "limitation":"No historical vision-model score is assumed for an arbitrary website; compare only against an explicitly supplied reference report."
     }
     write_json(args.output.parent/"question-parity.json",question_parity)
-    critical_transport_override=next((row.get("critical_transport_override") for row in replicate_scores
-        if (row.get("critical_transport_override") or {}).get("applied")),{"applied":False})
+    critical_transport_override=aggregate_scoring.get("critical_transport_override") or {"applied":False}
     if critical_transport_override.get("applied"):
         mean_score=100
         score_verdict="high"
@@ -860,11 +908,15 @@ def main():
         "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
         "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),
-        "replicate_scores":replicate_scores,"score":mean_score,"verdict":score_verdict,"mean_score":mean_score,
+        "baseline_replicates":args.replicates,"conditional_retry_replicates":len(replicates)-args.replicates,
+        "replicate_scores":replicate_scores,"aggregate_scoring":aggregate_score_row,
+        "aggregate_factor_scores":aggregate_record.get("factor_means") or {},
+        "replicate_quality_gate":quality_gate,
+        "score":mean_score,"verdict":score_verdict,"mean_score":mean_score,
         "score_type":"fixed_factors_v25_with_critical_transport_override" if critical_transport_override.get("applied") else "fixed_factors_v25_scored_from_ocr_dom_evidence",
         "score_method":{"version":"fixed-factors-v25",
-            "formula":"Pinned visual_factor_scoring.normalize_and_score; no locally redefined weights or severity points.",
-            "score_eligibility":"Normally all seven factors must be evidence-eligible. Confirmed HTTP-only or TLS transport failure overrides normal factor eligibility and assigns an overall score of 100; normal factor diagnostics remain preserved.",
+            "formula":"Ordered factor severity means are computed across valid replicates, then passed to pinned visual_factor_scoring.normalize_and_score; no locally redefined weights or severity points.",
+            "score_eligibility":"Normally all seven factor-level means must have sufficient replicate evidence. Confirmed HTTP-only or TLS transport failure overrides normal factor eligibility and assigns an overall score of 100; normal factor diagnostics remain preserved.",
             "verdict_bands":{"pass":"0-49","medium":"50-74","high":"75-100"},
             "calibration_status":"provisional_until_paired_vision_reference_validation",
             "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9"},
@@ -872,8 +924,9 @@ def main():
         "score_eligibility":{"eligible":mean_score is not None,
             "eligibility_basis":"critical_transport_failure_override" if critical_transport_override.get("applied") else "all_required_factors_evidence_eligible",
             "override_supersedes_factor_gates":bool(critical_transport_override.get("applied")),"required_factor_count":7,
-            "blocked_factors":sorted({name for row in replicate_scores for name in row.get("blocked_factors", [])}),
-            "replicate_gates":evidence_gate_results},
+            "blocked_factors":sorted(set(aggregate_scoring.get("blocked_factors") or [])),
+            "replicate_gates":evidence_gate_results,"baseline_replicate_gates":replicate_evidence_gate_results,
+            "aggregate_scoring":aggregate_score_row},
         "unscored_reason":None if mean_score is not None else "Aggregate score withheld: one or more required factors lack sufficient evidence.",
         "uncertain_factors":uncertain_factors,"replicates":replicates,
         "evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
@@ -902,7 +955,7 @@ def main():
         f"- Verdict: **{score_verdict or 'unavailable'}**",
         f"- Scoring method: **{report['score_type']}**",
         "- Calibration status: **provisional; paired vision-reference validation is still required**",
-        f"- Replicates: **{len(replicates)}/{args.replicates}**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
+        f"- Replicates: **{args.replicates} baseline + {len(replicates)-args.replicates} conditional retry**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
         "- Image payloads sent to NIM: **No**",
         f"- Successful text-only NIM requests: **{len(REQUEST_LOG)}**",
         f"- OCR/CV capture views: **{len(VIEWS)} distinct views**",
@@ -912,7 +965,7 @@ def main():
         "- Image-model question agreement: **Not measurable; historical per-cue answers unavailable**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}","",
         "| Factor | Replicate 1 state | Severity | Evidence |","|---|---|---|---|"]
-    first_factors=replicates[0]["factors"] if replicates else {}
+    first_factors=aggregate_record["factors"] if aggregate_record else {}
     for name in factor_names:
         item=first_factors.get(name,{})
         lines.append(f"| {name} | {item.get('state')} | {item.get('severity')} | {str(item.get('evidence') or '').replace('|','/')} |")
