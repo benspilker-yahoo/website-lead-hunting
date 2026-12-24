@@ -365,6 +365,10 @@ def main():
     design_freshness_evidence=collect_design_freshness_evidence(
         packet.get("browser_dom_ground_truth") or {},
         packet.get("capture_metadata") or {})
+    from factor_review_packet import build_factor_review_packet, build_interaction_evidence
+    interaction_evidence=build_interaction_evidence(packet.get("browser_dom_ground_truth") or {})
+    factor_review_packet=build_factor_review_packet(
+        {}, design_freshness_evidence, list(VIEWS))
     packet["design_freshness_evidence"]=design_freshness_evidence
     derived_signals["design_freshness_evidence"]=design_freshness_evidence
     hero_visual_evidence=hero_imagery_evidence.collect_hero_visual_evidence(
@@ -381,6 +385,13 @@ def main():
         candidate.get("business_name") or TARGET["business"],
         candidate.get("location") or TARGET["location"])
     packet["local_image_asset_evidence"]=local_asset_evidence
+    factor_review_packet=build_factor_review_packet(
+        local_asset_evidence, design_freshness_evidence, list(VIEWS))
+    packet["factor_review_packet"]=factor_review_packet
+    derived_signals["factor_review_packet_summary"]={
+        "image_quality_review_eligible_assets":factor_review_packet["image_quality"]["human_review_eligible_asset_count"],
+        "design_freshness_dimensions_with_evidence":factor_review_packet["design_freshness"]["dimensions_with_evidence"],
+        "calibration_status":factor_review_packet["calibration_status"]}
     derived_signals["local_image_asset_evidence"]={
         "status":local_asset_evidence["status"],
         "candidate_count":local_asset_evidence["candidate_count"],
@@ -423,8 +434,10 @@ def main():
         audit["hero_media"]["status"]="absent"
         audit["hero_media"]["evidence"]=derived_signals["hero_render"]["evidence"]
         audit["hero_media"]["rendered_visual_validation"]=derived_signals["hero_render"]
-    audit["interactions"]={"state":"not_applicable","severity":None,"source":"script_audit",
-        "evidence":"No separate interaction test was run; no interaction finding is inferred."}
+    audit["interactions"]=interaction_evidence
+    packet["interaction_evidence"]=interaction_evidence
+    packet["derived_visual_signals"]=derived_signals
+    write_json(args.output.parent/"factor-review-packet.json",factor_review_packet)
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
     original_prompt=adapter._cue_prompt
     def v10_text_only_prompt():
@@ -795,7 +808,7 @@ def main():
             "model":item["model"],"uncertain_factors":[name for name,value in factor_assessments.items()
                 if value.get("state")=="uncertain"],"image_payloads_sent":False}),flush=True)
 
-    evidence_gate_results=apply_evidence_gates(replicates,derived_signals)
+    evidence_gate_results=apply_evidence_gates(replicates,derived_signals,interaction_evidence)
     uncertain_factors=sorted({name for item in replicates for name,value in item["factors"].items()
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
@@ -849,6 +862,8 @@ def main():
         "nim_request_count":len(REQUEST_LOG),"nim_requests":REQUEST_LOG,
         "derived_visual_signals":derived_signals,
         "design_freshness_evidence":design_freshness_evidence,
+        "factor_review_packet":factor_review_packet,
+        "interaction_evidence":interaction_evidence,
         "ocr_structural_checks":structural_checks,
         "captured_views":list(VIEWS),"capture_view_count":len(VIEWS),
         "capture_coverage":manifest.get("capture_coverage"),
