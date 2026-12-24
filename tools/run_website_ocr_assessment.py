@@ -27,20 +27,25 @@ def derive_visual_signals(screenshot_dir,packet):
     desktop=(packet.get("browser_dom_ground_truth") or {}).get("desktop") or {}
     backgrounds=desktop.get("css_background_images") or []
     candidates=[]
+    with Image.open(screenshot_dir/"desktop_top.jpg") as source:
+        image=np.asarray(source.convert("RGB"))
+    image_h,image_w=image.shape[:2]
     for item in backgrounds:
         box=item.get("box") or {}
-        area=int(box.get("width") or 0)*int(box.get("height") or 0)
-        if area>=int(0.08*1440*900):
-            candidates.append((area,item))
+        bx,by=int(box.get("x") or 0),int(box.get("y") or 0)
+        bw,bh=int(box.get("width") or 0),int(box.get("height") or 0)
+        # Rank only by the portion actually visible in the captured first viewport.
+        # Full document area previously let a below-the-fold background win and
+        # produced an empty crop, even when the real hero was visible.
+        visible_w=max(0,min(bx+bw,image_w)-max(0,bx))
+        visible_h=max(0,min(by+bh,image_h)-max(0,by))
+        visible_area=visible_w*visible_h
+        if visible_area>=int(0.08*image_w*image_h):
+            candidates.append((visible_area,item))
     if candidates:
         _,bg=max(candidates,key=lambda pair:pair[0])
         box=bg.get("box") or {}
-        with Image.open(screenshot_dir/"desktop_top.jpg") as source:
-            image=np.asarray(source.convert("RGB"))
-        # DOM boxes are document/viewport coordinates and may not overlap the
-        # captured top screenshot (for example, a background begins below the fold).
-        # Clip the region to the actual screenshot bounds before measuring it.
-        image_h,image_w=image.shape[:2]
+        # Clip the selected first-viewport region to screenshot bounds.
         x=max(0,min(image_w,int(box.get("x") or 0)))
         y=max(0,min(image_h,int(box.get("y") or 0)))
         w=max(0,min(image_w-x,int(box.get("width") or 0)))
@@ -409,6 +414,19 @@ def main():
     image_evidence_review=build_image_evidence_review(hero_visual_evidence,local_asset_evidence)
     packet["image_evidence_review"]=image_evidence_review
     derived_signals["image_evidence_review"]=image_evidence_review
+    # Run the bounded safe interaction audit before NIM so the text-only
+    # assessment receives observed behavior, not just a DOM control inventory.
+    from interaction_functional_audit import run_audit as run_safe_interaction_audit
+    interaction_functional_audit=run_safe_interaction_audit(final_url)
+    packet["interaction_functional_audit"]=interaction_functional_audit
+    derived_signals["interaction_functional_audit"]=interaction_functional_audit
+    from factor_evidence_bridge import build_factor_evidence_bridge
+    factor_evidence_bridge=build_factor_evidence_bridge(
+        image_evidence_review,local_asset_evidence,
+        derived_signals.get("image_region_metrics") or {},
+        interaction_functional_audit)
+    packet["factor_evidence_bridge"]=factor_evidence_bridge
+    derived_signals["factor_evidence_bridge"]=factor_evidence_bridge
     factor_review_packet=build_factor_review_packet(
         local_asset_evidence, design_freshness_evidence, list(VIEWS),
         hero_visual_evidence=hero_visual_evidence,
@@ -490,7 +508,14 @@ def main():
             "Do not use not_visible when these measurements are sufficient. "
             "Use measured DOM scrollWidth to answer horizontal overflow; if document width exceeds viewport width by more than 8px, "
             "answer mobile_horizontal_clipping and horizontal_scroll_needed YES with measured widths. "
-            "Do not claim a cue is NO if its corresponding view or measurement is absent."
+            "Do not claim a cue is NO if its corresponding view or measurement is absent. "
+            "FACTOR-SPECIFIC EVIDENCE BRIDGE: The packet includes factor_evidence_bridge, a compact, structured index of the existing local hero, image-asset, rendered-region, and interaction-audit evidence. "
+            "For hero_imagery, when desktop/mobile captions are complete and describe concrete subjects, make an explicit relevance and composition judgment against the supplied business/service context; reserve NOT_VISIBLE for vague, missing, or contradictory captions. "
+            "Do not confuse caption disagreement across different responsive crops with proof of fragmentation. Use OCR coverage and rendered geometry to assess embedded text and prominence. "
+            "For image_quality, inspect each content image's natural/rendered dimensions, upscaling, local sharpness/edge measurements, captions, and retrieval status. Separate technical defects from semantics and aesthetics; do not call an image blurry from a single uncalibrated sharpness proxy. "
+            "If the evidence supports only technical observations and not an overall quality judgment, state exactly which subdimension remains unassessable rather than returning a generic no-positive-cue response. "
+            "For interactions, distinguish same-origin GET reachability from actual activated behavior. Only report tested behavior when the interaction audit explicitly records activation and an observed state or navigation result; list untested forms and controls as unverified. "
+            "For all three factors, every severity claim must cite a specific evidence field, viewport, asset, control, or test result. The bridge is evidence organization only and does not assign labels, weights, points, or score thresholds."
         )
     adapter.install_text_only_nim(packet,audit,key)
     adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
