@@ -54,6 +54,23 @@ class ReplicateQualityGateTests(unittest.TestCase):
         self.assertEqual(factor["severity"], "minor")
         self.assertEqual(factor["replicate_aggregation"]["severity_index_mean"], 1 / 3)
 
+    def test_exact_mean_tie_rounds_toward_more_severe(self):
+        rows = [rep(1, {"readability": assessed("none")}),
+                rep(2, {"readability": assessed("minor")})]
+        aggregate = aggregate_factor_replicates(rows, baseline_count=2)
+        self.assertEqual(aggregate["factors"]["readability"]["severity"], "minor")
+        self.assertEqual(aggregate["factor_means"]["readability"]["severity_index_mean"], 0.5)
+
+    def test_retry_result_is_reflected_in_gate_status(self):
+        rows = [rep(1, {"hero_imagery": assessed("moderate")}),
+                rep(2, {"hero_imagery": uncertain()}),
+                rep(3, {"hero_imagery": assessed("minor")}),
+                {"replicate": 4, "retry_focus_factors": ["hero_imagery"],
+                 "factors": {"hero_imagery": assessed("moderate")}}]
+        gate = build_replicate_quality_gate(rows, retry_attempted=True)
+        self.assertEqual(gate["factor_diagnostics"]["hero_imagery"]["status"], "retry_resolved")
+        self.assertEqual(gate["retry_focus_factors"], ["hero_imagery"])
+
     def test_fourth_retry_only_contributes_to_flagged_factor(self):
         rows = [
             rep(1, {"design_freshness": assessed("none"), "readability": assessed("minor")}),
