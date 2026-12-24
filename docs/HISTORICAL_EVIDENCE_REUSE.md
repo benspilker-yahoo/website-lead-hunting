@@ -1,27 +1,35 @@
-# Same-site historical factor evidence reuse
+# Historical evidence is calibration-only
 
-The OCR assessment can resolve current factor gaps from a complete prior assessment
-of the same normalized website domain.
+Historical assessment records are never injected into a current website's factor
+assessment, replicate, evidence-coverage gate, or v25 score.
 
-- Historical records require three passed replicates, complete factor points, a
-  complete outcome, and immutable source provenance.
-- A factor point must be stable across all three prior replicates and map uniquely
-  through the pinned v25 severity maps. No local weights or thresholds are added.
-- Current strong measurements take precedence. Historical values fill uncertain
-  factors only.
-- A generic clean design label may be reconciled only when a prior high visual
-  review explicitly identifies dated design treatments. Both sources and the
-  disagreement remain in the report.
-- Interaction history is reused only when the current audit records zero verified
-  failures. Inconclusive timeouts remain non-failures.
-- Every reused factor records its historical replicate, points, mapped severity,
-  source blob SHA, assessment key, and run key.
+For every site—including a previously assessed site—the production scoring path
+uses only evidence captured or measured during the current run. If any required
+factor is not evidence-eligible, the score remains withheld. Historical factor
+points must never fill an uncertain factor, turn an evidence gap into a clean
+finding, or alter current evidence.
 
-The snapshot in data/historical-factor-evidence-v1.jsonl preserves the complete
-three-replicate NIM master record, matching NIM High/Medium export, and prior
-visual-review summary. The separate incomplete standard master row is recorded
-as excluded provenance, not used to score.
+Historical records are retained exclusively for offline calibration and
+validation:
 
-The workflow runs tools/historical_evidence_fallback.py after capture and before
-downstream summaries. Human visual review is not a prerequisite when a complete
-same-site historical record covers the unresolved factors.
+- Compare current evidence-derived v25 factor points with historical per-replicate
+  points when a normalized domain match exists.
+- Use historical rows to measure factor-map compatibility and cross-site
+  calibration behavior.
+- Prefer complete, provenance-backed NIM scoring-master records over incomplete
+  legacy standard-ledger rows for the same domain.
+- Preserve source blob SHAs, run identifiers, replicate-level points, and
+  historical aggregation metadata.
+- Never recompute historical scores or use historical labels as proof of current
+  site quality.
+- For a new domain with no historical match, still run the full current-evidence
+  assessment; report no site-specific historical comparison while retaining
+  dataset-level calibration diagnostics.
+
+The historical comparison is a separate artifact produced after the current
+assessment report is finalized. It must not rewrite report.json, summary.md,
+replicate factors, eligibility, or the score.
+
+The local image evidence pipeline likewise must remain independent of historical
+site records. Images are fetched and analyzed locally; image bytes are never sent
+to NIM.
