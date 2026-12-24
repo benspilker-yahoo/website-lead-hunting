@@ -17,13 +17,28 @@ def _uncertain(factor: dict, reason: str, detail: str) -> None:
     factor["severity"] = None
     factor["evidence_gate"] = {"status": "blocked", "reason": reason, "detail": detail}
 
-def apply_evidence_gates(replicates: list[dict], derived_signals: dict) -> list[dict]:
+def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
     """Downgrade unsupported clean/visual claims before any diagnostic scoring."""
     gates = []
     for replicate in replicates:
         factors = replicate.setdefault("factors", {})
         cue_answers = replicate.get("cue_answers") or {}
         cue_evidence = replicate.get("cue_evidence") or {}
+
+        # The non-activating DOM inventory can establish that controls exist,
+        # but cannot establish that their behavior works. N/A is allowed only
+        # when both desktop and mobile inventories explicitly contain zero controls.
+        if interaction_evidence is not None:
+            factors["interactions"] = dict(interaction_evidence)
+        interaction = factors.get("interactions")
+        if interaction and interaction.get("state") == "not_applicable" and not (
+            interaction.get("not_applicable_eligible") is True
+            and interaction.get("functional_behavior_tested") is False
+        ):
+            _uncertain(
+                interaction, "interaction_not_applicable_without_empty_control_inventory",
+                "Interactions may be not applicable only when the desktop and mobile DOM inventories both confirm that no relevant controls exist.",
+            )
 
         # Generic model-generated clean labels without cue-level grounding are not evidence.
         for factor_name in ("hero_imagery", "image_quality", "readability", "layout_mobile"):
@@ -102,6 +117,7 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict) -> list[
             name for name in REQUIRED_FACTORS
             if name == "interactions" and factors[name].get("state") == "not_applicable"
             and factors[name].get("severity") is None
+            and factors[name].get("not_applicable_eligible") is True
         ]
         blocked = [
             name for name in REQUIRED_FACTORS
