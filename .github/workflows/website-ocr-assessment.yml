@@ -124,6 +124,13 @@ jobs:
           else
             echo "Reusing interaction audit already produced inside the assessment runner."
           fi
+      - name: Build actionable human visual review template
+        if: always() && hashFiles('website-ocr-artifacts/factor-review-packet.json') != '' && hashFiles('website-ocr-artifacts/interaction-functional-audit.json') != ''
+        run: |
+          python tools/human_visual_review.py \\
+            --factor-review-packet website-ocr-artifacts/factor-review-packet.json \\
+            --interaction-audit website-ocr-artifacts/interaction-functional-audit.json \\
+            --output website-ocr-artifacts/human-visual-review-template.json
       - name: Compare evidence factors with historical factor-point targets
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
         run: |
