@@ -33,6 +33,14 @@ class HeroEvidenceTests(unittest.TestCase):
             self.assertTrue((root / result["images"][0]["crop_file"]).is_file())
             self.assertEqual(len(calls), 3)
 
+    def test_landscape_hero_uses_overlapping_panel_captions(self):
+        image = Image.new("RGB", (1440, 797), "white")
+        regions = evidence._caption_regions(image)
+        self.assertEqual([name for name, _ in regions],
+                         ["whole", "left_panel", "right_panel"])
+        self.assertEqual(regions[1][1].width, int(1440 * .62))
+        self.assertEqual(regions[2][1].width, 1440 - int(1440 * .38))
+
     def test_missing_hero_media_is_explicit_not_a_caption_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = evidence.collect_hero_visual_evidence(Path(tmp), {"browser_dom_ground_truth": {}},
