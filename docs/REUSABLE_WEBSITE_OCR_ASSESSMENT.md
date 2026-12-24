@@ -152,7 +152,7 @@ The text-only fallback now carries explicit site-service context into hero revie
 
 Image review now emits the versioned `image-technical-screen-v1` protocol per content asset:
 - Source resolution is compared with rendered CSS pixel dimensions: at most 1.00x is source-adequate; greater than 1.00x through 1.25x is minor upscaling; greater than 1.25x through 1.80x is material; greater than 1.80x is large.
-- Source/rendered aspect-ratio delta above 12% is a review flag, not a defect conclusion; `object-fit: cover` and normal cropping are not automatically distortion.
+- Source/rendered aspect-ratio delta above 12% is interpreted with the recorded `object-fit`: `cover` is treated as expected cropping, `fill` as a possible geometric distortion requiring review, and unknown fit as insufficient context. No aspect mismatch alone assigns severity.
 - Relative sharpness outliers remain review prompts only. There is no universal Laplacian cutoff, and no blur conclusion is made from a single proxy.
 - Brightness, saturation, edge density, and other aesthetic descriptors do not determine aesthetic quality.
 - Every measurement reports completeness, and no technical flag assigns a v25 factor severity.
