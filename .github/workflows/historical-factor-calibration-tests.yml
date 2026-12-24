@@ -26,7 +26,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check pytest==8.3.5
       - name: Compile and test historical calibration
         env:
-          PYTHONPATH: \${{ github.workspace }}/tools
+          PYTHONPATH: ${{ github.workspace }}/tools
         run: |
           python -m py_compile tools/historical_factor_calibration.py
           python -m pytest -q tests/test_historical_factor_calibration.py
