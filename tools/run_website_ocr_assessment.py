@@ -448,6 +448,13 @@ def main():
         local_asset_evidence, design_freshness_evidence, list(VIEWS),
         hero_visual_evidence=hero_visual_evidence,
         image_evidence_review=image_evidence_review)
+    eligibility_reconciliation=factor_review_packet["image_quality"]["eligibility_reconciliation"]
+    image_evidence_review["eligibility_reconciliation"]=eligibility_reconciliation
+    factor_evidence_bridge["image_quality"]["eligibility_reconciliation"]=eligibility_reconciliation
+    packet["image_evidence_review"]=image_evidence_review
+    packet["factor_evidence_bridge"]=factor_evidence_bridge
+    derived_signals["image_evidence_review"]=image_evidence_review
+    derived_signals["factor_evidence_bridge"]=factor_evidence_bridge
     packet["factor_review_packet"]=factor_review_packet
     derived_signals["factor_review_packet_summary"]={
         "image_quality_review_eligible_assets":factor_review_packet["image_quality"]["human_review_eligible_asset_count"],
