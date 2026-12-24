@@ -324,6 +324,11 @@ def main():
     if args.replicates < 1 or args.replicates > 3: raise SystemExit("--replicates must be 1, 2, or 3.")
     from nine_site_twelve_view_adapter import safe_http_url, capture_site
     requested_url=safe_http_url(args.url)
+    from http_tls_health import assess_http_https
+    transport_health=assess_http_https(requested_url)
+    print(json.dumps({"event":"http_https_transport_health","classification":transport_health["classification"],
+        "http_reachable":transport_health["classification"]["http_reachable"],
+        "https_reachable":transport_health["classification"]["https_reachable"]}),flush=True)
     TARGET.update({"business":args.business.strip() or urlsplit(requested_url).hostname or "Website",
                    "location":args.location.strip(),"website":requested_url})
     tools_dir=args.evaluator_root.resolve()/"tools"
@@ -359,6 +364,8 @@ def main():
         raise RuntimeError("Twelve-view evidence coverage failed: "+json.dumps({"expected":list(VIEWS),"actual":sorted((packet.get("views") or {}).keys())}))
     packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name"),
         "capture_metadata":manifest,"evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False})
+    packet["transport_health"]=transport_health
+    audit["transport_health"]=transport_health
     derived_signals=derive_visual_signals(screenshot_dir,packet)
     # Six-dimension evidence inventory; explicitly not a freshness classifier.
     from design_freshness_evidence import collect_design_freshness_evidence
@@ -849,6 +856,7 @@ def main():
         "evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
         "nim_request_count":len(REQUEST_LOG),"nim_requests":REQUEST_LOG,
         "derived_visual_signals":derived_signals,
+        "transport_health":transport_health,
         "design_freshness_evidence":design_freshness_evidence,
         "factor_review_packet":factor_review_packet,
         "interaction_evidence":interaction_evidence,

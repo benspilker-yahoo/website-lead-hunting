@@ -54,3 +54,10 @@ modern evidence.
 The isolated Design freshness evidence tests workflow compiles the assessment
 path and tests evidence collection, positive/negative evidence gates, and the
 rule that ungrounded CSS simplicity cannot become a dated-design finding.
+
+
+## HTTP/HTTPS and TLS transport health
+
+Every direct website assessment independently probes both HTTP and HTTPS for the requested host/path. Each protocol is retried after failure. The report preserves tested URLs, response status, redirect chain, final URL/scheme, server metadata, and per-attempt error category/type/detail.
+
+Classifications distinguish `https_reachable`, `https_downgraded_to_http`, `tls_error`, `http_only_https_unavailable`, and `transport_unverified`. A timeout, DNS issue, or single failed attempt is not treated as proof of HTTP-only or a TLS error. This is diagnostic evidence only; scoring weights, factor points, thresholds, and aggregation remain unchanged. Response bodies are not retained.
