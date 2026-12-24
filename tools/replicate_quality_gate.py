@@ -201,3 +201,34 @@ def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factor
         "evidence_mode": "ocr_dom_cv_text_only",
         "image_payloads_sent_to_nim": False,
     }
+
+def finalize_replicate_quality_gate(quality_gate, aggregate_record):
+    """Attach explicit evidence completeness and descriptive confidence status."""
+    factors = aggregate_record.get("factors") or {}
+    missing = sorted(name for name, factor in factors.items()
+                     if factor.get("state") == "uncertain")
+    statuses = [item.get("status") for item in
+                (quality_gate.get("factor_diagnostics") or {}).values()]
+    persistent = any(status in {
+        "systematic_evidence_gap", "retry_did_not_resolve_gap",
+        "retry_completed_variation_persists",
+    } for status in statuses)
+    if missing or persistent:
+        level = "low"
+    elif any(status in {"normal_variation", "retry_resolved"} for status in statuses):
+        level = "medium"
+    else:
+        level = "high"
+    quality_gate["evidence_completeness"] = {
+        "status": "incomplete" if missing else "complete",
+        "required_factor_count": 7,
+        "unresolved_factors": missing,
+        "scoring_eligible": not missing,
+    }
+    quality_gate["confidence"] = {
+        "level": level,
+        "meaning": "Descriptive repeatability/evidence confidence, not a calibrated probability.",
+        "persistent_variation": persistent,
+        "normal_variation_accepted": any(status == "normal_variation" for status in statuses),
+    }
+    return quality_gate
