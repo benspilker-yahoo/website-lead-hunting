@@ -1,5 +1,6 @@
 import unittest
 from evidence_aware_scoring import apply_evidence_gates, score_replicate, REQUIRED_FACTORS
+from readability_severity import READABILITY_CUES
 
 class EvidenceAwareScoringTests(unittest.TestCase):
     def factors(self):
@@ -68,7 +69,13 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                          "interaction_not_applicable_without_empty_control_inventory")
 
     def test_empty_control_inventory_allows_interaction_not_applicable(self):
-        replicate = {"replicate": 1, "factors": self.factors()}
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": {key: "no" for key in READABILITY_CUES},
+                     "cue_evidence": {key: "The corresponding visible text/viewport check was inspected; no defect observed."
+                                      for key in READABILITY_CUES}}
+        for name in ("hero_imagery", "layout_mobile"):
+            replicate["factors"][name]["evidence"] = "Inspected visible hero/layout evidence at desktop and mobile; no material issue observed."
+        replicate["factors"]["readability"]["evidence"] = "Inspected primary text, navigation, service and contact areas at desktop and mobile; no material readability issue observed."
         interaction = {"state": "not_applicable", "severity": None,
                        "not_applicable_eligible": True,
                        "functional_behavior_tested": False}
