@@ -12,3 +12,5 @@ Stale regression assertion corrected to require the pinned fixed-factors-v25 sco
 Interaction eligibility correction: existing controls remain uncertain until behavior is tested; only an empty desktop and mobile control inventory permits interactions N/A. Added evidence-only review packet for full-resolution image quality and six design-freshness dimensions; small unlabeled utility glyphs excluded from content-image review. Scoring weights/gates unchanged. Lawson validation requested.
 
 Interaction eligibility test fixture correction: provide calibrated image-quality and affirmative design-freshness evidence so the test isolates the interaction N/A rule; production evidence gates remain unchanged. Rerun Lawson validation.
+
+Readability scope reconciliation and expanded read-only desktop/mobile keyboard/accessibility audit; preserve image-quality/design-freshness calibration abstentions and fixed v25 scoring contract. Lawson validation requested after commit f0369aa0c92ddba7820e9c361dfd701071a65672.
