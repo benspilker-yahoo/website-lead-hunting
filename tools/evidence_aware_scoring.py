@@ -7,6 +7,8 @@ any required factor is unassessed.
 """
 from __future__ import annotations
 
+import re
+
 from readability_severity import READABILITY_CUES, classify_readability_severity
 
 REQUIRED_FACTORS = (
@@ -19,6 +21,32 @@ def _uncertain(factor: dict, reason: str, detail: str) -> None:
     factor["severity"] = None
     factor["evidence_gate"] = {"status": "blocked", "reason": reason, "detail": detail}
 
+MODERN_DESIGN_CUES = (
+    "modern_hierarchy_coherent", "modern_typography_coherent",
+    "modern_component_system_consistent", "modern_layout_responsive",
+    "modern_color_system_coherent", "modern_presentation_coherent",
+)
+
+def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signals: dict) -> dict:
+    supported = []
+    areas = set()
+    for cue_id in MODERN_DESIGN_CUES:
+        if str(cue_answers.get(cue_id, "")).strip().casefold() != "yes":
+            continue
+        note = str(cue_evidence.get(cue_id) or "")
+        area_match = re.search(r"Area:\\s*([^;\\n]+)", note, re.IGNORECASE)
+        measurement_match = re.search(r"Measurement:\\s*([^\\n]+)", note, re.IGNORECASE)
+        if area_match and measurement_match and measurement_match.group(1).strip():
+            supported.append(cue_id)
+            areas.add(area_match.group(1).strip().casefold())
+    inventory = derived_signals.get("design_freshness_evidence") or {}
+    dimensions = inventory.get("dimensions") or {}
+    covered = sum(1 for item in dimensions.values() if item.get("status") == "evidence_available")
+    sufficient = len(supported) >= 3 and len(areas) >= 2 and covered >= 4
+    return {"status": "sufficient" if sufficient else "insufficient",
+            "supporting_cue_ids": supported, "named_area_count": len(areas),
+            "dimensions_with_evidence": covered, "required_cue_count": 3,
+            "required_named_area_count": 2, "required_dimension_count": 4}
 def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
     """Downgrade unsupported claims and reconcile readability by observed impact."""
     gates = []
@@ -94,9 +122,13 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
             calibrated = (derived_signals.get("measured_design_style") or {}).get(
                 "calibration", {}
             ).get("status") == "validated"
-            affirmative_modern = (derived_signals.get("measured_design_style") or {}).get(
-                "affirmative_modern_evidence", {}
-            ).get("status") == "sufficient"
+            cue_modern = _modern_design_evidence(cue_answers, cue_evidence, derived_signals)
+            affirmative_modern = (
+                (derived_signals.get("measured_design_style") or {}).get(
+                    "affirmative_modern_evidence", {}
+                ).get("status") == "sufficient"
+                or cue_modern.get("status") == "sufficient"
+            )
             if severity == "none" and not (calibrated and affirmative_modern):
                 _uncertain(
                     design, "no_affirmative_modern_design_evidence",
@@ -110,8 +142,10 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
             else:
                 design["evidence_gate"] = {
                     "status": "passed",
-                    "basis": "calibrated_modern_evidence" if severity == "none" else "positive_design_cues",
-                    "supporting_cue_ids": positive_design_cues,
+                    "basis": ("six_dimension_modern_evidence" if severity == "none" and cue_modern.get("status") == "sufficient"
+                              else "calibrated_modern_evidence" if severity == "none" else "positive_design_cues"),
+                    "supporting_cue_ids": positive_design_cues or cue_modern.get("supporting_cue_ids", []),
+                    "modern_evidence_validation": cue_modern if severity == "none" else None,
                 }
 
         quality = factors.get("image_quality")
