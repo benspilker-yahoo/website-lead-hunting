@@ -120,7 +120,7 @@ def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factor
         if len(assessed) >= baseline_count:
             mean_value = sum(values) / len(values)
             # Half values round up (toward greater severity).
-            aggregate_index = int(math.ceil(mean_value - 1e-12))
+            aggregate_index = int(math.floor(mean_value + 0.5))
             aggregate_severity = SEVERITY_NAME[aggregate_index]
             evidence_parts = []
             for rid, factor in assessed:
