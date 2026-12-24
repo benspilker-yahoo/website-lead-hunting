@@ -32,6 +32,8 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("if crop.size == 0:", source)
         self.assertIn('"status":"not_measurable"', source)
+        self.assertIn('measured_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport") or {}', source)
+        self.assertIn('"navigation_links": int((measured_style.get(viewport_name) or {}).get("nav_link_count") or 0)', source)
         self.assertIn("Twelve-view evidence coverage failed", source)
         self.assertIn('"image_payloads_sent_to_nim":False', source)
         self.assertIn('"evidence_mode":"ocr_dom_cv_text_only"', source)
