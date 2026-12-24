@@ -41,3 +41,5 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/tools
         run: |
           python -m pytest -q tests/test_design_freshness_evidence.py tests/test_evidence_aware_scoring.py
+
+# Re-run after evidence-gate and test corrections.
