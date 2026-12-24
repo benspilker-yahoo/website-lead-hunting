@@ -52,3 +52,5 @@ if __name__=="__main__":unittest.main()
 # Re-run CI against the finalized ledger provenance and site-scoped report schema.
 
 # Confirm the final provenance-only updates remain covered by the isolated CI job.
+
+# Final CI coverage includes the source-blob provenance and single-site metric scope.
