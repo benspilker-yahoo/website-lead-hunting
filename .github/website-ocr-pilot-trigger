@@ -5,3 +5,5 @@ Six-dimension design freshness evidence collector integrated: DOM/computed CSS i
 Calibration framework: seven-factor rubric, reviewer annotation schema, per-factor calibration analysis, hierarchy evidence correction, and CI validation.
 
 Pinned v25 scoring adapter integrated: delegate factor points, score adjustments, caps and High/Medium/Pass bands to visual_factor_scoring.normalize_and_score; preserve OCR/DOM evidence gates; add adapter regression tests; trigger Lawson validation.
+
+Scoring report fix: use v25 adapter blocked_factors field in report aggregation; rerun validation.
