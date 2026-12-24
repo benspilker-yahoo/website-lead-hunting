@@ -1,5 +1,6 @@
 import unittest
-from evidence_aware_scoring import (apply_evidence_gates, score_replicate, REQUIRED_FACTORS,\n                                    caption_supported_hero_cues)
+from evidence_aware_scoring import (apply_evidence_gates, score_replicate, REQUIRED_FACTORS,
+                                    caption_supported_hero_cues)
 from readability_severity import READABILITY_CUES
 
 class EvidenceAwareScoringTests(unittest.TestCase):
