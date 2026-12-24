@@ -138,12 +138,24 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
         }
         by_viewport[viewport_name] = viewport_data
 
-        if len(headings) >= 2 and len(font_sizes) >= 6:
+        # Pair heading and body geometry/styles; one-heading sites still
+        # provide a useful hierarchy inventory without implying quality.
+        heading_sizes = [_number(_style(item).get("fontSize")) for item in headings]
+        heading_sizes = [value for value in heading_sizes if value and value > 0]
+        heading_body_ratio = (median(heading_sizes) / median(font_sizes)
+                              if heading_sizes and font_sizes else None)
+        positioned = [item for item in headings + blocks if _box(item)]
+        if headings and len(blocks) >= 4 and heading_body_ratio is not None:
             observations["visual_hierarchy_composition"].append({
                 "viewport": viewport_name,
-                "finding": "heading_and_body_typography_samples_available",
-                "evidence": f"{len(headings)} headings and {len(font_sizes)} measured text elements; font-size range {min(font_sizes):g}–{max(font_sizes):g}px.",
-                "measurements": {"heading_count": len(headings), "font_size_sample_count": len(font_sizes)},
+                "finding": "heading_body_hierarchy_and_composition_sample",
+                "evidence": (f"{len(headings)} heading elements and {len(blocks)} body text elements; "
+                             f"median heading/body font-size ratio {heading_body_ratio:.2f}; "
+                             f"{len(positioned)} elements expose layout boxes."),
+                "measurements": {"heading_count": len(headings), "body_text_count": len(blocks),
+                                 "heading_body_font_size_ratio": round(heading_body_ratio, 3),
+                                 "positioned_element_count": len(positioned),
+                                 "heading_tags": dict(Counter(str(x.get("tag") or "").upper() for x in headings))},
             })
         if len(font_sizes) >= 6:
             observations["typography"].append({
@@ -182,13 +194,22 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
                                  "below_4_5_count": sum(1 for value in contrast if value < 4.5),
                                  "minimum_contrast": min(contrast) if contrast else None},
             })
-        if headings or nav_links or sections or rendered_images:
+        # Semantic section tags are often absent. Keep their count honest,
+        # and separately expose vertical content-region proxies.
+        y_values = [_number(_box(item).get("y")) for item in headings + blocks + images]
+        y_values = [value for value in y_values if value is not None]
+        region_proxy_count = len({int(value // 700) for value in y_values})
+        if headings or nav_links or sections or rendered_images or blocks:
             observations["contemporary_presentation_patterns"].append({
                 "viewport": viewport_name,
                 "finding": "page_presentation_inventory",
-                "evidence": f"Captured {len(headings)} headings, {len(nav_links)} navigation links, {len(sections)} section containers, and {rendered_images} rendered images.",
+                "evidence": (f"Captured {len(headings)} headings, {len(nav_links)} navigation links, "
+                             f"{len(sections)} semantic section elements, {region_proxy_count} "
+                             f"vertical content-region proxies, and {rendered_images} rendered images."),
                 "measurements": {"headings": len(headings), "navigation_links": len(nav_links),
-                                 "sections": len(sections), "rendered_images": rendered_images},
+                                 "semantic_sections": len(sections),
+                                 "content_region_proxies": region_proxy_count,
+                                 "rendered_images": rendered_images},
             })
 
     dimensions = {}
