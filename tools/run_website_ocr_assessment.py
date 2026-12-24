@@ -974,7 +974,14 @@ def main():
     uncertain_factors=sorted({name for name,value in aggregate_record["factors"].items()
                               if value.get("state")=="uncertain"})
     returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
-    identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in replicates)
+    bridge_delivery_verified=(len(NIM_EVIDENCE_DELIVERY_AUDIT)==len(replicates)
+        and all(item.get("bridge_present_in_actual_prompt") is True
+                and item.get("prompt_contains_complete_compact_packet") is True
+                and item.get("image_bytes_sent") is False
+                for item in NIM_EVIDENCE_DELIVERY_AUDIT)
+        and all((item.get("evidence_delivery_audit") or {}).get("bridge_present_in_actual_prompt") is True
+                for item in replicates))
+    identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in replicates) and bridge_delivery_verified
     # Use the pinned fixed-factors-v25 scoring contract. OCR/DOM evidence
     # gates decide whether a replicate is eligible; this adapter owns no weights.
     v25_audit = dict(audit or {})
@@ -1015,6 +1022,7 @@ def main():
         "site":TARGET["business"],"location":TARGET["location"],"requested_url":requested_url,"capture_url":capture_url,"website":final_url,"capture_status":"loaded",
         "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
+        "factor_evidence_bridge_delivery_verified":bridge_delivery_verified,
         "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),
         "baseline_replicates":args.replicates,"conditional_retry_replicates":len(replicates)-args.replicates,
         "replicate_scores":replicate_scores,"aggregate_scoring":aggregate_score_row,
@@ -1087,5 +1095,5 @@ def main():
         "uncertain_factors":uncertain_factors,"evidence_mode":"ocr_dom_cv_text_only",
         "image_payloads_sent_to_nim":False,"text_only_request_count":len(REQUEST_LOG)},indent=2),flush=True)
     if not identity_ok:
-        raise RuntimeError("Returned NIM model identity did not match the requested model/approved alias.")
+        raise RuntimeError("NIM model identity, text-only privacy, or per-replicate factor evidence bridge delivery verification failed.")
 if __name__=="__main__": raise SystemExit(main())
