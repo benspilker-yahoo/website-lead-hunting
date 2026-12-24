@@ -13,15 +13,17 @@ scorer.
 - New factor predictions are produced only for assessed factors with recognized
   severities. Uncertain, missing, or not-applicable factors are withheld, never
   converted to zero.
-- Comparison is paired by site and replicate number. Per-factor exact agreement,
-  mean absolute point error, and signed error are reported.
+- Comparison is paired by site and replicate number. The current workflow reports
+  factor-level exact agreement, mean absolute point error, and signed error for the
+  current site's replicates only.
 - Before comparing a factor, the tool checks whether its historical point values
   are represented by the pinned v25 severity map. Out-of-map targets are flagged
   and excluded, never remapped to a convenient severity or forced into agreement.
   This is important for factors whose historical point scale differs from v25.
-- A deterministic 25% site-held-out partition is reported. No site can appear in
-  both reference and held-out partitions. No fitted model is trained; held-out
-  statistics are descriptive and cannot certify a change as generalizable.
+- A deterministic 25% site-held-out partition is recorded for future multi-site
+  calibration. The single-site workflow does not claim held-out performance. A
+  batch of independently assessed held-out sites is required before generalization
+  can be measured.
 - Historical score aggregation is preserved as metadata. The tool never replaces
   highest-valid-replicate policies with an arithmetic mean.
 
@@ -43,7 +45,10 @@ The report exposes these mapping-compatibility gaps explicitly.
 
 ## Run
 
-The assessment workflow invokes the comparison after generating report.json:
+The assessment workflow invokes the comparison after generating report.json. It
+compares only that assessment's replicates with its matching historical record;
+the 122-site dataset is the historical reference base, not 122 newly assessed
+sites:
 
     python tools/historical_factor_calibration.py \
       --ledger data/historical-factor-ledger-v1.jsonl \
