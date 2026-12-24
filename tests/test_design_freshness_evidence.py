@@ -61,6 +61,38 @@ class DesignFreshnessEvidenceTests(unittest.TestCase):
         self.assertIn("40px", evidence)
         self.assertEqual(result["assessment"], "not_scored")
 
+
+    def test_profiles_six_design_dimensions_with_measured_css_details(self):
+        desktop = sample_snapshot()
+        desktop["headings"][0].update({"fontWeight": "700", "letterSpacing": "-1px", "textTransform": "none"})
+        desktop["text_blocks"][0].update({"fontWeight": "400", "letterSpacing": "0px"})
+        desktop["sections"][0]["computedStyle"] = {
+            "display": "grid", "gap": "24px", "padding": "32px",
+            "backgroundImage": "linear-gradient(rgb(0,0,0), rgb(255,255,255))",
+            "borderRadius": "12px", "boxShadow": "0px 2px 8px rgba(0,0,0,.1)"
+        }
+        desktop["links"][0]["computedStyle"] = {
+            "display": "flex", "position": "static", "padding": "12px 18px",
+            "borderRadius": "8px", "backgroundColor": "rgb(20,20,20)"
+        }
+        result = collect_design_freshness_evidence({"desktop": desktop})
+        profile = result["by_viewport"]["desktop"]["measured_style_profile"]
+        self.assertEqual(profile["layout_technique_counts"]["css_grid_elements"], 1)
+        self.assertEqual(profile["layout_technique_counts"]["flex_elements"], 1)
+        self.assertEqual(profile["background_treatment_counts"]["gradient_backgrounds"], 1)
+        self.assertGreater(profile["spacing_value_sample_count"], 0)
+        self.assertIn("fontWeight", profile["groups"]["headings"])
+        self.assertIn("borderRadius", profile["groups"]["sections"])
+        self.assertIn("interpretation_guard", profile)
+
+    def test_style_inventory_is_descriptive_not_a_freshness_verdict(self):
+        result = collect_design_freshness_evidence(
+            {"desktop": sample_snapshot(), "mobile": sample_snapshot(390, 390)}
+        )
+        self.assertEqual(result["assessment"], "not_scored")
+        self.assertEqual(result["calibration"]["status"], "not_calibrated")
+        self.assertIn("six independent", result["limits"])
+
     def test_missing_dom_evidence_stays_insufficient(self):
         result = collect_design_freshness_evidence({})
         self.assertEqual(result["status"], "insufficient_evidence")
