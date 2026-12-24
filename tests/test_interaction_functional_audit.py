@@ -88,5 +88,13 @@ class FunctionalInteractionSafetyTests(unittest.TestCase):
         self.assertFalse(safe_disclosure_control("button", None, False, "button", "false", "menu", "Delete account"))
 
 
+    def test_anchor_click_audit_uses_bounded_timeout_retries_and_preserves_attempt_history(self):
+        source = (Path(__file__).resolve().parents[1] / "tools" / "interaction_functional_audit.py").read_text(encoding="utf-8")
+        self.assertIn("for attempt in range(1, 4):", source)
+        self.assertIn('"attempt_count": len(attempt_history)', source)
+        self.assertIn('"attempt_history": attempt_history', source)
+        self.assertIn('if final_status in {"click_navigation_verified", "click_did_not_reach_expected_destination"}:', source)
+
+
 if __name__ == "__main__":
     unittest.main()
