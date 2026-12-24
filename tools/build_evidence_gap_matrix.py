@@ -141,7 +141,7 @@ def main():
     evidence=read_json(root/"evidence-full.json")
     report=read_json(root/"report.json")
     matrix=build_matrix(parity,evidence,report)
-    (root/"evidence-gap-matrix.json").write_text(json.dumps(matrix,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
+    (root/"evidence-gap-matrix.json").write_text(json.dumps(matrix,indent=2,ensure_ascii=False)+chr(10),encoding="utf-8")
     summary_path = root/"summary.md"
     if summary_path.is_file():
         summary = summary_path.read_text(encoding="utf-8")
