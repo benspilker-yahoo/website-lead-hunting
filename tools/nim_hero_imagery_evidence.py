@@ -52,7 +52,9 @@ def _ocr_crop(image: Image.Image) -> dict:
 
 def _caption_regions(image: Image.Image):
     regions = [("whole", image)]
-    if image.width >= 700 and image.width / max(1, image.height) >= 2.2:
+    # Compare overlapping panels for wide and landscape hero regions. The overlap
+    # helps distinguish a coherent single subject from unrelated banner panels.
+    if image.width >= 700 and image.width / max(1, image.height) >= 1.5:
         regions.extend([
             ("left_panel", image.crop((0, 0, min(image.width, int(image.width * .62)), image.height))),
             ("right_panel", image.crop((max(0, int(image.width * .38)), 0, image.width, image.height))),
