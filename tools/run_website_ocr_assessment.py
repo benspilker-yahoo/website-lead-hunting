@@ -533,29 +533,19 @@ def main():
         if nav_style.get("nav_link_count",0)>=3:
             cue_answers["dated_nav_buttons"]="no"
             cue_evidence["dated_nav_buttons"]="Computed navigation controls are plain links with no rounded pill, bevel, glossy shadow, or raised button treatment."
-        # Normalize design answers when two independent, measured legacy patterns
-        # are present across the header/navigation and repeated content sections.
-        measured_style=(derived_signals.get("measured_design_style") or {}).get("by_viewport") or {}
-        for viewport_name,suffix in (("desktop","desktop"),("mobile","mobile")):
-            style=measured_style.get(viewport_name) or {}
-            nav_count=int(style.get("plain_unstyled_nav_link_count") or 0)
-            nav_ratio=float(style.get("plain_unstyled_nav_ratio") or 0)
-            section_count=int(style.get("unstyled_section_count") or 0)
-            section_ratio=float(style.get("unstyled_section_ratio") or 0)
-            nav_yes=nav_count>=4 and nav_ratio>=0.8
-            sections_yes=section_count>=3 and section_ratio>=0.7
-            if nav_yes:
-                cue_id="legacy_navigation_controls_"+suffix
-                cue_answers[cue_id]="yes"
-                cue_evidence[cue_id]=f"Measured {nav_count} of {style.get('nav_link_count')} navigation links ({nav_ratio:.0%}) have transparent backgrounds, no border/shadow/radius, and zero padding in {viewport_name}."
-            if sections_yes:
-                cue_id="legacy_section_presentation_"+suffix
-                cue_answers[cue_id]="yes"
-                cue_evidence[cue_id]=f"Measured {section_count} of {style.get('section_count')} content section containers ({section_ratio:.0%}) have transparent backgrounds and no border/shadow/radius or component padding in {viewport_name}."
-            if nav_yes and sections_yes:
-                cue_id="overall_visual_age_"+suffix
-                cue_answers[cue_id]="yes"
-                cue_evidence[cue_id]=f"Two independent structural patterns recur across header/navigation and main content/services in {viewport_name}: {nav_count} plain navigation links and {section_count} unstyled content sections."
+        # Preserve measured style observations as context, but do not automatically
+        # label plain navigation or unstyled sections as dated. Minimal design can
+        # be intentional; the text evaluator must assess the combination in context.
+        response["design_freshness_style_crosscheck"] = {
+            viewport_name: {
+                "navigation_links": int((measured_style.get(viewport_name) or {}).get("nav_link_count") or 0),
+                "plain_navigation_links": int((measured_style.get(viewport_name) or {}).get("plain_unstyled_nav_link_count") or 0),
+                "sections": int((measured_style.get(viewport_name) or {}).get("section_count") or 0),
+                "unstyled_sections": int((measured_style.get(viewport_name) or {}).get("unstyled_section_count") or 0),
+                "interpretation": "Neutral structural measurements; not an automatic dated-design finding."
+            }
+            for viewport_name in ("desktop", "mobile")
+        }
         # Detect the legacy non-semantic navigation row as well as <nav> elements.
         mobile_width=int((mobile_snapshot.get("viewport") or {}).get("width") or 0)
         mobile_anchor_rows={}
