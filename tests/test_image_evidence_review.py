@@ -24,6 +24,19 @@ class ImageEvidenceReviewTests(unittest.TestCase):
         self.assertFalse(result["scoring"]["factor_severities_assigned"])
         self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"], "service_context_alignment_detected")
 
+    def test_cover_cropping_is_not_mislabeled_as_geometric_distortion(self):
+        asset = {"asset_id": "crop", "alt": "project photo",
+                 "natural_dimensions_px": {"width": 400, "height": 200},
+                 "rendered_dimensions_px": {"width": 300, "height": 300},
+                 "upscale_ratio": {"width": 0.75, "height": 1.5},
+                 "object_fit": "cover",
+                 "technical_quality_screening": {"laplacian_variance_sharpness_proxy": 20}}
+        result = build_image_evidence_review({}, {"assets": [asset]})
+        criteria = result["image_quality"]["assets"][0]["technical_criteria"]
+        self.assertEqual(criteria["aspect_ratio_assessment"], "cropping_expected_not_distortion")
+        self.assertEqual(criteria["object_fit"], "cover")
+        self.assertIsNone(result["image_quality"]["assets"][0]["factor_severity"])
+
     def test_image_quality_flags_are_descriptive_not_scored(self):
         asset = {"asset_id": "abc", "alt": "service photo", "local_file": "assets/a.jpg",
                  "natural_dimensions_px": {"width": 200, "height": 100},
