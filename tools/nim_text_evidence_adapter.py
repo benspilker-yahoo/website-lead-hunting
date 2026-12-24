@@ -702,7 +702,7 @@ def _cue_prompt() -> str:
         "with coordinates/confidence, local CV measurements, and browser DOM ground truth. "
         "Use the exact production cue IDs and question meanings. For each cue answer yes, no, or not_visible. "
         "A no requires evidence that the relevant feature was measured/visible and absent. Use not_visible if the screenshots and structured evidence "
-        "cannot establish the requested visual fact. Photo relevance, subject matter, visual polish and semantic image quality are not assessable from text evidence; use not_visible rather than guessing. Assess measurable typography, geometry, spacing and CV descriptors only. Do not infer details beyond visible evidence. "
+        "cannot establish the requested visual fact. Do not infer image subjects from filenames or alt text and do not claim direct pixel inspection. Locally generated semantic captions in factor_evidence_bridge may support cautious business/service relevance analysis as fallible observations, not ground truth. Aesthetic polish remains unassessable from captions and technical proxies alone. Assess measurable typography, geometry, spacing and CV descriptors only. Do not infer details beyond supplied evidence. "
         "text alone; use the corresponding numeric/DOM evidence and state its limits. Human labels are excluded. "
         "DESIGN FRESHNESS GUARDRAILS: answer from measured CSS and page structure when those measurements establish the cue; "
         "do not default to not_visible merely because screenshots are absent. Evaluate font family/size/weight hierarchy, "
