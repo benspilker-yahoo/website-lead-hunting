@@ -7,6 +7,26 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         return {name: {"state": "assessed", "severity": "none", "evidence": "No issues found."}
                 for name in REQUIRED_FACTORS}
 
+    def test_functional_audit_enriches_but_does_not_overwrite_nim_interaction_severity(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        replicate["factors"]["interactions"] = {
+            "state": "assessed", "severity": "minor",
+            "evidence": "One isolated low-impact navigation failure."
+        }
+        functional = {
+            "state": "uncertain", "severity": None,
+            "evidence": "Observed: 3 successes, 1 verified failure, 2 inconclusive timeouts.",
+            "functional_outcomes": {"verified_success_count": 3, "verified_failure_count": 1,
+                                    "inconclusive_timeout_count": 2}
+        }
+        apply_evidence_gates([replicate], {}, functional)
+        interaction = replicate["factors"]["interactions"]
+        self.assertEqual(interaction["state"], "assessed")
+        self.assertEqual(interaction["severity"], "minor")
+        self.assertEqual(interaction["functional_evidence"]["verified_failure_count"], 1)
+        self.assertIn("One isolated low-impact", interaction["evidence"])
+        self.assertIn("3 successes", interaction["evidence"])
+
     def test_clean_design_is_uncertain_without_affirmative_calibrated_evidence(self):
         replicate = {"replicate": 1, "factors": self.factors(), "cue_answers": {},
                      "cue_evidence": {}}
