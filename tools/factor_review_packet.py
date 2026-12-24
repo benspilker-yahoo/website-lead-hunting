@@ -4,9 +4,10 @@ from __future__ import annotations
 from copy import deepcopy
 
 
-def build_interaction_evidence(dom_snapshots: dict) -> dict:
+def build_interaction_evidence(dom_snapshots: dict, functional_evidence: dict | None = None) -> dict:
     """A non-activating inventory can establish presence, never successful behavior."""
     dom_snapshots = dom_snapshots or {}
+    functional_evidence = functional_evidence or {}
     by_viewport = {}
     for viewport in ("desktop", "mobile"):
         snapshot = dom_snapshots.get(viewport) or {}
@@ -39,7 +40,8 @@ def build_interaction_evidence(dom_snapshots: dict) -> dict:
             ),
             "control_count_by_viewport": counts,
             "control_inventory": by_viewport,
-            "functional_behavior_tested": False,
+            "functional_behavior_tested": bool(functional_evidence.get("tested_outcome_count")),
+            "functional_outcomes": deepcopy(functional_evidence),
             "not_applicable_eligible": False,
         }
     return {
@@ -49,8 +51,9 @@ def build_interaction_evidence(dom_snapshots: dict) -> dict:
         "evidence": "No relevant links, buttons, inputs, textareas, selects, or summary controls were found in either viewport.",
         "control_count_by_viewport": counts,
         "control_inventory": by_viewport,
-        "functional_behavior_tested": False,
-        "not_applicable_eligible": True,
+        "functional_behavior_tested": bool(functional_evidence.get("tested_outcome_count")),
+        "functional_outcomes": deepcopy(functional_evidence),
+        "not_applicable_eligible": not bool(functional_evidence.get("tested_outcome_count")),
     }
 
 
@@ -61,26 +64,29 @@ def build_factor_review_packet(local_image_asset_evidence: dict,
                                image_evidence_review: dict | None = None) -> dict:
     """Package evidence references for human labels; never infer severity."""
     assets = (local_image_asset_evidence or {}).get("assets") or []
+    review_assets = ((image_evidence_review or {}).get("image_quality") or {}).get("assets") or []
+    review_by_id = {str(item.get("asset_id")): item for item in review_assets if item.get("asset_id") is not None}
     image_reviews = []
     for asset in assets:
+        asset_id = str(asset.get("asset_id") or "")
+        reviewed = review_by_id.get(asset_id)
         rendered = asset.get("rendered_dimensions_px") or {}
         width, height = int(rendered.get("width") or 0), int(rendered.get("height") or 0)
-        alt = str(asset.get("alt") or "").strip()
-        # Small unlabeled utility glyphs are retained in the evidence but not
-        # treated as content-image quality examples.
-        eligible = width >= 80 and height >= 80
+        eligible = bool(reviewed and reviewed.get("review_eligible") is True)
         image_reviews.append({
             "evidence_id": "image_quality:" + str(asset.get("asset_id") or asset.get("sha256", "")[:16]),
             "asset_id": asset.get("asset_id"),
             "sha256": asset.get("sha256"),
             "local_file": asset.get("local_file"),
             "review_eligible": eligible,
-            "exclusion_reason": None if eligible else "small_rendered_utility_or_decorative_asset",
-            "alt_text": alt,
+            "role": (reviewed or {}).get("role"),
+            "exclusion_reason": (reviewed or {}).get("exclusion_reason") if reviewed else "missing_from_canonical_image_evidence_review",
+            "alt_text": asset.get("alt") or "",
             "original_dimensions_px": deepcopy(asset.get("natural_dimensions_px") or {}),
             "rendered_dimensions_px": {"width": width, "height": height},
             "upscale_ratio": deepcopy(asset.get("upscale_ratio") or {}),
             "technical_quality_screening": deepcopy(asset.get("technical_quality_screening") or {}),
+            "technical_criteria": deepcopy((reviewed or {}).get("technical_criteria") or {}),
             "semantic_subject_evidence": deepcopy(asset.get("semantic_subject_evidence") or {}),
             "aesthetic_screening": deepcopy(asset.get("aesthetic_screening") or {}),
             "required_human_review": [
@@ -89,6 +95,18 @@ def build_factor_review_packet(local_image_asset_evidence: dict,
                 "aesthetic_quality_separately",
             ],
         })
+    canonical_ids = set(review_by_id)
+    local_ids = {str(item.get("asset_id")) for item in assets if item.get("asset_id") is not None}
+    eligibility_reconciliation = {
+        "status": "reconciled" if canonical_ids == local_ids else "mismatch",
+        "canonical_asset_count": len(review_assets),
+        "local_asset_count": len(assets),
+        "missing_from_canonical_review": sorted(local_ids - canonical_ids),
+        "missing_from_local_inventory": sorted(canonical_ids - local_ids),
+        "eligible_asset_ids": sorted(item["asset_id"] for item in image_reviews if item["review_eligible"]),
+        "ineligible_asset_ids": sorted(item["asset_id"] for item in image_reviews if not item["review_eligible"]),
+        "single_source_of_truth": "image_evidence_review.image_quality.assets.review_eligible",
+    }
 
     design = design_freshness_evidence or {}
     dimensions = {}
@@ -120,7 +138,8 @@ def build_factor_review_packet(local_image_asset_evidence: dict,
             "candidate_asset_count": len(image_reviews),
             "human_review_eligible_asset_count": sum(1 for item in image_reviews if item["review_eligible"]),
             "assets": image_reviews,
-            "note": "Full-resolution local measurements are screening proxies. Review technical quality separately from relevance and aesthetics.",
+            "eligibility_reconciliation": eligibility_reconciliation,
+            "note": "Eligibility is copied from image_evidence_review; missing canonical rows fail closed. Review technical quality separately from relevance and aesthetics.",
         },
         "design_freshness": {
             "dimension_count": len(dimensions),
