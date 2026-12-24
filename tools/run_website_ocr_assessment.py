@@ -411,7 +411,19 @@ def main():
         candidate.get("location") or TARGET["location"])
     packet["local_image_asset_evidence"]=local_asset_evidence
     from image_evidence_review import build_image_evidence_review
-    image_evidence_review=build_image_evidence_review(hero_visual_evidence,local_asset_evidence)
+    dom_context=packet.get("browser_dom_ground_truth") or {}
+    service_terms=[]
+    for viewport_name in ("desktop","mobile"):
+        snapshot=dom_context.get(viewport_name) or {}
+        service_terms.extend(str(x.get("text") or "").strip() for x in snapshot.get("headings") or []
+                             if str(x.get("text") or "").strip())
+        service_terms.extend(str(x.get("text") or "").strip() for x in snapshot.get("links") or []
+                             if str(x.get("text") or "").strip())
+    business_context={"business_name":candidate.get("business_name") or TARGET["business"],
+                      "location":candidate.get("location") or TARGET["location"],
+                      "service_terms":list(dict.fromkeys(service_terms))}
+    image_evidence_review=build_image_evidence_review(
+        hero_visual_evidence,local_asset_evidence,business_context=business_context)
     packet["image_evidence_review"]=image_evidence_review
     derived_signals["image_evidence_review"]=image_evidence_review
     # Run the bounded safe interaction audit before NIM so the text-only
