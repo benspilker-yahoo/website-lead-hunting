@@ -86,3 +86,12 @@ python tools/website_factor_calibration.py \
 The tool defaults to 20 distinct sites per factor, at least 5 examples in each observed severity class, two independent reviewers per item, reviewer unanimity of 0.80, exact model agreement of 0.75, adjacent agreement of 0.90, and false-clean rate no greater than 0.05. These are proposed gates requiring human approval. A candidate-ready report is not production certification and never modifies factor weights, evidence gates, or score eligibility.
 
 The Lawson run-19 artifact showed heading/text geometry but no semantic section elements. The design-freshness collector now derives a heading/body hierarchy sample from available measurements and reports vertical content-region proxies separately from actual semantic sections. These remain descriptive evidence, not design-age judgments.
+
+
+## Fixed-factors-v25 scoring adapter
+
+The reusable runner now delegates score arithmetic, severity points, factor treatment, score caps, evidence bonuses/floors, and High/Medium/Pass classification to the pinned `visual_factor_scoring.normalize_and_score` implementation at commit `cfffb542507a760ae525ee70949b50b8bdbd96c9`. The OCR/DOM path supplies factor assessments and the source-backed audit evidence; it does not redefine the scoring weights.
+
+The OCR/DOM evidence gate remains in front of the scorer. Missing or uncertain required factors withhold the score. An explicitly not-applicable interactions factor may contribute zero only when the audit confirms there are no safe controls to test, matching the v25 contract. Broken images can never be not-applicable. The runner reports the original score contributions and v25 adjustments for auditability.
+
+This is a scoring-contract integration, not yet proof of vision-model parity. The result remains provisional until paired OCR/DOM versus vision-capable reference assessments are collected and validated on held-out sites. The nine-site cohort remains paused; no factor weights or thresholds were tuned to manufacture agreement.
