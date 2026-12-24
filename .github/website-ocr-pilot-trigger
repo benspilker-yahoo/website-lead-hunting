@@ -29,3 +29,4 @@ Creative Stone and Woodwork single-site benchmark; three independent OCR/NIM rep
 
 Retry after compile/test fixes: runner documents design freshness collector as uncalibrated; capture invocation test follows transport-selected capture_url. Creative Stone single-site only; three replicates; no cohort.
 retry_after_empty_hero_crop_guard=2026-12-24T15:25Z
+syntax_fix_rerun_creative_stone_single_site_three_replicates=2026-12-24T16:10Z
