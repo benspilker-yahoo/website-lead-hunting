@@ -367,8 +367,6 @@ def main():
         packet.get("capture_metadata") or {})
     from factor_review_packet import build_factor_review_packet, build_interaction_evidence
     interaction_evidence=build_interaction_evidence(packet.get("browser_dom_ground_truth") or {})
-    factor_review_packet=build_factor_review_packet(
-        {}, design_freshness_evidence, list(VIEWS))
     packet["design_freshness_evidence"]=design_freshness_evidence
     derived_signals["design_freshness_evidence"]=design_freshness_evidence
     hero_visual_evidence=hero_imagery_evidence.collect_hero_visual_evidence(
