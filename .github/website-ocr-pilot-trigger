@@ -22,3 +22,5 @@ Regression fixture updated to provide explicit clean readability evidence when i
 Readability severity now requires explicit named section tags for moderate recurrence and primary-content impact tags for severe; duplicate desktop/mobile footer crops cannot inflate severity. Validate updated regression suite.
 
 Ensure site-held-out calibration analyzer and its updated rubric are committed; run validation after adding the missing calibration tool/doc blobs.
+
+Updated NIM readability instructions to emit the exact named section/impact tags consumed by the deterministic severity reconciler.
