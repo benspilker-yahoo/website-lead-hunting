@@ -21,6 +21,9 @@ class HttpTlsHealthTests(unittest.TestCase):
     def test_transient_failure_is_unverified(self):
         result = classify_transport_results(probe(True, final_scheme="http"), probe(False, "timeout", False))
         self.assertEqual(result["status"], "transport_unverified")
+    def test_repeated_timeout_is_not_proof_of_http_only(self):
+        result = classify_transport_results(probe(True, final_scheme="http"), probe(False, "timeout", True))
+        self.assertEqual(result["status"], "transport_unverified")
     def test_https_redirect_downgrade_is_explicit(self):
         result = classify_transport_results(probe(True, final_scheme="http"), probe(True, final_scheme="http"))
         self.assertEqual(result["status"], "https_downgraded_to_http")

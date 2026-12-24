@@ -86,7 +86,8 @@ def classify_transport_results(http: dict, https: dict) -> dict:
         status = "https_downgraded_to_http" if https.get("final_scheme") == "http" else "https_reachable"
     elif https.get("stable_failure") and any(x in tls for x in https.get("failure_categories_observed", [])):
         status = "tls_error"
-    elif http.get("reachable") and https.get("stable_failure"):
+    elif (http.get("reachable") and https.get("stable_failure") and
+          set(https.get("failure_categories_observed", [])).issubset({"connection_refused", "connection_reset"})):
         status = "http_only_https_unavailable"
     else:
         status = "transport_unverified"
