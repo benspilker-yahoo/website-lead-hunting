@@ -129,7 +129,7 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 ).get("status") == "sufficient"
                 or cue_modern.get("status") == "sufficient"
             )
-            if severity == "none" and not (calibrated and affirmative_modern):
+            if severity == "none" and not affirmative_modern:
                 _uncertain(
                     design, "no_affirmative_modern_design_evidence",
                     "A clean design-freshness result requires affirmative, calibrated modern-design evidence across independent areas. Absence of positive dated-design cues is not proof of a current design.",
