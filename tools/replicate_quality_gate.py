@@ -1,0 +1,161 @@
+"""Replicate aggregation and conditional quality retries for website assessments."""
+from __future__ import annotations
+
+import math
+
+SEVERITY_ORDER = {"none": 0, "minor": 1, "moderate": 2, "severe": 3}
+SEVERITY_NAME = {value: key for key, value in SEVERITY_ORDER.items()}
+
+
+def _factor_map(replicate):
+    return replicate.get("factors") or {}
+
+
+def _valid(factor):
+    if not isinstance(factor, dict):
+        return False
+    if factor.get("state") == "not_applicable":
+        return True
+    return factor.get("state") == "assessed" and str(factor.get("severity") or "").casefold() in SEVERITY_ORDER
+
+
+def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=False):
+    """Identify factor-level disagreement or isolated missing results worth one retry.
+
+    A repeated evidence gap across at least two baseline replicates is treated as
+    systematic, not as a reason to spend another model call on unchanged evidence.
+    """
+    baseline = list(replicates[:baseline_count])
+    names = sorted({name for item in baseline for name in _factor_map(item)})
+    diagnostics = {}
+    retry_focus = []
+    for name in names:
+        entries = [(item.get("replicate"), _factor_map(item).get(name)) for item in baseline]
+        valid = [(rid, factor) for rid, factor in entries if _valid(factor)]
+        missing = len(entries) - len(valid)
+        values = [SEVERITY_ORDER[str(factor.get("severity")).casefold()]
+                  for _, factor in valid if factor.get("state") == "assessed"]
+        spread = max(values) - min(values) if len(values) >= 2 else 0
+        reasons = []
+        if missing == 1 and len(valid) >= 2:
+            reasons.append("one_replicate_missing_factor_evidence")
+        if missing == 0 and len(values) == len(entries) and spread >= 2:
+            reasons.append("factor_severity_spread_at_least_two_levels")
+        if reasons and not retry_attempted and baseline_count >= 3:
+            retry_focus.append(name)
+        if missing >= 2:
+            status = "systematic_evidence_gap"
+        elif reasons and retry_attempted:
+            status = "retry_completed_review_variation"
+        elif reasons:
+            status = "retry_queued"
+        elif missing:
+            status = "insufficient_replicate_evidence"
+        elif spread:
+            status = "normal_variation"
+        else:
+            status = "consistent"
+        diagnostics[name] = {
+            "status": status,
+            "baseline_replicates": len(entries),
+            "valid_replicates": len(valid),
+            "missing_replicates": missing,
+            "severity_values": [factor.get("severity") for _, factor in valid],
+            "severity_spread_levels": spread,
+            "retry_reasons": reasons,
+            "retry_attempted": bool(retry_attempted and reasons),
+        }
+    return {
+        "version": "replicate-quality-gate-v1",
+        "baseline_replicates": len(baseline),
+        "maximum_additional_replicates": 1,
+        "retry_attempted": bool(retry_attempted),
+        "retry_focus_factors": retry_focus,
+        "retry_queued": bool(retry_focus and not retry_attempted),
+        "factor_diagnostics": diagnostics,
+        "policy": {
+            "normal_variation": "A severity spread of zero or one ordered level is accepted without retry.",
+            "retry_trigger": "Queue one additional assessment when exactly one baseline replicate lacks a factor result, or when all baseline results are present and severity spread is at least two ordered levels.",
+            "systematic_gap": "If two or more baseline replicates lack the same factor evidence, do not retry the unchanged evidence packet; record a systematic evidence gap.",
+            "retry_limit": "At most one additional assessment per site run.",
+            "score_gate": "Variation alone never blocks scoring. Required factors need at least the baseline replicate count of valid observations after any retry.",
+        },
+    }
+
+
+def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factors=None):
+    """Average ordered factor severities; retain raw replicate evidence unchanged.
+
+    The optional fourth assessment contributes only to factors that triggered the
+    retry. Ties round toward the more severe category to avoid optimistic rounding.
+    """
+    retry_focus = set(retry_focus_factors or [])
+    baseline = list(replicates[:baseline_count])
+    retry_items = list(replicates[baseline_count:])
+    names = sorted({name for item in replicates for name in _factor_map(item)})
+    factors = {}
+    means = {}
+    for name in names:
+        selected = list(baseline)
+        if name in retry_focus:
+            selected += retry_items[:1]
+        observations = [(item.get("replicate"), _factor_map(item).get(name)) for item in selected]
+        valid = [(rid, factor) for rid, factor in observations if _valid(factor)]
+        assessed = [(rid, factor) for rid, factor in valid if factor.get("state") == "assessed"]
+        na = [(rid, factor) for rid, factor in valid if factor.get("state") == "not_applicable"]
+        values = [SEVERITY_ORDER[str(factor.get("severity")).casefold()] for _, factor in assessed]
+        if len(assessed) >= baseline_count:
+            mean_value = sum(values) / len(values)
+            # Half values round up (toward greater severity).
+            aggregate_index = int(math.ceil(mean_value - 1e-12))
+            aggregate_severity = SEVERITY_NAME[aggregate_index]
+            evidence_parts = []
+            for rid, factor in assessed:
+                note = str(factor.get("evidence") or "").strip()
+                if note and note not in evidence_parts:
+                    evidence_parts.append("R" + str(rid) + ": " + note)
+            factors[name] = {
+                "state": "assessed",
+                "severity": aggregate_severity,
+                "source": "replicate_mean",
+                "evidence": "Factor severity mean across " + str(len(assessed)) + " valid replicates (ordered severity index mean " +
+                    str(round(mean_value, 3)) + "; range " + str(min(values)) + "–" + str(max(values)) +
+                    "). " + " | ".join(evidence_parts)[:5000],
+                "replicate_aggregation": {
+                    "valid_replicates": [rid for rid, _ in assessed],
+                    "severity_values": [factor.get("severity") for _, factor in assessed],
+                    "severity_index_mean": round(mean_value, 3),
+                    "severity_index_range": [min(values), max(values)],
+                    "aggregate_severity": aggregate_severity,
+                    "rounding": "ties round toward greater severity",
+                },
+            }
+            means[name] = factors[name]["replicate_aggregation"]
+        elif len(na) >= baseline_count and not assessed:
+            factors[name] = {
+                "state": "not_applicable", "severity": None, "source": "replicate_consensus",
+                "evidence": "All required baseline replicates independently confirmed this factor is not applicable.",
+            }
+            means[name] = {"valid_replicates": [rid for rid, _ in na], "not_applicable": True}
+        else:
+            factors[name] = {
+                "state": "uncertain", "severity": None, "source": "replicate_quality_gate",
+                "evidence": "Insufficient valid replicate evidence: " + str(len(assessed)) + "/" +
+                    str(baseline_count) + " required factor observations. Missing or uncertain evidence was not treated as clean.",
+                "replicate_aggregation": {
+                    "valid_replicates": [rid for rid, _ in assessed],
+                    "required_valid_replicates": baseline_count,
+                    "missing_replicates": [rid for rid, factor in observations if not _valid(factor)],
+                },
+            }
+            means[name] = factors[name]["replicate_aggregation"]
+    return {
+        "replicate": "aggregate",
+        "factors": factors,
+        "factor_severities": {name: factor.get("severity") for name, factor in factors.items()},
+        "factor_means": means,
+        "replicates_included": [item.get("replicate") for item in baseline],
+        "retry_replicates_included_for": sorted(retry_focus),
+        "evidence_mode": "ocr_dom_cv_text_only",
+        "image_payloads_sent_to_nim": False,
+    }
