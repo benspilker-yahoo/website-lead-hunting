@@ -97,6 +97,51 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
             route_results.append({"name": item["name"], "href": target,
                 "reachable": False, "error_type": type(exc).__name__,
                 "verification": "same_origin_get_probe_not_click"})
+    # Activate a bounded set of low-risk, same-origin navigation anchors. This
+    # exercises the actual browser click path (including JS handlers) without
+    # submitting forms or touching external, destructive, purchase, or account actions.
+    click_results = []
+    click_seen = set()
+    for item in inventory:
+        if item.get("tag") != "a" or item.get("download") or item.get("target") == "_blank":
+            continue
+        name = str(item.get("name") or "")
+        if UNSAFE_WORDS.search(name):
+            continue
+        raw_href = str(item.get("href") or "")
+        target = safe_same_origin_target(url, raw_href)
+        if not target or target in click_seen or target.rstrip("/") == url.rstrip("/"):
+            continue
+        click_seen.add(target)
+        if len(click_results) >= 8:
+            break
+        try:
+            # Restore a known page before each test so one SPA or navigation
+            # cannot contaminate the next control's result.
+            page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+            anchor_index = page.locator("a").evaluate_all(
+                "(els, href) => els.findIndex(e => e.getAttribute('href') === href)", raw_href)
+            if anchor_index < 0:
+                click_results.append({"name": name, "href": target,
+                    "status": "control_not_found_after_reload"})
+                continue
+            anchor = page.locator("a").nth(anchor_index)
+            anchor.click(timeout=2500)
+            page.wait_for_timeout(400)
+            actual = page.url
+            actual_parts, expected_parts = urlsplit(actual), urlsplit(target)
+            navigated = (actual_parts.scheme in {"http", "https"}
+                and actual_parts.netloc.casefold() == expected_parts.netloc.casefold()
+                and actual_parts.path.rstrip("/") == expected_parts.path.rstrip("/")
+                and actual_parts.query == expected_parts.query)
+            click_results.append({"name": name, "href": target, "actual_url": actual[:400],
+                "status": "click_navigation_verified" if navigated else "click_did_not_reach_expected_destination",
+                "verification": "browser_anchor_click_same_origin"})
+        except Exception as exc:
+            click_results.append({"name": name, "href": target,
+                "status": "click_test_error", "error_type": type(exc).__name__})
+    # Restore the base URL before checking reversible disclosure controls.
+    page.goto(url, wait_until="domcontentloaded", timeout=timeout)
     toggles = []
     locators = page.locator('button[aria-expanded][aria-controls], [role="button"][aria-expanded][aria-controls], details > summary')
     count = min(locators.count(), 40)
@@ -136,7 +181,7 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
         "viewport": {"name": name, "width": width, "height": height},
         "initial_http_status": initial.status if initial else None,
         "control_inventory_count": len(inventory),
-        "same_origin_route_probes": route_results,
+        "same_origin_route_probes": route_results,\n        "same_origin_click_tests": click_results,\n        "same_origin_click_test_count": len(click_results),\n        "same_origin_click_success_count": sum(1 for x in click_results if x.get("status") == "click_navigation_verified"),
         "route_probe_count": tested_routes,
         "route_probe_success_count": successful_routes,
         "disclosure_toggle_tests": toggles,
@@ -168,7 +213,7 @@ def run_audit(url: str, timeout: int = 45000) -> dict:
         "mode": "desktop_mobile_same_origin_get_and_reversible_disclosure_checks",
         "actions_performed": ["page load", "same-origin HTTP GET route probes",
                               "reversible aria-expanded/details disclosure checks"],
-        "controls_activated": toggle_count > 0,
+        "controls_activated": toggle_count > 0 or any(v.get("same_origin_click_success_count", 0) > 0 for v in views),
         "forms_submitted": False,
         "destructive_actions_attempted": False,
         "viewports": views,
@@ -182,7 +227,7 @@ def run_audit(url: str, timeout: int = 45000) -> dict:
             "factor_severity_assigned": False,
             "unverified_controls_remain": True,
         },
-        "interpretation_limit": "GET route probes verify same-origin destination responses, not click handlers. Reversible disclosure checks verify only the tested toggle state. Forms, external links, submit buttons, payments, destructive actions and ambiguous controls are not activated; this artifact does not assign interaction severity.",
+        "interpretation_limit": "GET route probes verify destination responses, while bounded same-origin anchor click tests verify actual browser navigation for the specific tested links. Reversible disclosure checks verify only tested toggle state. Forms, external links, submit buttons, payments, destructive actions and ambiguous controls are not activated; untested controls remain unverified and this artifact does not assign interaction severity.",
     }
 
 
