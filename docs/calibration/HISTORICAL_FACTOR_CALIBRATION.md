@@ -48,7 +48,8 @@ The report exposes these mapping-compatibility gaps explicitly.
 The assessment workflow invokes the comparison after generating report.json. It
 compares only that assessment's replicates with its matching historical record;
 the 122-site dataset is the historical reference base, not 122 newly assessed
-sites:
+sites. Cross-site held-out metrics require multiple paired assessment reports and
+are intentionally not inferred from a single Lawson report:
 
     python tools/historical_factor_calibration.py \
       --ledger data/historical-factor-ledger-v1.jsonl \
