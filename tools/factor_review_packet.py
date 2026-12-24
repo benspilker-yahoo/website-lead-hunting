@@ -108,8 +108,8 @@ def build_factor_review_packet(local_image_asset_evidence: dict,
         "local_asset_count": len(assets),
         "missing_from_canonical_review": sorted(local_ids - canonical_ids),
         "missing_from_local_inventory": sorted(canonical_ids - local_ids),
-        "eligible_asset_ids": sorted(item["asset_id"] for item in image_reviews if item["review_eligible"]),
-        "ineligible_asset_ids": sorted(item["asset_id"] for item in image_reviews if not item["review_eligible"]),
+        "eligible_asset_ids": sorted(str(item["asset_id"]) for item in image_reviews if item["review_eligible"] and item.get("asset_id") is not None),
+        "ineligible_asset_ids": sorted(str(item["asset_id"]) for item in image_reviews if not item["review_eligible"] and item.get("asset_id") is not None),
         "single_source_of_truth": "image_evidence_review.image_quality.assets.review_eligible",
     }
 
