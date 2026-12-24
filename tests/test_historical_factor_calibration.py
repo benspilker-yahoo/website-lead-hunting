@@ -1,5 +1,5 @@
 import unittest
-from historical_factor_calibration import analyze, split_sites
+from historical_factor_calibration import analyze, split_sites, prefer_authoritative_rows
 M={"default":{"none":0,"minor":5,"moderate":25,"severe":50},
 "design_freshness":{"none":0,"minor":5,"moderate":50,"severe":60},
 "interactions":{"none":0,"minor":1,"moderate":5,"severe":10},"evaluator_version":"fixed-factors-v25"}
