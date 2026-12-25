@@ -967,10 +967,28 @@ def main():
     # Apply evidence gates to each original replicate before measuring variation;
     # unsupported clean claims must not count as valid observations.
     replicate_evidence_gate_results=apply_evidence_gates(replicates,derived_signals,interaction_evidence)
-    # Average factor-level results. Retry only isolated gaps or material disagreement.
-    quality_gate=build_replicate_quality_gate(replicates,baseline_count=args.replicates)
+    # A conditional retry is useful only when one replicate lacks a factor result
+    # and the capture contains supporting evidence that can be re-evaluated.
+    retry_evidence_available={
+        "hero_imagery":hero_text_packet.get("status") in {"captioned","no_hero_media_detected"},
+        "design_freshness":bool(design_freshness_evidence.get("dimensions_with_evidence")),
+        "readability":bool((structural_checks.get("desktop") or {}).get("text_block_count")
+                           or (structural_checks.get("mobile") or {}).get("text_block_count")),
+        "layout_mobile":(packet.get("mobile_layout_geometry") or {}).get("status")=="measured",
+        "broken_images":bool(audit.get("broken_images")),
+        "image_quality":bool((factor_review_packet.get("image_quality") or {}).get("content_asset_evidence")),
+        "interactions":bool(interaction_functional_audit.get("outcomes")
+                            or interaction_functional_audit.get("outcome_classification")),
+    }
+    quality_gate=build_replicate_quality_gate(
+        replicates,baseline_count=args.replicates,
+        retry_evidence_available=retry_evidence_available)
     retry_focus_factors=list(quality_gate.get("retry_focus_factors") or [])
     if retry_focus_factors:
+        # Make the extra assessment factor-focused. It can fill a single missing
+        # interpretation only where the packet already contains relevant evidence.
+        adapter.CURRENT_PACKET["conditional_retry_focus_factors"]=retry_focus_factors
+        adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
         retry_number=len(replicates)+1
         response=review.request_nim(key,None,None)
         REQUEST_LOG.append({"request_number":len(REQUEST_LOG)+1,"status":"success",
