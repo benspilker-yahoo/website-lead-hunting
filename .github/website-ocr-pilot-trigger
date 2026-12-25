@@ -23,3 +23,7 @@ Dispatch marker: evidence-handoff-repair-run-2026-12-25-b
 Optional-factor scoring policy regression: Creative Stone and Woodwork.
 Exactly 3 baseline replicates. Required core factors are hero_imagery, design_freshness, readability, layout_mobile, and broken_images. image_quality and interactions are OPTIONAL: assess and score them when valid evidence exists; otherwise mark NOT_ASSESSED/INSUFFICIENT_EVIDENCE, exclude their points/contributions, and never block the overall score. Do not treat missing optional evidence as clean or zero. Preserve the pinned fixed-factors-v25 point maps, weights, and verdict thresholds; optional factors are additive only when validly assessed. A score is withheld only for missing/invalid required core evidence or an existing hard validation failure. Include explicit required/optional evidence coverage in the report. NIM text-only, no image payloads; historical calibration remains separate.
 Dispatch marker: optional-factors-nonblocking-2026-12-25-a
+
+
+Scoring adapter correction regression: preserve the interaction NOT_APPLICABLE inventory-proof guard while allowing missing or uncertain optional image_quality/interactions evidence to be excluded without blocking score. Run full compile/test gate, then exactly 3 fresh Creative Stone and Woodwork baseline replicates only if tests pass. NIM text-only; no image payloads; historical calibration separate; fixed v25 scoring unchanged.
+Dispatch marker: optional-factors-na-guard-fix-2026-12-25-b
