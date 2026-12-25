@@ -84,7 +84,19 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
             "asset_count": len(quality_assets),
             "review_eligible_asset_count": sum(1 for item in quality_assets if item.get("review_eligible") is True),
             "excluded_asset_count": sum(1 for item in quality_assets if item.get("review_eligible") is False),
+            "asset_candidate_count": local_assets.get("candidate_count", 0),
+            "asset_duplicate_content_count": local_assets.get("duplicate_content_count", 0),
             "asset_retrieval_error_count": local_assets.get("retrieval_error_count", 0),
+            "asset_terminal_missing_count": sum(
+                1 for item in (local_assets.get("retrieval_errors") or [])
+                if "HTTPError:HTTP Error 404" in str(item.get("reason") or "")
+            ),
+            "asset_unresolved_retrieval_error_count": max(
+                0, int(local_assets.get("retrieval_error_count") or 0) - sum(
+                    1 for item in (local_assets.get("retrieval_errors") or [])
+                    if "HTTPError:HTTP Error 404" in str(item.get("reason") or "")
+                )
+            ),
             "failed_asset_sources": local_assets.get("retrieval_errors") or [],
             "content_asset_evidence": quality_assets,
             "rendered_region_count": metrics.get("region_count", 0),
