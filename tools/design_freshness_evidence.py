@@ -113,9 +113,29 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
         controls = [item for item in links
                     if str(item.get("tag") or "").upper() in
                     {"A", "BUTTON", "INPUT", "TEXTAREA", "SELECT"}]
-        width = _number(_viewport(snapshot).get("width"))
+        # A mobile screenshot can be physically 390px wide while a missing
+        # viewport meta tag leaves the CSS layout viewport at a desktop width.
+        # Keep those coordinate systems separate; never call the latter a
+        # responsive mobile viewport.
+        fallback_viewport = _viewport(snapshot)
+        capture_viewport = snapshot.get("capture_viewport") or fallback_viewport
+        layout_viewport = snapshot.get("layout_viewport") or fallback_viewport
+        visual_viewport = snapshot.get("visual_viewport") or {}
+        capture_width = _number(capture_viewport.get("width"))
+        capture_height = _number(capture_viewport.get("height"))
+        layout_width = _number(layout_viewport.get("width"))
+        layout_height = _number(layout_viewport.get("height"))
+        width = capture_width if capture_width is not None else layout_width
         doc_width = _number((snapshot.get("document") or {}).get("width"))
         doc_height = _number((snapshot.get("document") or {}).get("height"))
+        scale = _number(visual_viewport.get("scale"))
+        if scale is None and capture_width and layout_width:
+            scale = capture_width / layout_width
+        scale = scale if scale and scale > 0 else 1.0
+        scaled_desktop_layout = bool(
+            viewport_name == "mobile" and capture_width and layout_width
+            and layout_width > capture_width * 1.2 and scale < 0.85
+        )
 
         font_sizes = [_number(_style(item).get("fontSize")) for item in headings + blocks]
         font_sizes = [value for value in font_sizes if value and value > 0]
