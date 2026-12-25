@@ -176,6 +176,7 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
         final_status = "inconclusive_error"
         final_actual = ""
         final_error = None
+        click_position = None
         # Retry only inconclusive click/navigation checks. A completed navigation
         # to a different destination is recorded as a failure and is not repeated.
         for attempt in range(1, 4):
@@ -211,9 +212,10 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
                 }""")
                 if not click_position:
                     final_status = "inconclusive_obstructed"
-                    final_error = "no_unobstructed_click_point_after_scroll"
+                    final_error = {"error_type": "ObstructedClickPoint",
+                                   "error": "no_unobstructed_click_point_after_scroll"}
                     attempt_history.append({"attempt": attempt, "status": final_status,
-                                             "reason": final_error})
+                                             "reason": final_error["error"]})
                     break
                 # Do not let a slow post-click page-load event turn a completed click
                 # into a false timeout. Verify the actual same-origin destination URL.
