@@ -719,8 +719,39 @@ def _vision_content(prompt: str, state: dict, assets: dict) -> tuple[list[dict],
     return content, names
 
 
+def _safe_http_error_details(exc: HTTPError) -> dict:
+    """Return bounded provider diagnostics without logging credentials or raw bodies."""
+    details = {
+        "http_status": int(exc.code),
+        "provider_request_id": str((exc.headers or {}).get("x-request-id") or
+                                   (exc.headers or {}).get("request-id") or "")[:160],
+        "www_authenticate": str((exc.headers or {}).get("WWW-Authenticate") or "")[:240],
+    }
+    try:
+        raw = exc.read(4096).decode("utf-8", errors="replace")
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            error = parsed.get("error") if isinstance(parsed.get("error"), dict) else parsed
+            for source, target in (("type", "provider_error_type"),
+                                   ("code", "provider_error_code"),
+                                   ("message", "provider_error_message"),
+                                   ("detail", "provider_error_detail")):
+                value = error.get(source) if isinstance(error, dict) else None
+                if isinstance(value, (str, int, float)):
+                    safe = str(value)
+                    safe = re.sub(r"(?i)bearer\\s+\\S+", "Bearer [redacted]", safe)
+                    safe = re.sub(r"nvapi-[A-Za-z0-9_-]+", "[redacted]", safe)
+                    safe = re.sub(r"(?i)(api[_ -]?key|token)\\s*[:=]\\s*\\S+",
+                                  r"\\1=[redacted]", safe)
+                    details[target] = safe[:320]
+    except Exception:
+        details["provider_error_body"] = "unavailable_or_non_json"
+    return details
+
+
 def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
-               state: dict | None = None, assets: dict | None = None) -> tuple[dict, str]:
+               state: dict | None = None, assets: dict | None = None,
+               request_kind: str = "primary_assessment") -> tuple[dict, str]:
     # Hard text-only transport: ignore legacy state/assets arguments.
     image_names = []
     user_content = str(prompt)
@@ -737,6 +768,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
     }, method="POST")
     request_started = time.monotonic()
     print(json.dumps({"event": "nim_text_only_request_started", "model": TEXT_MODEL,
+                      "request_kind": request_kind, "credential_present": bool(api_key),
                       "timeout_seconds": 180, "prompt_chars": len(prompt),
                       "evidence_chars": len(CURRENT_EVIDENCE_TEXT), "image_views": image_names,
                       "image_count": len(image_names), "multimodal": bool(image_names)}), flush=True)
@@ -763,7 +795,16 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                                   "delay_seconds": delay, "image_count": len(image_names)}), flush=True)
                 time.sleep(delay)
                 continue
-            raise RuntimeError(f"NVIDIA NIM text-only request returned HTTP {exc.code}; retries={attempt}.") from None
+            diagnostic = _safe_http_error_details(exc)
+            print(json.dumps({"event": "nim_text_only_request_failed",
+                              "request_kind": request_kind, "attempt": attempt + 1,
+                              **diagnostic}), flush=True)
+            raise RuntimeError(
+                f"NVIDIA NIM text-only request returned HTTP {exc.code}; "
+                f"request_kind={request_kind}; retries={attempt}; "
+                f"provider_error={diagnostic.get('provider_error_type', 'unknown')}:"
+                f"{diagnostic.get('provider_error_code', 'unknown')}."
+            ) from None
         except (TimeoutError, URLError) as exc:
             if attempt < 3:
                 delay = min(8 * (2 ** attempt), 32)
