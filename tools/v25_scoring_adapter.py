@@ -40,6 +40,31 @@ def score_with_v25_contract(replicate: dict, audit: dict, normalize_and_score) -
             "reason": "A required core factor lacks valid current-run evidence; optional image-quality and interaction evidence cannot block scoring.",
         }
 
+    # An explicit NOT_APPLICABLE interaction finding is only valid when the
+    # evidence pipeline proves the site has no interactive inventory. Do not
+    # silently downgrade an ineligible N/A claim to an omitted optional factor.
+    invalid_optional_na = [
+        name for name in OPTIONAL_FACTORS
+        if isinstance(factors.get(name), dict)
+        and factors[name].get("state") == "not_applicable"
+        and not (
+            name == "interactions"
+            and name in (coverage.get("not_applicable_factors") or [])
+            and factors[name].get("not_applicable_eligible") is True
+        )
+    ]
+    if invalid_optional_na:
+        return {
+            "score": None,
+            "verdict": "uncertain",
+            "score_status": "withheld_insufficient_evidence",
+            "scoring_contract": "fixed-factors-v25",
+            "missing_factors": [],
+            "blocked_factors": invalid_optional_na,
+            "evidence_coverage": coverage,
+            "reason": "An optional factor explicitly marked not-applicable lacks the required eligibility proof.",
+        }
+
     # The pinned v25 implementation validates a complete seven-factor schema.
     # Internal placeholders satisfy that interface only; they are removed from
     # reported factors and contributions and never become clean findings.
