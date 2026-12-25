@@ -70,8 +70,8 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
     candidates = []
     for viewport in ("desktop", "mobile"):
         snapshot = dom.get(viewport) or {}
-        vp = snapshot.get("viewport") or {}
-        layout_vp = snapshot.get("layout_viewport") or vp
+        vp = snapshot.get("capture_viewport") or snapshot.get("viewport") or {}
+        layout_vp = snapshot.get("layout_viewport") or snapshot.get("viewport") or vp
         shot_path = screenshots / f"{viewport}_top.jpg"
         if shot_path.is_file():
             with Image.open(shot_path) as shot_meta:
