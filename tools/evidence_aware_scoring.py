@@ -182,6 +182,17 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
             and int(image_bridge.get("asset_retrieval_error_count") or 0) == 0
             and image_reconciliation.get("status") == "reconciled"
         )
+        if complete_no_content_image_inventory:
+            quality = factors.setdefault("image_quality", {})
+            quality.update({
+                "state": "assessed", "severity": "none",
+                "source": "complete_current_run_image_inventory",
+                "evidence": (
+                    f"Complete current-run image inventory reconciled {image_asset_count} retrieved assets: "
+                    f"0 eligible content images and {int(image_bridge.get('excluded_asset_count') or 0)} utility/decorative assets, "
+                    "with 0 retrieval errors. No content-image assets were present to assess; hero presence and broken hero media are assessed separately."
+                ),
+            })
         for factor_name in ("hero_imagery", "image_quality", "readability", "layout_mobile"):
             value = factors.get(factor_name)
             evidence = str((value or {}).get("evidence") or "").strip().casefold()
