@@ -23,6 +23,23 @@ class ImageRegionMappingTests(unittest.TestCase):
         self.assertEqual(desktop_lower["view"], "desktop_mid")
         self.assertEqual(desktop_lower["visible_crop_px"]["y"], 700)
 
+    def test_mobile_layout_css_geometry_is_scaled_to_physical_capture(self):
+        captures = {"views": [
+            {"view":"mobile_top","file":"mobile_top.jpg","scroll_y_px":0,
+             "viewport":{"width":390,"height":844}},
+        ]}
+        dom = {"mobile":{
+            "viewport":{"width":390,"height":844},
+            "layout_viewport":{"width":1160,"height":2511},
+            "images":[{"src":"hero.jpg","rendered":{"x":0,"y":53,"width":1160,"height":797}}],
+        }}
+        records, _ = map_image_regions(captures, dom)
+        hero = records[0]
+        self.assertEqual(hero["visible_crop_px"], {"x":0,"y":18,"width":390,"height":268})
+        self.assertEqual(hero["rendered_box_layout_css_px"],
+                         {"x":0,"y":53,"width":1160,"height":797})
+        self.assertAlmostEqual(hero["visible_coverage_ratio"], 1.0, places=3)
+
     def test_repeated_image_across_viewports_is_not_double_counted_within_viewport(self):
         captures, dom = self.fixture()
         records, diagnostics = map_image_regions(captures, dom)
