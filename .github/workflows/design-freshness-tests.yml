@@ -13,8 +13,10 @@ on:
       - tools/factor_evidence_bridge.py
       - tools/nim_text_evidence_adapter.py
       - tools/interaction_functional_audit.py
+      - tools/local_image_asset_evidence.py
+      - tests/test_local_image_asset_evidence.py
       - tests/test_factor_review_packet.py
-      - tests/test_interaction_functional_audit.py
+      - tests/test_interaction_functional_audit.py tests/test_local_image_asset_evidence.py
       - .github/workflows/design-freshness-tests.yml
   workflow_dispatch:
 permissions:
@@ -46,6 +48,7 @@ jobs:
           python -m py_compile tools/factor_evidence_bridge.py
           python -m py_compile tools/nim_text_evidence_adapter.py
           python -m py_compile tools/interaction_functional_audit.py
+          python -m py_compile tools/local_image_asset_evidence.py
       - name: Test design evidence and scoring gates
         env:
           PYTHONPATH: ${{ github.workspace }}/tools
