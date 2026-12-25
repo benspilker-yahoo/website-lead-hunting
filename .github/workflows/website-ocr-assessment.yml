@@ -140,7 +140,7 @@ jobs:
       - name: Run read-only desktop/mobile interaction evidence audit
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
         env:
-          SITE_URL: ${{ inputs.url || 'https://www.allproseptic.com/' }}
+          SITE_URL: ${{ steps.target.outputs.url || inputs.url || 'https://www.allproseptic.com/' }}
         run: |
           python tools/interaction_behavior_audit.py \
             --url "$SITE_URL" \
@@ -148,7 +148,7 @@ jobs:
       - name: Run safe desktop/mobile functional interaction checks
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
         env:
-          SITE_URL: ${{ inputs.url || 'https://www.allproseptic.com/' }}
+          SITE_URL: ${{ steps.target.outputs.url || inputs.url || 'https://www.allproseptic.com/' }}
         run: |
           if [ ! -s website-ocr-artifacts/interaction-functional-audit.json ]; then
             python tools/interaction_functional_audit.py \
