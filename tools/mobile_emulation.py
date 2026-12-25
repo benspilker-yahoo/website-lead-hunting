@@ -82,7 +82,7 @@ def chrome_cdp_user_agent_metadata(chrome_version: str) -> dict:
 
 async def mobile_viewport_geometry(page, expected_emulation: dict | None = None) -> dict:
     """Record the real CSS/layout viewport and element geometry for mobile evidence."""
-    return await page.evaluate(r"""() => {
+    return await page.evaluate(r"""(expected_emulation) => {
       const rect = el => {
         const r = el.getBoundingClientRect();
         return {x: Math.round(r.x * 100) / 100, y: Math.round(r.y * 100) / 100,
@@ -133,4 +133,4 @@ async def mobile_viewport_geometry(page, expected_emulation: dict | None = None)
         horizontalOverflowPx: Math.max(0, document.documentElement.scrollWidth - innerWidth),
         landmarks, overflowElements
       };
-    }""")
+    }""", expected_emulation or {"width": 390, "height": 844, "isMobile": True, "hasTouch": True})
