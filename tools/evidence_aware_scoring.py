@@ -276,9 +276,15 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                      or "visual_inconsistency" in cue_id)
                 and str(cue_evidence.get(cue_id) or "").strip()
             ]
+            visual_validation = derived_signals.get("image_informed_visual_validation") or {}
+            paired_visual_validated = (
+                visual_validation.get("status") in {"validated", "paired_visual_reference_validated"}
+                and visual_validation.get("image_payloads_sent") is True
+                and bool(visual_validation.get("reference_id"))
+            )
             calibrated = (derived_signals.get("measured_design_style") or {}).get(
                 "calibration", {}
-            ).get("status") == "validated"
+            ).get("status") == "validated" and paired_visual_validated
             cue_modern = _modern_design_evidence(cue_answers, cue_evidence, derived_signals)
             legacy_modern = calibrated and (
                 (derived_signals.get("measured_design_style") or {}).get(
