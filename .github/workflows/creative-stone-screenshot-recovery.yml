@@ -59,7 +59,7 @@ jobs:
                   "recommended_redesign_focus": manifest["historical_visual_review"]["redesign_focus"]
               }}
           }
-          candidate_path.write_text(json.dumps(candidate) + "\\n")
+          candidate_path.write_text(json.dumps(candidate) + "\n")
 
           headers = {}
           token = os.environ.get("HISTORICAL_SOURCE_TOKEN")
@@ -110,7 +110,7 @@ jobs:
               "scope": "full-page current captures; compare with historical full-page screenshots"
           }
           report["scoring_mutation"] = False
-          Path("screenshot-reconciliation.json").write_text(json.dumps(report, indent=2) + "\\n")
+          Path("screenshot-reconciliation.json").write_text(json.dumps(report, indent=2) + "\n")
           print(json.dumps({
               "recovery_status": report["recovery_attempt"]["status"],
               "comparison_status": report["comparison_status"],
