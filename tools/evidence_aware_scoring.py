@@ -163,10 +163,22 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 "Interactions may be not applicable only when the desktop and mobile DOM inventories both confirm that no relevant controls exist.",
             )
 
+        image_bridge = (derived_signals.get("factor_evidence_bridge") or {}).get("image_quality") or {}
+        image_reconciliation = image_bridge.get("eligibility_reconciliation") or {}
+        image_asset_count = int(image_bridge.get("asset_count") or 0)
+        complete_no_content_image_inventory = (
+            image_asset_count > 0
+            and int(image_bridge.get("review_eligible_asset_count") or 0) == 0
+            and int(image_bridge.get("excluded_asset_count") or 0) == image_asset_count
+            and int(image_bridge.get("asset_retrieval_error_count") or 0) == 0
+            and image_reconciliation.get("status") == "reconciled"
+        )
         for factor_name in ("hero_imagery", "image_quality", "readability", "layout_mobile"):
             value = factors.get(factor_name)
             evidence = str((value or {}).get("evidence") or "").strip().casefold()
-            if value and value.get("state") == "assessed" and value.get("severity") == "none" and (
+            if value and value.get("state") == "assessed" and value.get("severity") == "none" and not (
+                factor_name == "image_quality" and complete_no_content_image_inventory
+            ) and (
                 not evidence or "no positive cue" in evidence or "no evidence note" in evidence
                 or evidence in {"none", "not provided", "no issues found"}
             ):
