@@ -152,6 +152,15 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                     "status": "passed", "basis": "current_run_verified_clean_interaction_sample",
                     "tested_outcome_count": tested, "untested_controls_remain_unverified": True,
                 }
+            elif merged.get("state") == "assessed" and merged.get("severity") == "none":
+                merged["state"] = "uncertain"
+                merged["severity"] = None
+                merged["evidence_gate"] = {
+                    "status": "blocked", "reason": "interaction_sample_insufficient_for_clean_result",
+                    "tested_outcome_count": tested, "verified_success_count": successes,
+                    "verified_failure_count": failures, "inconclusive_count": inconclusive,
+                    "minimum_clean_sample_size": 10,
+                }
             factors["interactions"] = merged
         interaction = factors.get("interactions")
         if interaction and interaction.get("state") == "not_applicable" and not (
