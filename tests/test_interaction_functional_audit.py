@@ -81,7 +81,10 @@ class FunctionalInteractionSafetyTests(unittest.TestCase):
 
     def test_anchor_navigation_verifies_url_without_waiting_for_full_page_load(self):
         source = (Path(__file__).resolve().parents[1] / "tools" / "interaction_functional_audit.py").read_text(encoding="utf-8")
-        self.assertIn("anchor.click(timeout=5000, no_wait_after=True)", source)
+        self.assertIn("anchor.click(position=click_position, timeout=8000, no_wait_after=True)", source)
+        self.assertIn("anchor.scroll_into_view_if_needed(timeout=3000)", source)
+        self.assertIn("document.elementFromPoint", source)
+        self.assertIn("inconclusive_obstructed", source)
         self.assertIn("page.wait_for_url(reached_expected, timeout=5000, wait_until=\"domcontentloaded\")", source)
         self.assertIn('"inconclusive_timeout" if navigation_wait_timed_out', source)
 
