@@ -192,8 +192,8 @@ def _image_features(path: Path) -> dict:
         }
 
 
-def _dom_snapshot(page) -> dict:
-    return page.evaluate(r"""() => {
+def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
+    snapshot = page.evaluate(r"""() => {
       const visible = el => { const r=el.getBoundingClientRect(),s=getComputedStyle(el);
         return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0; };
       const box = el => { const r=el.getBoundingClientRect(); return {
@@ -261,7 +261,15 @@ def _dom_snapshot(page) -> dict:
       }).filter(x=>x.text);
       const footer=document.querySelector('footer');
       const footerText=footer&&visible(footer)?(footer.innerText||'').replace(/\s+/g,' ').slice(0,2400):'';
-      return {title:document.title,url:location.href,viewport:{width:innerWidth,height:innerHeight},
+      return {title:document.title,url:location.href,
+        viewport:{width:innerWidth,height:innerHeight},
+        layout_viewport:{width:innerWidth,height:innerHeight},
+        visual_viewport:window.visualViewport?{
+          width:Math.round(window.visualViewport.width*100)/100,
+          height:Math.round(window.visualViewport.height*100)/100,
+          scale:Math.round(window.visualViewport.scale*10000)/10000
+        }:null,
+        device_pixel_ratio:window.devicePixelRatio||1,
         document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
         body_background:getComputedStyle(document.body).backgroundColor,body_text:allText,
         text_blocks:textBlocks,footer_text:footerText,
@@ -272,6 +280,13 @@ def _dom_snapshot(page) -> dict:
         geometrically_visible_image_count:images.filter(i=>i.geometrically_visible).length,
         css_background_images:backgrounds,sections,videos};
     }""")
+    if requested_viewport:
+        snapshot["layout_viewport"] = snapshot.get("layout_viewport") or snapshot.get("viewport") or {}
+        snapshot["viewport"] = {
+            "width": int(requested_viewport.get("width") or 0),
+            "height": int(requested_viewport.get("height") or 0),
+        }
+    return snapshot
 
 def _dom_evidence(url: str, captures: list[dict]) -> dict:
     result = {}
@@ -308,7 +323,7 @@ def _dom_evidence(url: str, captures: list[dict]) -> dict:
                 page.evaluate("""async () => { for(let y=0;y<document.body.scrollHeight;y+=900) {
                   window.scrollTo(0,y); await new Promise(r=>setTimeout(r,80)); } window.scrollTo(0,0); }""")
                 page.wait_for_timeout(500)
-                snapshot = _dom_snapshot(page)
+                snapshot = _dom_snapshot(page, {"width": width, "height": height})
                 snapshot["http_status"] = response.status if response else None
                 result[viewport] = snapshot
             finally:
