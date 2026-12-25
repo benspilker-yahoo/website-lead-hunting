@@ -43,6 +43,20 @@ def test_bridge_preserves_hero_viewport_and_image_measurements_without_scoring()
     assert result["privacy"]["image_bytes_sent_to_nim"] is False
 
 
+def test_bridge_preserves_per_asset_evidence_readiness_and_aesthetic_limit():
+    review = {"image_quality": {
+        "assets": [{"asset_id": "p1", "review_eligible": True,
+                    "evidence_readiness": {"technical": "measured", "semantic": "caption_available",
+                                           "aesthetic": "not_assessed_by_technical_proxies"}}],
+        "technical_evidence_ready_asset_count": 1,
+        "semantic_caption_ready_asset_count": 1,
+        "aesthetic_assessment_status": "not_assessed_requires_explicit_visual_or_human_reference_evidence"}}
+    result = build_factor_evidence_bridge(review, {"assets": []}, {})
+    quality = result["image_quality"]
+    assert quality["content_asset_evidence"][0]["evidence_readiness"]["aesthetic"] == "not_assessed_by_technical_proxies"
+    assert quality["technical_evidence_ready_asset_count"] == 1
+    assert quality["aesthetic_assessment_status"].startswith("not_assessed")
+
 def test_bridge_marks_missing_interaction_audit_as_unverified():
     result = build_factor_evidence_bridge({}, {}, {})
     assert result["interactions"]["audit_status"] == "not_run"
