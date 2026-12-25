@@ -17,6 +17,7 @@ import pytesseract
 from PIL import Image, ImageStat
 from pytesseract import Output
 from playwright.sync_api import sync_playwright
+from mobile_emulation import mobile_context_options, mobile_emulation_metadata
 
 API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 # Text-only NIM receives OCR/CV records for the exact twelve-view protocol.
@@ -292,13 +293,26 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
 
 def _dom_evidence(url: str, captures: list[dict]) -> dict:
     result = {}
-    targets = {"desktop": (1440, 900), "mobile": (390, 844)}
+    targets = {"desktop": (1440, 1000), "mobile": (390, 844)}
     with sync_playwright() as p:
         browser = p.chromium.launch()
         for viewport, (width, height) in targets.items():
-            page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1,
-                                    is_mobile=(viewport == "mobile"),
-                                    has_touch=(viewport == "mobile"))
+            if viewport == "mobile":
+                context_options = mobile_context_options(browser.version, ignore_https_errors=False)
+                emulation_profile = mobile_emulation_metadata(browser.version)
+            else:
+                # Match the scored screenshot capture's desktop context.
+                context_options = {
+                    "viewport": {"width": width, "height": height},
+                    "ignore_https_errors": False,
+                }
+                emulation_profile = {
+                    "device": "desktop", "viewport": {"width": width, "height": height},
+                    "mobile_form_factor": False, "touch_emulation": False,
+                    "device_scale_factor": 1, "forced_viewport_meta": False,
+                }
+            context = browser.new_context(**context_options)
+            page = context.new_page()
             # Keep this second DOM pass under the same public-host/redirect guard.
             from nine_site_twelve_view_adapter import safe_http_url
             def guard_request(route):
@@ -327,9 +341,11 @@ def _dom_evidence(url: str, captures: list[dict]) -> dict:
                 page.wait_for_timeout(500)
                 snapshot = _dom_snapshot(page, {"width": width, "height": height})
                 snapshot["http_status"] = response.status if response else None
+                snapshot["emulation_profile"] = emulation_profile
                 result[viewport] = snapshot
             finally:
                 page.close()
+                context.close()
         browser.close()
     return result
 
