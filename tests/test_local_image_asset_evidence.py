@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from local_image_asset_evidence import collect_local_image_asset_evidence
+from local_image_asset_evidence import collect_local_image_asset_evidence, _fetch_image
 
 
 def png_bytes():
@@ -94,6 +94,31 @@ class LocalImageAssetEvidenceTests(unittest.TestCase):
             self.assertEqual(result["unique_asset_count"], 0)
             self.assertEqual(result["status"], "no_assets_retrieved")
             self.assertGreater(result["retrieval_error_count"], 0)
+
+    def test_transient_http_500_is_retried_but_successful_image_is_returned(self):
+        from urllib.error import HTTPError
+        from unittest.mock import Mock
+
+        class Response:
+            headers = {"Content-Type": "image/png"}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def geturl(self): return "https://cdn.example.test/photo.png"
+            def read(self, limit): return png_bytes()
+
+        opener = Mock()
+        opener.open.side_effect = [
+            HTTPError("https://cdn.example.test/photo.png", 500, "server error", {}, io.BytesIO()),
+            Response(),
+        ]
+        with patch("local_image_asset_evidence._public_url", side_effect=lambda value: value), \\
+             patch("local_image_asset_evidence.urllib.request.build_opener", return_value=opener), \\
+             patch("local_image_asset_evidence.time.sleep"):
+            payload, content_type, final_url = _fetch_image("https://cdn.example.test/photo.png")
+        self.assertEqual(content_type, "image/png")
+        self.assertEqual(final_url, "https://cdn.example.test/photo.png")
+        self.assertTrue(payload)
+        self.assertEqual(opener.open.call_count, 2)
 
     @patch("local_image_asset_evidence._public_url", side_effect=lambda value: value)
     @patch("local_image_asset_evidence._fetch_image")
