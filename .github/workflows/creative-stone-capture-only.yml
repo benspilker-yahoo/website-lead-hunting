@@ -1,5 +1,5 @@
 name: Creative Stone capture-only screenshots
-run-name: Creative Stone desktop/mobile PNG capture only # desktop geometry metadata corrected
+run-name: Creative Stone desktop/mobile PNG capture only # desktop geometry metadata Python boolean fix
 
 on:
   push:
