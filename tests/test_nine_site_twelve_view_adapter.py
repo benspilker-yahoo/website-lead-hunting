@@ -43,7 +43,24 @@ def test_url_validation_rejects_non_http_credentials_and_private_hosts(monkeypat
 
 
 def test_schema_version_is_explicit():
-    assert SCHEMA_VERSION == "nine-site-twelve-view-capture-v2"
+    assert SCHEMA_VERSION == "nine-site-twelve-view-capture-v3"
+
+
+def test_scored_capture_profile_matches_verified_creative_stone_capture():
+    from mobile_emulation import mobile_context_options, mobile_emulation_metadata
+
+    assert adapter.VIEWPORTS["desktop"] == {"width": 1440, "height": 1000}
+    assert adapter.VIEWPORTS["mobile"] == {"width": 390, "height": 844}
+    options = mobile_context_options("132.0.6834.0", ignore_https_errors=False)
+    metadata = mobile_emulation_metadata("132.0.6834.0")
+    assert options["viewport"] == {"width": 390, "height": 844}
+    assert options["screen"] == {"width": 390, "height": 844}
+    assert options["device_scale_factor"] == 1
+    assert options["is_mobile"] is True
+    assert options["has_touch"] is True
+    assert "Android 14; SM-S921U" in options["user_agent"]
+    assert metadata["model"] == "SM-S921U"
+    assert metadata["forced_viewport_meta"] is False
 
 
 def test_private_ip_literals_are_rejected():
@@ -59,7 +76,7 @@ def test_private_ip_literals_are_rejected():
 def _synthetic_packet():
     views = {}
     for name in OCR_INPUT_VIEWS:
-        width, height = (1440, 900) if name.startswith("desktop") else (390, 844)
+        width, height = (1440, 1000) if name.startswith("desktop") else (390, 844)
         if name in BOTTOM_DETAIL_VIEWS:
             height = round(height * 0.42)
         views[name] = {
