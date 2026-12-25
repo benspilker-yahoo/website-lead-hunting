@@ -86,24 +86,19 @@ jobs:
         run: |
           python - <<'PY'
           import os
-          import re
           from pathlib import Path
           from urllib.parse import urlsplit
 
-          trigger = Path(".github/website-ocr-pilot-trigger").read_text(encoding="utf-8")
           directives = {}
-          for raw_line in trigger.splitlines():
-              line = raw_line.strip()
-              match = re.match(r"^(Target business|Target URL):\\s*(.*?)\\s*$", line, re.IGNORECASE)
-              if match:
-                  key = match.group(1).lower()
-                  directives[key] = match.group(2).strip()
+          for raw_line in Path(".github/website-ocr-pilot-trigger").read_text(encoding="utf-8").splitlines():
+              key, separator, value = raw_line.strip().partition(":")
+              if separator and key.strip().lower() in ("target business", "target url"):
+                  directives[key.strip().lower()] = value.strip()
 
           name = directives.get("target business", "")
           url = directives.get("target url", "")
           if not name or not url:
               raise SystemExit("Trigger file must contain non-empty Target business and Target URL lines.")
-
           if any(ord(ch) < 32 or ord(ch) == 127 for ch in name + url):
               raise SystemExit("Resolved target contains a control character.")
           parsed = urlsplit(url)
@@ -113,8 +108,8 @@ jobs:
               raise SystemExit(f"Target URL contains whitespace: {url!r}")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("url=" + url + "\\n")
-              output.write("business=" + name + "\\n")
+              output.write("url=" + url + chr(10))
+              output.write("business=" + name + chr(10))
           print(f"Resolved target business: {name}")
           print(f"Resolved target URL: {url}")
           PY
