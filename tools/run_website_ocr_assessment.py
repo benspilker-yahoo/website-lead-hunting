@@ -340,7 +340,7 @@ def main():
     p.add_argument("--reference-report",type=Path,default=None,
                    help="Successful image-based NIM report used as the question-level parity reference.")
     args=p.parse_args()
-    if args.replicates < 1 or args.replicates > 3: raise SystemExit("--replicates must be 1, 2, or 3.")
+    if args.replicates != 3: raise SystemExit("--replicates must be exactly 3; scored assessments require three independent baseline replicates.")
     from nine_site_twelve_view_adapter import safe_http_url, capture_site
     requested_url=safe_http_url(args.url)
     from http_tls_health import assess_http_https, select_capture_url, apply_critical_transport_override
