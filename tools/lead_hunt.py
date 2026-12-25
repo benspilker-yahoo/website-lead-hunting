@@ -570,8 +570,8 @@ async def page_metrics(page) -> dict:
       for (const el of [document.body, ...document.querySelectorAll('body *')].slice(0, 1600)) {
         if (!visible(el)) continue;
         const background = getComputedStyle(el).backgroundImage;
-        if (background && background !== 'none' && /url\\s*\\(/i.test(background)) {
-          const resourceUrls = [...background.matchAll(/url\\((.*?)\\)/g)].map(match =>
+        if (background && background !== 'none' && /url\s*\(/i.test(background)) {
+          const resourceUrls = [...background.matchAll(/url\((.*?)\)/g)].map(match =>
             match[1].trim().replace(/^['\"]|['\"]$/g, '')).filter(Boolean);
           pushMedia(el, 'background_image', 0, 0, '', resourceUrls);
         }
@@ -595,7 +595,7 @@ async def page_metrics(page) -> dict:
         hasCta: [...document.querySelectorAll('a,button')].some(a => /contact|call|visit|book|schedule|request|get a quote|estimate|get in touch/i.test((a.innerText||'').trim())),
         titlePresent: !!document.title.trim(),
         descriptionPresent: !!document.querySelector('meta[name="description"]')?.content.trim(),
-        copyrightYears: [...text.matchAll(/(?:©|copyright)\\s*(?:\\d{4}\\s*[-–]\\s*)?(20\\d{2})/ig)].map(m => Number(m[1])),
+        copyrightYears: [...text.matchAll(/(?:©|copyright)\s*(?:\d{4}\s*[-–]\s*)?(20\d{2})/ig)].map(m => Number(m[1])),
         heroMedia
       };
     }""")
