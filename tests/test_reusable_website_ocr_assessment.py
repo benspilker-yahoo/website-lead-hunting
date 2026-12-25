@@ -47,6 +47,12 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn("conditional_retry_focus_factors", source)
         self.assertIn("CSS layout viewport", source)
 
+    def test_retry_evidence_uses_main_scope_hero_packet_not_callback_local(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('hero_visual_evidence = derived_signals.get("hero_visual_evidence") or {}', source)
+        self.assertIn('"hero_imagery":hero_visual_evidence.get("status")', source)
+        self.assertNotIn('"hero_imagery":hero_text_packet.get("status")', source)
+
     def test_runner_preserves_twelve_view_and_text_only_contract(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("if crop.size == 0:", source)
