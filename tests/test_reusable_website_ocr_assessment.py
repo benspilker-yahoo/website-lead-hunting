@@ -47,6 +47,13 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn("conditional_retry_focus_factors", source)
         self.assertIn("CSS layout viewport", source)
 
+    def test_runner_separates_responsive_failure_from_design_age_and_persists_gates(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("This responsive-layout failure is a layout_mobile usability finding", source)
+        self.assertIn("Do not assign design_freshness minor/moderate/severe solely", source)
+        self.assertIn("Persist the evidence-gated factor states", source)
+        self.assertIn('write_json(diagnostics_dir/("replicate-"+str(gated_item["replicate"])+".json"),gated_item)', source)
+
     def test_retry_evidence_uses_main_scope_hero_packet_not_callback_local(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn('hero_visual_evidence = derived_signals.get("hero_visual_evidence") or {}', source)
