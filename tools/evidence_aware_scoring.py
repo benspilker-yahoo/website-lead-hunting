@@ -34,9 +34,12 @@ def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signa
     element measurements from the text-only rubric. Generic claims remain invalid.
     """
     area_aliases = {
-        "header_navigation": ("header", "navigation", "desktop_top", "mobile_top", "masthead"),
+        "header_navigation": ("header", "navigation", "desktop_top", "mobile_top", "masthead",
+                              "desktop controls", "mobile controls"),
         "hero": ("hero", "banner"),
-        "main_content": ("main content", "desktop_mid", "mobile_mid", "desktop_lower",
+        "main_content": ("main content", "desktop content", "mobile content",
+                        "desktop sections", "mobile sections", "desktop section",
+                        "mobile section", "desktop_mid", "mobile_mid", "desktop_lower",
                         "mobile_lower", "services", "service cards", "about"),
         "gallery_portfolio": ("gallery", "portfolio", "project gallery"),
         "footer_contact": ("footer", "contact", "desktop_bottom", "mobile_bottom"),
@@ -175,11 +178,22 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
         image_bridge = (derived_signals.get("factor_evidence_bridge") or {}).get("image_quality") or {}
         image_reconciliation = image_bridge.get("eligibility_reconciliation") or {}
         image_asset_count = int(image_bridge.get("asset_count") or 0)
+        image_candidate_count = int(image_bridge.get("asset_candidate_count") or 0)
+        image_duplicate_count = int(image_bridge.get("asset_duplicate_content_count") or 0)
+        image_terminal_missing_count = int(image_bridge.get("asset_terminal_missing_count") or 0)
+        image_unresolved_error_count = int(
+            image_bridge.get("asset_unresolved_retrieval_error_count",
+                             image_bridge.get("asset_retrieval_error_count") or 0)
+        )
+        image_inventory_accounted_count = (
+            image_asset_count + image_duplicate_count + image_terminal_missing_count
+        )
         complete_no_content_image_inventory = (
-            image_asset_count > 0
+            image_candidate_count > 0
+            and image_inventory_accounted_count == image_candidate_count
             and int(image_bridge.get("review_eligible_asset_count") or 0) == 0
             and int(image_bridge.get("excluded_asset_count") or 0) == image_asset_count
-            and int(image_bridge.get("asset_retrieval_error_count") or 0) == 0
+            and image_unresolved_error_count == 0
             and image_reconciliation.get("status") == "reconciled"
         )
         if complete_no_content_image_inventory:
@@ -188,9 +202,12 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 "state": "assessed", "severity": "none",
                 "source": "complete_current_run_image_inventory",
                 "evidence": (
-                    f"Complete current-run image inventory reconciled {image_asset_count} retrieved assets: "
-                    f"0 eligible content images and {int(image_bridge.get('excluded_asset_count') or 0)} utility/decorative assets, "
-                    "with 0 retrieval errors. No content-image assets were present to assess; hero presence and broken hero media are assessed separately."
+                    f"Complete current-run image inventory accounted for {image_candidate_count} DOM references: "
+                    f"{image_asset_count} unique retrieved assets, {image_duplicate_count} duplicate-content references, "
+                    f"and {image_terminal_missing_count} confirmed HTTP 404 sources; "
+                    f"0 eligible content images and {int(image_bridge.get('excluded_asset_count') or 0)} utility/decorative assets. "
+                    "No unresolved retrieval errors remain. No content-image assets were present to assess; "
+                    "hero presence and broken hero media are assessed separately."
                 ),
             })
         for factor_name in ("hero_imagery", "image_quality", "readability", "layout_mobile"):
@@ -284,21 +301,34 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
             eligible_count = int(image_bridge.get("review_eligible_asset_count") or 0)
             excluded_count = int(image_bridge.get("excluded_asset_count") or 0)
             retrieval_errors = int(image_bridge.get("asset_retrieval_error_count") or 0)
+            candidate_count = int(image_bridge.get("asset_candidate_count") or 0)
+            duplicate_count = int(image_bridge.get("asset_duplicate_content_count") or 0)
+            terminal_missing_count = int(image_bridge.get("asset_terminal_missing_count") or 0)
+            unresolved_errors = int(image_bridge.get(
+                "asset_unresolved_retrieval_error_count", retrieval_errors
+            ))
             complete_no_content_assets = (
-                asset_count > 0 and eligible_count == 0 and excluded_count == asset_count
-                and retrieval_errors == 0 and reconciliation.get("status") == "reconciled"
+                candidate_count > 0
+                and asset_count + duplicate_count + terminal_missing_count == candidate_count
+                and eligible_count == 0 and excluded_count == asset_count
+                and unresolved_errors == 0 and reconciliation.get("status") == "reconciled"
             )
             if complete_no_content_assets and quality.get("state") == "assessed" and quality.get("severity") == "none":
                 quality["evidence"] = (
-                    f"Complete current-run image inventory reconciled {asset_count} retrieved assets: "
-                    f"0 eligible content images and {excluded_count} utility/decorative assets, with 0 retrieval errors. "
-                    "There were no content-image assets on which to assess technical or aesthetic quality; "
-                    "hero presence and broken hero media are assessed separately."
+                    f"Complete current-run image inventory accounted for {candidate_count} DOM references: "
+                    f"{asset_count} unique retrieved assets, {duplicate_count} duplicate-content references, "
+                    f"and {terminal_missing_count} confirmed HTTP 404 sources. "
+                    f"There were 0 eligible content images and {excluded_count} utility/decorative assets, "
+                    "with no unresolved retrieval errors. There were no content-image assets on which to assess "
+                    "technical or aesthetic quality; hero presence and broken hero media are assessed separately."
                 )
                 quality["evidence_gate"] = {
                     "status": "passed", "basis": "complete_inventory_no_eligible_content_images",
                     "asset_count": asset_count, "eligible_content_asset_count": 0,
-                    "excluded_utility_asset_count": excluded_count, "retrieval_error_count": 0,
+                    "excluded_utility_asset_count": excluded_count,
+                    "duplicate_content_reference_count": duplicate_count,
+                    "confirmed_missing_source_count": terminal_missing_count,
+                    "unresolved_retrieval_error_count": 0,
                 }
             elif quality.get("state") == "assessed":
                 quality_validation = (derived_signals.get("image_region_metrics") or {}).get(
