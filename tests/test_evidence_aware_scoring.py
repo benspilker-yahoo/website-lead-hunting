@@ -223,6 +223,10 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                 "calibration": {"status": "validated"},
                 "affirmative_modern_evidence": {"status": "sufficient"},
             },
+            "image_informed_visual_validation": {
+                "status": "validated", "image_payloads_sent": True,
+                "reference_id": "paired-reference-test",
+            },
         }
         apply_evidence_gates([replicate], calibrated_signals, interaction)
         self.assertIn("interactions", replicate["evidence_coverage"]["not_applicable_factors"])
