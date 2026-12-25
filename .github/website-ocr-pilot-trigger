@@ -12,3 +12,12 @@ Check report.json, summary.md, evidence-gap matrix, and calibration artifact for
 Do not launch the nine-site cohort.
 
 Execution request: launch a fresh All Pro Septic assessment now on duckai-chatgpt using three baseline replicates and the current implementation. This is a new assessment run, not a regression-only run. Preserve all current-evidence-only and historical-calibration-only boundaries.
+
+Focused repair for the next run:
+- Safe functional interaction audit now permits up to 12 verified same-origin browser anchor clicks per viewport, rather than stopping at 8; it retries transient initial HTTP 5xx page loads up to three attempts. Count only actual browser-observed outcomes; GET probes do not count. Do not submit forms or activate destructive/payment controls.
+- Local image asset retrieval retries transient HTTP 408/425/429/500/502/503/504 responses twice with bounded backoff; permanent 4xx responses remain explicit retrieval errors.
+- Re-run three baseline replicates. Inspect whether retrying the current profile-image source yields a successfully loaded content image. Keep failed hero/profile sources visible in broken-image evidence.
+- Do not relax image-quality evidence gates, infer image quality from decorative avatars, or classify retrieval failures as a clean result. If no eligible current content image can be measured, preserve the evidence gap and report why the v25 score remains withheld.
+- Keep historical calibration separate and do not change v25 scoring weights, points, or thresholds.
+
+Execution request: launch a fresh three-baseline-replicate All Pro Septic assessment now using these focused repairs on duckai-chatgpt. This is a new assessment run, not regression-only.
