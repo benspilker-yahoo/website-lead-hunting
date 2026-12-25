@@ -35,6 +35,19 @@ class ImageEvidenceReviewTests(unittest.TestCase):
         self.assertFalse(result["image_quality"]["assets"][0]["review_eligible"])
         self.assertEqual(result["image_quality"]["assets"][0]["role"], "utility_or_decorative_candidate")
 
+    def test_service_icon_filename_is_excluded_from_content_photography(self):
+        asset = {"asset_id":"service-icon", "alt":"Pavers",
+                 "source_url":"https://example.test/images/icon_pavers.png",
+                 "natural_dimensions_px":{"width":114,"height":114},
+                 "rendered_dimensions_px":{"width":114,"height":114},
+                 "upscale_ratio":{"width":1.0,"height":1.0},
+                 "technical_quality_screening":{"laplacian_variance_sharpness_proxy":5000},
+                 "semantic_subject_evidence":{"caption":"a red circle with a white paving pattern"}}
+        result = build_image_evidence_review({}, {"assets":[asset]})
+        row = result["image_quality"]["assets"][0]
+        self.assertFalse(row["review_eligible"])
+        self.assertEqual(row["role"], "utility_or_decorative_candidate")
+
     def test_cover_cropping_is_not_mislabeled_as_geometric_distortion(self):
         asset = {"asset_id": "crop", "alt": "project photo",
                  "natural_dimensions_px": {"width": 400, "height": 200},
