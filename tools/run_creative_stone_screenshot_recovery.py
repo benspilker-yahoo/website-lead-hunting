@@ -53,7 +53,7 @@ candidate={
     "source_ledger_branch":prov["source_branch"],
     "source_ledger_blob_sha":prov["historical_scoring_ledger_blob_sha"],
     "screenshots":{k:{"path":v} for k,v in manifest["expected_screenshots"].items()},
-    "historical_cross_checks":{"chatgpt_high_medium_visual_review":manifest["historical_visual_review"]}
+    "historical_cross_checks":{"chatgpt_high_medium_visual_review":{"visual_verdict":manifest["historical_visual_review"]["verdict"],"visual_score":manifest["historical_visual_review"]["score"],"major_issues":manifest["historical_visual_review"]["major_issues"],"recommended_redesign_focus":manifest["historical_visual_review"]["redesign_focus"]}}
 }
 candidate_path=ROOT/"candidate-ledger.jsonl"
 candidate_path.write_text(json.dumps(candidate)+"\n")
