@@ -30,16 +30,16 @@ def test_adapter_uses_pinned_v25_score_and_verdict():
     assert result["factor_points"]["hero_imagery"] == 25
 
 
-def test_adapter_withholds_score_when_a_factor_is_uncertain():
+def test_adapter_withholds_score_when_a_required_factor_is_uncertain():
     values = factors()
-    values["image_quality"] = {"state": "uncertain", "severity": None, "evidence": "not calibrated"}
+    values["design_freshness"] = {"state": "uncertain", "severity": None, "evidence": "not calibrated"}
     replicate = {"factors": values, "evidence_coverage": {
-        "score_eligible": False, "blocked_factors": ["image_quality"]
+        "score_eligible": False, "blocked_factors": ["design_freshness"]
     }}
     result = score_with_v25_contract(replicate, {}, lambda *_: (_ for _ in ()).throw(AssertionError()))
     assert result["score"] is None
     assert result["score_status"] == "withheld_insufficient_evidence"
-    assert "image_quality" in result["blocked_factors"]
+    assert "design_freshness" in result["blocked_factors"]
 
 
 def test_explicitly_not_applicable_interactions_can_be_zero_contribution():
