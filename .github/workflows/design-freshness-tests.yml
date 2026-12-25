@@ -11,6 +11,7 @@ on:
       - tests/test_evidence_aware_scoring.py
       - tools/factor_review_packet.py
       - tools/factor_evidence_bridge.py
+      - tools/nim_text_evidence_adapter.py
       - tools/interaction_functional_audit.py
       - tests/test_factor_review_packet.py
       - tests/test_interaction_functional_audit.py
@@ -43,6 +44,7 @@ jobs:
           python -m py_compile tools/run_website_ocr_assessment.py
           python -m py_compile tools/factor_review_packet.py
           python -m py_compile tools/factor_evidence_bridge.py
+          python -m py_compile tools/nim_text_evidence_adapter.py
           python -m py_compile tools/interaction_functional_audit.py
       - name: Test design evidence and scoring gates
         env:
