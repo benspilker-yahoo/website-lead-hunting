@@ -33,6 +33,37 @@ class HeroEvidenceTests(unittest.TestCase):
             self.assertTrue((root / result["images"][0]["crop_file"]).is_file())
             self.assertEqual(len(calls), 3)
 
+    def test_mobile_hero_uses_physical_capture_scale_and_active_slide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frame = Image.new("RGB", (390, 844), "white")
+            frame.paste(Image.new("RGB", (390, 268), "#789abc"), (0, 18))
+            frame.save(root / "mobile_top.jpg")
+            packet = {"browser_dom_ground_truth": {"mobile": {
+                "viewport": {"width": 390, "height": 844},
+                "layout_viewport": {"width": 1160, "height": 2511},
+                "css_background_images": [
+                    {"tag": "DIV", "className": "slideshow_bg",
+                     "backgroundImage": 'url("https://example.test/slideshow_bg.png")',
+                     "box": {"x": 0, "y": 53, "width": 1160, "height": 797}},
+                    {"tag": "LI", "className": "cycle-slide cycle-slide-active",
+                     "backgroundImage": 'url("https://example.test/slides_01.jpg")',
+                     "box": {"x": 0, "y": 53, "width": 1160, "height": 797}},
+                    {"tag": "DIV", "className": "below_fold",
+                     "backgroundImage": 'url("https://example.test/below.jpg")',
+                     "box": {"x": 0, "y": 1651, "width": 1160, "height": 1036}},
+                ]}}}
+            calls = []
+            result = evidence.collect_hero_visual_evidence(
+                root, packet, "Test Hardscape", lambda image: calls.append(image.size) or "a stone patio")
+            mobile = next(x for x in result["images"] if x["viewport"] == "mobile")
+            self.assertEqual(mobile["src"], "https://example.test/slides_01.jpg")
+            self.assertEqual(mobile["box"], {"x": 0, "y": 18, "width": 390, "height": 268})
+            self.assertEqual(mobile["capture_status"], "complete")
+            self.assertEqual(mobile["rendered_crop_dimensions_px"], {"width": 390, "height": 268})
+            self.assertAlmostEqual(mobile["area_percent"], 31.8, delta=1.0)
+            self.assertIn((390, 268), calls)
+
     def test_landscape_hero_uses_overlapping_panel_captions(self):
         image = Image.new("RGB", (1440, 797), "white")
         regions = evidence._caption_regions(image)
