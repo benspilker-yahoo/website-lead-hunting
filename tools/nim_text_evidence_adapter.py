@@ -739,10 +739,10 @@ def _safe_http_error_details(exc: HTTPError) -> dict:
                 value = error.get(source) if isinstance(error, dict) else None
                 if isinstance(value, (str, int, float)):
                     safe = str(value)
-                    safe = re.sub(r"(?i)bearer\\s+\\S+", "Bearer [redacted]", safe)
+                    safe = re.sub(r"(?i)bearer\s+\S+", "Bearer [redacted]", safe)
                     safe = re.sub(r"nvapi-[A-Za-z0-9_-]+", "[redacted]", safe)
-                    safe = re.sub(r"(?i)(api[_ -]?key|token)\\s*[:=]\\s*\\S+",
-                                  r"\\1=[redacted]", safe)
+                    safe = re.sub(r"(?i)(api[_ -]?key|token)\s*[:=]\s*\S+",
+                                  r"\1=[redacted]", safe)
                     details[target] = safe[:320]
     except Exception:
         details["provider_error_body"] = "unavailable_or_non_json"
