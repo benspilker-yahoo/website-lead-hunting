@@ -1,5 +1,5 @@
 import unittest
-from historical_factor_calibration import analyze, split_sites, prefer_authoritative_rows
+from historical_factor_calibration import analyze, split_sites, prefer_authoritative_rows, build_design_freshness_reconciliation
 M={"default":{"none":0,"minor":5,"moderate":25,"severe":50},
 "design_freshness":{"none":0,"minor":5,"moderate":50,"severe":60},
 "interactions":{"none":0,"minor":1,"moderate":5,"severe":10},"evaluator_version":"fixed-factors-v25"}
@@ -55,6 +55,29 @@ class HistoricalCalibrationTests(unittest.TestCase):
   rows=[history_row(f"s{i}.test") for i in range(20)]
   ref1,hold1=split_sites(rows);ref2,hold2=split_sites(list(reversed(rows)))
   self.assertEqual(hold1,hold2);self.assertFalse(set(ref1)&set(hold1))
+ def test_design_freshness_reconciliation_separates_mobile_layout_from_visual_age(self):
+  history=history_row("creative.test")
+  history["historical_cross_checks"]={"chatgpt_high_medium_visual_review":{
+   "visual_verdict":"high","visual_score":100,
+   "major_issues":"Mobile horizontal overflow and content clipping.",
+   "recommended_redesign_focus":"Modernize visual identity and replace dated decorative treatments."}}
+  report={"requested_url":"https://creative.test/","mobile_layout_geometry":{
+   "status":"measured","capture_viewport_width":390,"layout_viewport_width":1160,
+   "document_width":1160,"visual_viewport_scale":0.3362,"desktop_width_scaled_to_mobile":True},
+   "design_freshness_evidence":{"dimensions":{"typography":{"status":"evidence_available",
+    "observations":[{"viewport":"desktop","finding":"computed_typography_sample",
+     "evidence":"16px median","measurements":{"median_font_size":16}}]}}},
+   "replicates":[{"replicate":1,"factors":{"design_freshness":{"state":"uncertain","severity":None,
+    "evidence_gate":{"reason":"mobile_responsiveness_is_not_design_age"}}},
+    "cue_answers":{"modern_layout_responsive":"no","legacy_typography_branding_desktop":"no"}}]}
+  result=build_design_freshness_reconciliation(report,history)
+  self.assertEqual(result["historical_design_freshness"]["mean_points"],50)
+  self.assertTrue(result["interpretation"]["mobile_responsiveness_is_separate_from_design_age"])
+  self.assertTrue(result["interpretation"]["desktop_width_scaled_to_mobile"])
+  self.assertEqual(result["current_text_only_evidence"]["replicates"][0]["evidence_gate"]["reason"],
+   "mobile_responsiveness_is_not_design_age")
+  self.assertFalse(result["production_scoring_changed"])
+
  def test_historical_aggregation_metadata_is_preserved(self):
   result=analyze({"requested_url":"https://sample.test/","replicates":[]},[history_row()],M)
   self.assertEqual(result["site"]["historical_score_aggregation"],"arithmetic_mean_rounded_half_up")
