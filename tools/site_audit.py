@@ -519,7 +519,7 @@ async def collect_dom_facts(page) -> dict:
           unresolved_source: !resolvedSrc && deferredSources.length === 0 && !srcset};
       });
       const text = document.body?.innerText || '';
-      const copyright_years = [...text.matchAll(/(?:©|copyright)\\s*(?:(?:19|20)\\d{2}\\s*[-–]\\s*)?((?:19|20)\\d{2})/ig)].map(m => Number(m[1]));
+      const copyright_years = [...text.matchAll(/(?:©|copyright)\s*(?:(?:19|20)\d{2}\s*[-–]\s*)?((?:19|20)\d{2})/ig)].map(m => Number(m[1]));
       const dates = [];
       for (const t of document.querySelectorAll('time[datetime]')) {
         const article = t.closest('article');
@@ -571,7 +571,7 @@ async def collect_dom_facts(page) -> dict:
           el.getAttribute('title'), el.getAttribute('class'), el.getAttribute('id'), el.getAttribute('alt')]
           .filter(Boolean).join(' ').slice(0, 500);
         const xLabel = /^(?:x|x social)$/i.test((el.getAttribute('aria-label') || '').trim());
-        if ((/(?:^|[\\s/_-])(?:x-logo|logo-x|icon-x|x-social)(?:$|[\\s/_-])/i.test(evidence) || xLabel) && visible(el))
+        if ((/(?:^|[\s/_-])(?:x-logo|logo-x|icon-x|x-social)(?:$|[\s/_-])/i.test(evidence) || xLabel) && visible(el))
           x_assets.push({tag: el.tagName.toLowerCase(), evidence});
       }
       const controls = [...document.querySelectorAll('button,[role="button"],[role="tab"]')].map((el, index) => ({
