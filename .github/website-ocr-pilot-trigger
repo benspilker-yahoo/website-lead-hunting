@@ -7,3 +7,7 @@ Use current-run evidence only for all seven required factors, evidence gates, re
 Keep pinned fixed-factors-v25 weights, point maps, and verdict thresholds unchanged. Do not relax evidence requirements. Keep NIM text-only with no image payloads. Verify the resolved business and URL in the run log before treating the assessment as valid. Report completed_scored or completed_unscored truthfully.
 
 Rerun request: execute this Creative Stone and Woodwork assessment now using the corrected target resolver committed on this branch. Three baseline replicates; no historical evidence contamination; NIM text-only.
+
+Collection repair regression rerun: Creative Stone and Woodwork.
+Use exactly 3 baseline replicates. Verify the physical mobile viewport separately from the layout viewport; scale mobile hero and image-region geometry into screenshot pixels; prefer the active slideshow image; exclude icon-named assets from content photography; preserve interaction outcome details and correct viewport labels.
+Run the complete compile/test gate before website capture. If tests pass, perform the fresh current-evidence assessment. Keep historical calibration separate, fixed v25 unchanged, NIM text-only, and do not infer missing or inconclusive factor evidence as clean.
