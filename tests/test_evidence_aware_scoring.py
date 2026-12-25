@@ -215,11 +215,32 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertIn("hero presence", quality["evidence"])
 
 
-    def test_image_retrieval_errors_prevent_clean_no_content_inventory_finding(self):
+    def test_confirmed_404_sources_can_complete_no_content_image_inventory(self):
         replicate = {"replicate": 1, "factors": self.factors()}
         signals = {"factor_evidence_bridge": {"image_quality": {
-            "asset_count": 2, "review_eligible_asset_count": 0,
-            "excluded_asset_count": 2, "asset_retrieval_error_count": 2,
+            "asset_count": 1, "asset_candidate_count": 4,
+            "asset_duplicate_content_count": 1, "asset_terminal_missing_count": 2,
+            "asset_unresolved_retrieval_error_count": 0,
+            "review_eligible_asset_count": 0, "excluded_asset_count": 1,
+            "asset_retrieval_error_count": 2,
+            "eligibility_reconciliation": {"status": "reconciled"},
+        }}}
+        apply_evidence_gates([replicate], signals)
+        quality = replicate["factors"]["image_quality"]
+        self.assertEqual(quality["state"], "assessed")
+        self.assertEqual(quality["severity"], "none")
+        self.assertEqual(quality["evidence_gate"]["basis"],
+                         "complete_inventory_no_eligible_content_images")
+        self.assertIn("confirmed HTTP 404 sources", quality["evidence"])
+
+    def test_unresolved_image_retrieval_errors_still_block_clean_inventory(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        signals = {"factor_evidence_bridge": {"image_quality": {
+            "asset_count": 1, "asset_candidate_count": 4,
+            "asset_duplicate_content_count": 1, "asset_terminal_missing_count": 1,
+            "asset_unresolved_retrieval_error_count": 1,
+            "review_eligible_asset_count": 0, "excluded_asset_count": 1,
+            "asset_retrieval_error_count": 2,
             "eligibility_reconciliation": {"status": "reconciled"},
         }}}
         apply_evidence_gates([replicate], signals)
@@ -258,6 +279,32 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         }
         apply_evidence_gates([replicate], {}, interaction)
         self.assertEqual(replicate["factors"]["interactions"]["state"], "uncertain")
+
+    def test_descriptive_desktop_area_labels_support_measured_design_cues(self):
+        cues = {
+            "modern_hierarchy_coherent": "yes",
+            "modern_component_system_consistent": "yes",
+            "modern_presentation_coherent": "yes",
+        }
+        evidence = {
+            "modern_hierarchy_coherent": "Area: desktop content; Measurement: H1 22px and body 16px.",
+            "modern_component_system_consistent": "Area: desktop controls; Measurement: 27 controls, 4 navigation links, 15px padding.",
+            "modern_presentation_coherent": "Area: desktop sections; Measurement: 5 semantic sections with 20px padding.",
+        }
+        dimensions = {
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"ratio": 1.375}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"controls": 27}}]},
+            "contemporary_presentation_patterns": {"status": "evidence_available", "observations": [{"measurements": {"sections": 5}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_size": 16}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
+        validation = design["evidence_gate"]["modern_evidence_validation"]
+        self.assertEqual(validation["named_area_count"], 2)
 
     def test_factor_weights_remain_external_and_unchanged(self):
         self.assertEqual(len(REQUIRED_FACTORS), 7)
