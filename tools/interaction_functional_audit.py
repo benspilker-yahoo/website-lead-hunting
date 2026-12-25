@@ -101,7 +101,20 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
     page.route("**/*", guard_request)
     failures = []
     page.on("requestfailed", lambda req: failures.append({"url": req.url[:220], "failure": str(req.failure)[:120]}))
-    initial = page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+    initial = None
+    # A transient origin-side 5xx must not silently erase the mobile/desktop
+    # control inventory. Retry only server errors; retain the final response.
+    for load_attempt in range(1, 4):
+        try:
+            initial = page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+        except Exception:
+            if load_attempt == 3:
+                raise
+            page.wait_for_timeout(400 * load_attempt)
+            continue
+        if initial is None or initial.status < 500 or load_attempt == 3:
+            break
+        page.wait_for_timeout(400 * load_attempt)
     page.wait_for_timeout(700)
     inventory = page.evaluate("""() => [...document.querySelectorAll('a,button,input,select,textarea,[role="button"],[role="link"],summary')]
       .filter(e => { const r=e.getBoundingClientRect(),s=getComputedStyle(e); return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'; })
@@ -145,7 +158,7 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
         if not target or target in click_seen:
             continue
         click_seen.add(target)
-        if len(click_results) >= 8:
+        if len(click_results) >= 12:
             break
         attempt_history = []
         expected_parts = urlsplit(target)
