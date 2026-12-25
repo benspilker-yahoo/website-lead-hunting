@@ -9,6 +9,7 @@ on:
       - tools/run_website_ocr_assessment.py
       - tools/historical_factor_calibration.py
       - tools/historical_screenshot_reconciliation.py
+      - tools/run_creative_stone_screenshot_recovery.py
       - tests/test_design_freshness_evidence.py
       - tests/test_evidence_aware_scoring.py
       - tests/test_historical_factor_calibration.py
@@ -51,6 +52,7 @@ jobs:
           python -m py_compile tools/run_website_ocr_assessment.py
           python -m py_compile tools/historical_factor_calibration.py
           python -m py_compile tools/historical_screenshot_reconciliation.py
+          python -m py_compile tools/run_creative_stone_screenshot_recovery.py
           python -m py_compile tools/factor_review_packet.py
           python -m py_compile tools/factor_evidence_bridge.py
           python -m py_compile tools/nim_text_evidence_adapter.py
