@@ -80,6 +80,12 @@ class FunctionalInteractionSafetyTests(unittest.TestCase):
         self.assertIn("page.wait_for_url(reached_expected, timeout=5000, wait_until=\"domcontentloaded\")", source)
         self.assertIn('"inconclusive_timeout" if navigation_wait_timed_out', source)
 
+    def test_audit_collects_at_least_ten_safe_clicks_and_retries_transient_page_5xx(self):
+        source = (Path(__file__).resolve().parents[1] / "tools" / "interaction_functional_audit.py").read_text(encoding="utf-8")
+        self.assertIn("if len(click_results) >= 12:", source)
+        self.assertIn("for load_attempt in range(1, 4):", source)
+        self.assertIn("initial.status < 500", source)
+
     def test_only_reversible_disclosures_are_activated(self):
         self.assertTrue(safe_disclosure_control("button", None, False, "button", "false", "menu", "Menu"))
         self.assertTrue(safe_disclosure_control("summary", None, False, None, None, None, "Details"))
