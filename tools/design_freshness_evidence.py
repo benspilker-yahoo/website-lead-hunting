@@ -222,7 +222,10 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
             "section_container_width_median_px": round(median(container_widths), 1) if container_widths else None,
             "control_style_signature_count": len(style_signatures),
             "most_common_control_style_share": round(repeated_control_styles / len(control_styles), 3) if control_styles else None,
-            "horizontal_overflow_px": max(0, (doc_width or 0) - (width or 0)) if width and doc_width else None,
+            "horizontal_overflow_px": round(max(0, (doc_width or 0) - (layout_width or width or 0)) * scale)
+                if (layout_width or width) and doc_width else None,
+            "horizontal_overflow_css_px": max(0, (doc_width or 0) - (layout_width or width or 0))
+                if (layout_width or width) and doc_width else None,
         }
         viewport_data["measured_style_profile"] = _measured_style_profile(headings, blocks, sections, controls, images)
         by_viewport[viewport_name] = viewport_data
