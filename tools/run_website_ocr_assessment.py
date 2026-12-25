@@ -479,21 +479,39 @@ def main():
     structural_checks=ocr_rubric.collect_structural_evidence(final_url)
     packet["ocr_structural_checks"]=structural_checks
     mobile_dom=(packet.get("browser_dom_ground_truth") or {}).get("mobile") or {}
-    mobile_viewport=int((mobile_dom.get("viewport") or {}).get("width") or 0)
+    capture_viewport=mobile_dom.get("capture_viewport") or mobile_dom.get("viewport") or {}
+    layout_viewport=mobile_dom.get("layout_viewport") or mobile_dom.get("viewport") or capture_viewport
+    mobile_viewport=int(capture_viewport.get("width") or 0)
+    mobile_height=int(capture_viewport.get("height") or 0)
+    layout_width=max(1,int(layout_viewport.get("width") or mobile_viewport or 1))
+    layout_height=max(1,int(layout_viewport.get("height") or mobile_height or 1))
     mobile_document=int((mobile_dom.get("document") or {}).get("width") or 0)
+    scale_x=mobile_viewport/layout_width if mobile_viewport else 1.0
+    scale_y=mobile_height/layout_height if mobile_height else 1.0
     offending=[]
     for group in ("headings","links","images"):
         for element in mobile_dom.get(group) or []:
             box=element.get("box") or element.get("rendered") or {}
-            x=int(box.get("x") or 0); width=int(box.get("width") or 0)
+            css_x=int(box.get("x") or 0); css_y=int(box.get("y") or 0)
+            css_width=int(box.get("width") or 0); css_height=int(box.get("height") or 0)
+            x=round(css_x*scale_x); y=round(css_y*scale_y)
+            width=round(css_width*scale_x); height=round(css_height*scale_y)
             if width and (x < -2 or x+width > mobile_viewport+2):
                 offending.append({"group":group,"text":str(element.get("text") or element.get("alt") or "")[:100],
-                                  "x":x,"right":x+width,"width":width})
-    overflow_px=max(0,mobile_document-mobile_viewport)
-    packet["mobile_layout_geometry"]={"viewport_width":mobile_viewport,"document_width":mobile_document,
-        "horizontal_overflow_px":overflow_px,"offending_elements":offending[:30],
-        "status":"overflow_confirmed" if overflow_px>8 else "no_measured_overflow",
-        "measurement":"documentElement.scrollWidth minus innerWidth; element bounds are attribution, not required to establish document overflow"}
+                                  "x":x,"right":x+width,"width":width,
+                                  "layout_box_css_px":{"x":css_x,"y":css_y,"width":css_width,"height":css_height}})
+    layout_overflow_css=max(0,mobile_document-layout_width)
+    overflow_px=round(layout_overflow_css*scale_x)
+    scaled_desktop_layout=bool(mobile_viewport and layout_width>mobile_viewport*1.2 and scale_x<0.85)
+    packet["mobile_layout_geometry"]={
+        "viewport_width":mobile_viewport,"viewport_height":mobile_height,
+        "layout_viewport_width":layout_width,"layout_viewport_height":layout_height,
+        "document_width":mobile_document,"horizontal_overflow_px":overflow_px,
+        "layout_to_capture_scale_factor":{"x":round(scale_x,4),"y":round(scale_y,4)},
+        "desktop_width_scaled_to_mobile":scaled_desktop_layout,
+        "offending_elements":offending[:30],
+        "status":"scaled_desktop_layout" if scaled_desktop_layout else "overflow_confirmed" if overflow_px>8 else "no_measured_overflow",
+        "measurement":"DOM boxes remain in CSS layout coordinates and are scaled to the physical capture viewport before clipping checks. A wide layout viewport scaled down to the device is reported separately from true horizontal overflow."}
     packet["views"]["desktop_top"]["ocr_text"] += "\nSTRUCTURED OCR RUBRIC CHECKS: " + json.dumps(structural_checks,ensure_ascii=False,separators=(",",":"))
     packet["derived_visual_signals"]=derived_signals
     audit["derived_visual_signals"]=derived_signals
