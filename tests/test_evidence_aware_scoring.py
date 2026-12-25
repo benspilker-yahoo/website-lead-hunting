@@ -183,6 +183,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                                       for key in READABILITY_CUES}}
         for name in ("hero_imagery", "layout_mobile"):
             replicate["factors"][name]["evidence"] = "Inspected visible hero/layout evidence at desktop and mobile; no material issue observed."
+        replicate["factors"]["image_quality"]["evidence"] = "Inspected all eligible content assets with complete current-run measurements; no technical rendering defect observed."
         replicate["factors"]["readability"]["evidence"] = "Inspected primary text, navigation, service and contact areas at desktop and mobile; no material readability issue observed."
         interaction = {"state": "not_applicable", "severity": None,
                        "not_applicable_eligible": True,
