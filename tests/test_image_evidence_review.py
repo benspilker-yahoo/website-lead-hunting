@@ -48,6 +48,34 @@ class ImageEvidenceReviewTests(unittest.TestCase):
         self.assertFalse(row["review_eligible"])
         self.assertEqual(row["role"], "utility_or_decorative_candidate")
 
+    def test_slideshow_logo_filename_is_excluded_without_logo_alt_or_caption(self):
+        asset = {"asset_id": "brand-file", "alt": "S.M.B. Creative Carpentry",
+                 "source_url": "https://example.test/images/slideshow_logo.png",
+                 "natural_dimensions_px": {"width": 508, "height": 200},
+                 "rendered_dimensions_px": {"width": 107, "height": 38},
+                 "upscale_ratio": {"width": 0.211, "height": 0.19},
+                 "technical_quality_screening": {"laplacian_variance_sharpness_proxy": 100},
+                 "semantic_subject_evidence": {"caption": "", "caption_status": "empty"}}
+        result = build_image_evidence_review({}, {"assets": [asset]})
+        row = result["image_quality"]["assets"][0]
+        self.assertFalse(row["review_eligible"])
+        self.assertEqual(row["role"], "utility_or_decorative_candidate")
+        self.assertEqual(row["exclusion_reason"], "brand_or_utility_filename_or_semantics")
+
+    def test_asset_evidence_readiness_keeps_aesthetics_separate(self):
+        asset = {"asset_id": "photo", "alt": "patio",
+                 "natural_dimensions_px": {"width": 800, "height": 600},
+                 "rendered_dimensions_px": {"width": 800, "height": 600},
+                 "upscale_ratio": {"width": 1.0, "height": 1.0},
+                 "technical_quality_screening": {"laplacian_variance_sharpness_proxy": 100},
+                 "semantic_subject_evidence": {"caption": "a stone patio", "caption_status": "complete"}}
+        result = build_image_evidence_review({}, {"assets": [asset]})
+        readiness = result["image_quality"]["assets"][0]["evidence_readiness"]
+        self.assertEqual(readiness["technical"], "measured")
+        self.assertEqual(readiness["semantic"], "caption_available")
+        self.assertEqual(readiness["aesthetic"], "not_assessed_by_technical_proxies")
+        self.assertEqual(result["image_quality"]["technical_evidence_ready_asset_count"], 1)
+
     def test_cover_cropping_is_not_mislabeled_as_geometric_distortion(self):
         asset = {"asset_id": "crop", "alt": "project photo",
                  "natural_dimensions_px": {"width": 400, "height": 200},
