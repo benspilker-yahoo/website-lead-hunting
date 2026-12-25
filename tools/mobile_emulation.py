@@ -80,7 +80,7 @@ def chrome_cdp_user_agent_metadata(chrome_version: str) -> dict:
     }
 
 
-async def mobile_viewport_geometry(page) -> dict:
+async def mobile_viewport_geometry(page, expected_emulation: dict | None = None) -> dict:
     """Record the real CSS/layout viewport and element geometry for mobile evidence."""
     return await page.evaluate(r"""() => {
       const rect = el => {
@@ -117,7 +117,7 @@ async def mobile_viewport_geometry(page) -> dict:
       const vv = window.visualViewport;
       const meta = document.querySelector('meta[name="viewport"]');
       return {
-        expectedEmulation: {width: 390, height: 844, isMobile: true, hasTouch: true},
+        expectedEmulation: expected_emulation || {width: innerWidth, height: innerHeight, isMobile: false, hasTouch: false},
         window: {innerWidth, innerHeight, outerWidth, outerHeight, devicePixelRatio},
         visualViewport: vv ? {width: vv.width, height: vv.height, scale: vv.scale,
           offsetLeft: vv.offsetLeft, offsetTop: vv.offsetTop} : null,
