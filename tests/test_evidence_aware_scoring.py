@@ -57,7 +57,14 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         }
         replicate = {"replicate": 1, "factors": self.factors(),
                      "cue_answers": cues, "cue_evidence": evidence}
-        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        apply_evidence_gates([replicate], {
+            "design_freshness_evidence": {"dimensions": dimensions},
+            "image_informed_visual_validation": {
+                "status": "paired_visual_reference_validated",
+                "image_payloads_sent": True,
+                "reference_id": "test-paired-visual-reference",
+            },
+        })
         design = replicate["factors"]["design_freshness"]
         self.assertEqual(design["state"], "assessed")
         self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
@@ -97,9 +104,8 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
         design = replicate["factors"]["design_freshness"]
-        self.assertEqual(design["state"], "assessed")
-        self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
-        self.assertGreaterEqual(design["evidence_gate"]["modern_evidence_validation"]["named_area_count"], 2)
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reason"], "no_affirmative_modern_design_evidence")
 
     def test_clean_design_stays_uncertain_when_modern_evidence_is_too_thin(self):
         cues = {"modern_hierarchy_coherent": "yes", "modern_typography_coherent": "yes"}
