@@ -66,3 +66,53 @@ def test_adapter_rejects_interaction_na_without_empty_inventory_proof():
     result = score_with_v25_contract(replicate, {}, lambda *_: (_ for _ in ()).throw(AssertionError()))
     assert result["score"] is None
     assert "interactions" in result["blocked_factors"]
+
+
+def test_optional_factor_presence_combinations_never_block_v25_score():
+    # Both present, either one absent, and both absent.
+    for image_present, interactions_present in (
+        (True, True), (False, True), (True, False), (False, False)
+    ):
+        values = factors()
+        omitted = []
+        if not image_present:
+            values["image_quality"] = {"state": "uncertain", "severity": None,
+                                       "evidence": "Not calibrated; excluded."}
+            omitted.append("image_quality")
+        if not interactions_present:
+            values["interactions"] = {"state": "uncertain", "severity": None,
+                                      "evidence": "Insufficient click evidence; excluded."}
+            omitted.append("interactions")
+        replicate = {"factors": values, "evidence_coverage": {
+            "score_eligible": True, "blocked_factors": [],
+            "optional_unassessed_factors": omitted,
+        }}
+        def scorer(scored, audit):
+            assert set(scored) == set((
+                "hero_imagery", "image_quality", "design_freshness", "readability",
+                "layout_mobile", "broken_images", "interactions",
+            ))
+            return {
+                "errors": [], "score": 62, "verdict": "medium",
+                "factor_points": {name: 0 for name in scored},
+                "score_contributions": [{"cue": name, "points": 0} for name in scored],
+                "factors": {name: dict(item) for name, item in scored.items()},
+            }
+        result = score_with_v25_contract(replicate, {}, scorer)
+        assert result["score"] == 62
+        assert result["score_status"] == "eligible"
+        assert set(result["optional_factor_coverage"]["not_assessed_and_excluded"]) == set(omitted)
+        assert not (set(omitted) & set(result["factor_points"]))
+        assert not (set(omitted) & {item["cue"] for item in result["score_contributions"]})
+        assert not (set(omitted) & set(result["v25_result"]["factors"]))
+
+
+def test_required_core_factor_still_blocks_v25_score():
+    values = factors()
+    values["layout_mobile"] = {"state": "uncertain", "severity": None, "evidence": "Missing"}
+    replicate = {"factors": values, "evidence_coverage": {
+        "score_eligible": False, "blocked_factors": ["layout_mobile"],
+    }}
+    result = score_with_v25_contract(replicate, {}, lambda *_: (_ for _ in ()).throw(AssertionError()))
+    assert result["score"] is None
+    assert "layout_mobile" in result["blocked_factors"]
