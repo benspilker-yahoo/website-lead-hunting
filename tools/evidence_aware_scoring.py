@@ -66,25 +66,43 @@ def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signa
             r"style signatures|unstyled section)\b", note, re.IGNORECASE))
         return numeric and measured_property
 
+    cue_dimension = {
+        "modern_hierarchy_coherent": "visual_hierarchy_composition",
+        "modern_typography_coherent": "typography",
+        "modern_component_system_consistent": "component_consistency",
+        "modern_layout_responsive": "layout_conventions",
+        "modern_color_system_coherent": "color_visual_consistency",
+        "modern_presentation_coherent": "contemporary_presentation_patterns",
+    }
     supported = []
     areas: set[str] = set()
+    supported_dimensions: set[str] = set()
+    inventory = derived_signals.get("design_freshness_evidence") or {}
+    dimensions = inventory.get("dimensions") or {}
     for cue_id in MODERN_DESIGN_CUES:
         if str(cue_answers.get(cue_id, "")).strip().casefold() != "yes":
             continue
         note = str(cue_evidence.get(cue_id) or "")
         cue_areas = named_areas(note)
-        if cue_areas and has_measurement(note):
+        dimension_name = cue_dimension[cue_id]
+        dimension = dimensions.get(dimension_name) or {}
+        measured_observations = [
+            item for item in dimension.get("observations") or []
+            if isinstance(item.get("measurements"), dict) and item.get("measurements")
+        ]
+        # A cue is supported by its own named viewport/area plus an independent
+        # structured measurement from the corresponding current-run dimension.
+        if cue_areas and dimension.get("status") == "evidence_available" and measured_observations:
             supported.append(cue_id)
+            supported_dimensions.add(dimension_name)
             areas.update(cue_areas)
-    inventory = derived_signals.get("design_freshness_evidence") or {}
-    dimensions = inventory.get("dimensions") or {}
     covered = sum(1 for item in dimensions.values() if item.get("status") == "evidence_available")
-    sufficient = len(supported) >= 3 and len(areas) >= 2 and covered >= 4
+    sufficient = len(supported_dimensions) >= 3 and len(areas) >= 2 and covered >= 4
     return {"status": "sufficient" if sufficient else "insufficient",
-            "supporting_cue_ids": supported, "named_area_count": len(areas),
-            "named_areas": sorted(areas), "dimensions_with_evidence": covered,
-            "required_cue_count": 3, "required_named_area_count": 2,
-            "required_dimension_count": 4}
+            "supporting_cue_ids": supported, "supporting_dimensions": sorted(supported_dimensions),
+            "named_area_count": len(areas), "named_areas": sorted(areas),
+            "dimensions_with_evidence": covered, "required_cue_count": 3,
+            "required_named_area_count": 2, "required_dimension_count": 4}
 
 
 def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
@@ -111,6 +129,29 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 merged["functional_behavior_tested"] = interaction_evidence.get("functional_behavior_tested") is True
             if functional_detail and functional_detail not in model_detail:
                 merged["evidence"] = (model_detail + " " + functional_detail).strip()[:2400]
+            # The audit is shared across NIM replicates. When its bounded
+            # browser-click sample is entirely successful, with no failed or
+            # inconclusive actions, apply the rubric's clean-sample result
+            # consistently even if a replicate omits the factor answer.
+            outcomes = interaction_evidence.get("functional_outcomes") or {}
+            tested = int(outcomes.get("tested_outcome_count") or 0)
+            successes = int(outcomes.get("verified_success_count") or 0)
+            failures = int(outcomes.get("verified_failure_count") or 0)
+            inconclusive = int(outcomes.get("inconclusive_count") or 0) + int(outcomes.get("inconclusive_timeout_count") or 0)
+            if tested >= 10 and successes == tested and failures == 0 and inconclusive == 0:
+                merged["state"] = "assessed"
+                merged["severity"] = "none"
+                merged["functional_behavior_tested"] = True
+                merged["evidence"] = (
+                    f"Current-run safe browser audit verified {successes}/{tested} tested actions successful, "
+                    "with 0 verified failures and 0 inconclusive outcomes. "
+                    "This clean result applies only to the tested sample; untested controls and forms remain unverified. "
+                    + functional_detail
+                ).strip()[:2400]
+                merged["evidence_gate"] = {
+                    "status": "passed", "basis": "current_run_verified_clean_interaction_sample",
+                    "tested_outcome_count": tested, "untested_controls_remain_unverified": True,
+                }
             factors["interactions"] = merged
         interaction = factors.get("interactions")
         if interaction and interaction.get("state") == "not_applicable" and not (
@@ -204,19 +245,42 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 }
 
         quality = factors.get("image_quality")
-        if quality and quality.get("state") == "assessed":
-            quality_validation = (derived_signals.get("image_region_metrics") or {}).get(
-                "quality_validation", {}
+        if quality:
+            image_bridge = (derived_signals.get("factor_evidence_bridge") or {}).get("image_quality") or {}
+            reconciliation = image_bridge.get("eligibility_reconciliation") or {}
+            asset_count = int(image_bridge.get("asset_count") or 0)
+            eligible_count = int(image_bridge.get("review_eligible_asset_count") or 0)
+            excluded_count = int(image_bridge.get("excluded_asset_count") or 0)
+            retrieval_errors = int(image_bridge.get("asset_retrieval_error_count") or 0)
+            complete_no_content_assets = (
+                asset_count > 0 and eligible_count == 0 and excluded_count == asset_count
+                and retrieval_errors == 0 and reconciliation.get("status") == "reconciled"
             )
-            if quality_validation.get("status") != "calibrated":
-                _uncertain(
-                    quality, "image_quality_not_calibrated",
-                    "Sharpness, upscaling, color and edge metrics are screening proxies; semantic relevance and aesthetic quality have not been validated against labeled examples.",
+            if complete_no_content_assets and quality.get("state") == "assessed" and quality.get("severity") == "none":
+                quality["evidence"] = (
+                    f"Complete current-run image inventory reconciled {asset_count} retrieved assets: "
+                    f"0 eligible content images and {excluded_count} utility/decorative assets, with 0 retrieval errors. "
+                    "There were no content-image assets on which to assess technical or aesthetic quality; "
+                    "hero presence and broken hero media are assessed separately."
                 )
-            else:
                 quality["evidence_gate"] = {
-                    "status": "passed", "basis": "calibrated_local_image_quality_validation"
+                    "status": "passed", "basis": "complete_inventory_no_eligible_content_images",
+                    "asset_count": asset_count, "eligible_content_asset_count": 0,
+                    "excluded_utility_asset_count": excluded_count, "retrieval_error_count": 0,
                 }
+            elif quality.get("state") == "assessed":
+                quality_validation = (derived_signals.get("image_region_metrics") or {}).get(
+                    "quality_validation", {}
+                )
+                if quality_validation.get("status") != "calibrated":
+                    _uncertain(
+                        quality, "image_quality_not_calibrated",
+                        "Sharpness, upscaling, color and edge metrics are screening proxies; semantic relevance and aesthetic quality have not been validated against labeled examples.",
+                    )
+                else:
+                    quality["evidence_gate"] = {
+                        "status": "passed", "basis": "calibrated_local_image_quality_validation"
+                    }
 
         for factor_name in REQUIRED_FACTORS:
             value = factors.get(factor_name)
