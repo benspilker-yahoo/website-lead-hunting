@@ -203,8 +203,11 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         replicate = {"replicate": 1, "factors": self.factors()}
         replicate["factors"]["image_quality"]["evidence"] = "Evidence packet contained no positive cue."
         signals = {"factor_evidence_bridge": {"image_quality": {
-            "asset_count": 2, "review_eligible_asset_count": 0,
-            "excluded_asset_count": 2, "asset_retrieval_error_count": 0,
+            "asset_count": 2, "asset_candidate_count": 2,
+            "asset_duplicate_content_count": 0, "asset_terminal_missing_count": 0,
+            "asset_unresolved_retrieval_error_count": 0,
+            "review_eligible_asset_count": 0, "excluded_asset_count": 2,
+            "asset_retrieval_error_count": 0,
             "eligibility_reconciliation": {"status": "reconciled"},
         }}}
         apply_evidence_gates([replicate], signals)
