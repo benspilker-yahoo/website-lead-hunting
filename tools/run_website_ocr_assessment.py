@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 import numpy as np, cv2
 from PIL import Image
 import nim_hero_imagery_evidence as hero_imagery_evidence
-from evidence_aware_scoring import apply_evidence_gates, score_replicate
+from evidence_aware_scoring import apply_evidence_gates, score_replicate, _modern_design_evidence
 from replicate_quality_gate import REQUIRED_FACTORS, build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
@@ -595,6 +595,7 @@ def main():
     adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
     adapter._cue_prompt=v10_text_only_prompt
     NIM_EVIDENCE_DELIVERY_AUDIT=[]
+    current_replicate=0
     original_post_text=adapter._post_text
     def audited_text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
         bridge=adapter.CURRENT_PACKET.get("factor_evidence_bridge") or {}
@@ -891,6 +892,120 @@ def main():
             note="Bootstrap dependency evidence exists and a Bootstrap resource failed: "+json.dumps(mobile.get("failed_requests",[]),ensure_ascii=False)
             cue_answers["bootstrap_integrity_failure"]="yes"; cue_evidence["bootstrap_integrity_failure"]=note
             response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,"probabilities":{},"evidence":note}
+
+        # Focused evidence clarification is part of the same replicate, not an
+        # additional replicate. It is requested only when a required factor is
+        # unresolved or its evidence fails the existing validator. The v25
+        # weights, factor requirements, and severity thresholds are untouched.
+        design_validation=_modern_design_evidence(cue_answers,cue_evidence,derived_signals)
+        design_group_names=("design_freshness_desktop","design_freshness_mobile","design_freshness_modern_evidence")
+        design_ids=[cue_id for group_name in design_group_names
+                    for cue_id,_ in review.CUE_QUESTIONS.get(group_name,[])]
+        dated_ids=[cue_id for group_name in ("design_freshness_desktop","design_freshness_mobile")
+                   for cue_id,_ in review.CUE_QUESTIONS.get(group_name,[])]
+        design_positive=[cue_id for cue_id in dated_ids
+                         if cue_answers.get(cue_id)=="yes" and str(cue_evidence.get(cue_id) or "").strip()]
+        design_choice=(response.get("answers") or {}).get("design_freshness",{}).get("choice")
+        design_assessable=((design_choice=="none" and design_validation.get("status")=="sufficient")
+                           or (design_choice in {"minor","moderate","severe"} and bool(design_positive)))
+        hero_semantic_decision=str(cue_answers.get("hero_business_relevance_mismatch","")).strip().lower() in {"yes","no"}
+        hero_factor_assessable=(hero_text_packet.get("status")=="no_hero_media_detected" or
+                                (hero_text_packet.get("status")=="captioned" and hero_semantic_decision))
+        focus_groups=[]
+        if not design_assessable:
+            focus_groups.extend(design_group_names)
+        if not hero_factor_assessable:
+            focus_groups.append("hero_imagery")
+        if focus_groups:
+            focus_questions={}
+            focus_ids=[]
+            for group_name in focus_groups:
+                rows=review.CUE_QUESTIONS.get(group_name,[])
+                focus_questions[group_name]=[{"cue_id":cue_id,"question":question} for cue_id,question in rows]
+                focus_ids.extend(cue_id for cue_id,_ in rows)
+            focus_ids=list(dict.fromkeys(focus_ids))
+            bridge=adapter.CURRENT_PACKET.get("factor_evidence_bridge") or {}
+            bridge_serialized=json.dumps(bridge,ensure_ascii=False,separators=(",",":"))
+            focused_context={
+                "business":TARGET.get("business"),"website":TARGET.get("website"),
+                "hero_visual_evidence":hero_text_packet,
+                "design_freshness_evidence":derived_signals.get("design_freshness_evidence") or {},
+                "mobile_layout_geometry":packet.get("mobile_layout_geometry") or {},
+                "desktop_mobile_viewport_profiles":(packet.get("capture_metadata") or {}).get("capture_profiles") or {},
+            }
+            focused_prompt=(
+                "Perform a focused evidence clarification for the currently running replicate. "
+                "This is not a new replicate and must not change any scoring weights or thresholds. "
+                "Assess only the listed required-factor cues using the supplied measured evidence. "
+                "Do not optimize for a high or low score. Use yes/no/not_visible. "
+                "Use not_visible only when the specific evidence is genuinely insufficient. "
+                "For every answer, provide a concise evidence note. For every YES on a modern-design cue, "
+                "the note MUST contain Area: <named page area>; Measurement: <exact measured fields and values>. "
+                "For hero relevance, quote the exact local caption and connect it to the named business/service context; "
+                "do not use filenames or alt text. For hero composition, cite both panel captions when available. "
+                "A related home/pool/landscaping/stone/patio scene is not automatically a mismatch for a hardscape contractor. "
+                "Do not claim to see screenshot pixels; only use the local captions, OCR, DOM, geometry, and measured CSS evidence.\n\n"
+                "Complete current evidence packet (required; text-only):\n"
+                + adapter.CURRENT_EVIDENCE_TEXT
+                + "\n\nExact factor evidence bridge (required):\n" + bridge_serialized
+                + "\n\nFocused context:\n" + json.dumps(focused_context,ensure_ascii=False,separators=(",",":"))
+                + "\n\nCue definitions to answer:\n" + json.dumps(focus_questions,ensure_ascii=False,separators=(",",":"))
+                + "\n\nReturn JSON only with exactly these top-level fields: "
+                + '{"cue_answers":{"cue_id":"yes|no|not_visible"},'
+                + '"cue_evidence":{"cue_id":"specific evidence note"}}. '
+                + "Return every listed cue exactly once. Do not return a score."
+            )
+            focused_result={"status":"failed","groups":focus_groups,"merged_cue_ids":[]}
+            try:
+                focused_payload,focused_text=adapter._post_text(key,focused_prompt,max_tokens=4096)
+                focused_parsed=review.parse_json_object(
+                    focused_text,
+                    lambda obj:isinstance(obj.get("cue_answers"),dict) and isinstance(obj.get("cue_evidence"),dict))
+                focused_answers=focused_parsed.get("cue_answers") or {}
+                focused_evidence=focused_parsed.get("cue_evidence") or {}
+                merged=[]
+                for cue_id in focus_ids:
+                    choice=str(focused_answers.get(cue_id) or "").strip().casefold().replace(" ","_")
+                    note=str(focused_evidence.get(cue_id) or "").strip()
+                    if choice not in {"yes","no","not_visible"} or not note:
+                        continue
+                    if cue_id in {
+                        "modern_hierarchy_coherent","modern_typography_coherent",
+                        "modern_component_system_consistent","modern_layout_responsive",
+                        "modern_color_system_coherent","modern_presentation_coherent",
+                    } and choice=="yes":
+                        if not ("Area:" in note and "Measurement:" in note and any(ch.isdigit() for ch in note)):
+                            choice="not_visible"
+                            note="Focused response did not provide the required named area and exact measurement for this modern-design cue."
+                    if cue_id=="hero_business_relevance_mismatch" and choice=="no":
+                        captions=[str(item.get("caption") or "") for viewport in (hero_text_packet.get("images") or [])
+                                  for item in (viewport.get("captions_by_region") or [])]
+                        if not any(caption and caption.casefold() in note.casefold() for caption in captions):
+                            choice="not_visible"
+                            note="Focused response did not quote a specific available local hero caption to support the relevance decision."
+                    cue_answers[cue_id]=choice
+                    cue_evidence[cue_id]=note[:1800]
+                    merged.append(cue_id)
+                focused_model=str(focused_payload.get("model") or MODEL)
+                focused_usage=focused_payload.get("usage") or {}
+                focused_result={"status":"completed" if len(merged)==len(focus_ids) else "partial",
+                    "groups":focus_groups,"merged_cue_ids":merged,
+                    "missing_cue_ids":[cue_id for cue_id in focus_ids if cue_id not in merged],
+                    "model":focused_model,"usage":focused_usage}
+                REQUEST_LOG.append({"request_number":"R"+str(current_replicate)+"-focused",
+                    "request_kind":"focused_required_factor_evidence","replicate":current_replicate,
+                    "status":"success","returned_model":focused_model,"image_payloads_sent":False,
+                    "content_type":"plain_text_string","usage":focused_usage,
+                    "evidence_delivery_audit":dict(NIM_EVIDENCE_DELIVERY_AUDIT[-1]) if NIM_EVIDENCE_DELIVERY_AUDIT else None})
+            except Exception as exc:
+                focused_result={"status":"failed","groups":focus_groups,"merged_cue_ids":[],
+                    "error":type(exc).__name__+": "+str(exc)[:400]}
+                REQUEST_LOG.append({"request_number":"R"+str(current_replicate)+"-focused",
+                    "request_kind":"focused_required_factor_evidence","replicate":current_replicate,
+                    "status":"failed","returned_model":None,"image_payloads_sent":False,
+                    "content_type":"plain_text_string","error":focused_result["error"]})
+            response["focused_factor_recheck"]=focused_result
+
         response["ocr_structural_checks"]=structural_checks
         response["mobile_layout_geometry"]=mobile_geometry
         # Recompute affected factor severities after deterministic cue corrections;
@@ -929,6 +1044,7 @@ def main():
     diagnostics_dir=review_dir/"text-only-diagnostics"
     diagnostics_dir.mkdir(parents=True,exist_ok=True)
     for replicate in range(1,args.replicates+1):
+        current_replicate=replicate
         response=review.request_nim(key,None,None)
         REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
             "image_payloads_sent":False,"content_type":"plain_text_string",
@@ -958,6 +1074,7 @@ def main():
             "design_freshness_justification":response.get("design_freshness_justification") or "",
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
             "evidence_delivery_audit":response.get("evidence_delivery_audit"),
+            "focused_factor_recheck":response.get("focused_factor_recheck"),
             "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
         }
         replicates.append(item)
@@ -1053,8 +1170,11 @@ def main():
     quality_gate=finalize_replicate_quality_gate(quality_gate,aggregate_record)
     uncertain_factors=sorted({name for name,value in aggregate_record["factors"].items()
                               if value.get("state")=="uncertain"})
-    returned_models=sorted({str(item.get("model")) for item in replicates if item.get("model")})
-    bridge_delivery_verified=(len(NIM_EVIDENCE_DELIVERY_AUDIT)==len(replicates)
+    returned_models=sorted(
+        {str(item.get("model")) for item in replicates if item.get("model")}
+        | {str(item.get("returned_model")) for item in REQUEST_LOG if item.get("returned_model")}
+    )
+    bridge_delivery_verified=(len(NIM_EVIDENCE_DELIVERY_AUDIT)>=len(replicates)
         and all(item.get("bridge_present_in_actual_prompt") is True
                 and item.get("prompt_contains_complete_compact_packet") is True
                 and item.get("image_bytes_sent") is False
