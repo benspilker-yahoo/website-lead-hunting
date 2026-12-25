@@ -10,3 +10,5 @@ Validate design freshness using six structured current-run DOM/CSS dimensions, n
 Reconcile interactions consistently across all replicates only when at least ten safe browser actions are actually tested and every tested action succeeds with zero failures or inconclusive outcomes. Untested controls/forms must remain explicitly unverified.
 Check report.json, summary.md, evidence-gap matrix, and calibration artifact for consistent current-run status and historical isolation.
 Do not launch the nine-site cohort.
+
+Execution request: launch a fresh All Pro Septic assessment now on duckai-chatgpt using three baseline replicates and the current implementation. This is a new assessment run, not a regression-only run. Preserve all current-evidence-only and historical-calibration-only boundaries.
