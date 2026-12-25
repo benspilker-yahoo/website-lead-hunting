@@ -333,10 +333,8 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
         design = replicate["factors"]["design_freshness"]
-        self.assertEqual(design["state"], "assessed")
-        self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
-        validation = design["evidence_gate"]["modern_evidence_validation"]
-        self.assertEqual(validation["named_area_count"], 2)
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reason"], "no_affirmative_modern_design_evidence")
 
     def test_factor_weights_remain_external_and_unchanged(self):
         self.assertEqual(len(REQUIRED_FACTORS), 5)
@@ -354,6 +352,9 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         signals = {"measured_design_style": {
             "calibration": {"status": "validated"},
             "affirmative_modern_evidence": {"status": "sufficient"},
+        }, "image_informed_visual_validation": {
+            "status": "validated", "image_payloads_sent": True,
+            "reference_id": "paired-reference-test",
         }}
         replicate["cue_answers"] = cues
         replicate["cue_evidence"] = cue_evidence
