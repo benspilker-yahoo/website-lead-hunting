@@ -96,8 +96,9 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
         "factor_diagnostics": diagnostics,
         "policy": {
             "normal_variation": "A severity spread of zero or one ordered level is accepted without retry.",
-            "retry_trigger": "Queue one additional assessment when exactly one baseline replicate lacks a factor result, or when all baseline results are present and severity spread is at least two ordered levels.",
-            "systematic_gap": "If two or more baseline replicates lack the same factor evidence, do not retry the unchanged evidence packet; record a systematic evidence gap.",
+            "retry_trigger": "Queue one focused additional assessment only when exactly one baseline replicate lacks a factor result and supporting evidence for that factor is available to re-evaluate.",
+            "no_retry_for_variation": "Severity spread alone never triggers a retry; do not repeat the same evidence packet merely to average disagreement.",
+            "systematic_gap": "If two or more baseline replicates lack the same factor evidence, or supporting evidence is unavailable, do not retry; record the evidence gap.",
             "retry_limit": "At most one additional assessment per site run.",
             "score_gate": "Variation alone never blocks scoring. Required factors need at least the baseline replicate count of valid observations after any retry.",
         },
