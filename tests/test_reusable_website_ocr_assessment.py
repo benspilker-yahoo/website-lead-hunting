@@ -38,6 +38,15 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn("interaction_behavior_assessment", source)
         self.assertIn("interaction_outcome_classification", source)
 
+    def test_runner_distinguishes_scaled_mobile_layout_and_targets_retry(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("desktop_width_scaled_to_mobile", source)
+        self.assertIn('cue_answers["modern_layout_responsive"]="no"', source)
+        self.assertIn('cue_answers["overall_visual_age_mobile"]="yes"', source)
+        self.assertIn("retry_evidence_available", source)
+        self.assertIn("conditional_retry_focus_factors", source)
+        self.assertIn("CSS layout viewport", source)
+
     def test_runner_preserves_twelve_view_and_text_only_contract(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("if crop.size == 0:", source)
