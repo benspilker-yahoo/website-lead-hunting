@@ -78,3 +78,59 @@ def chrome_cdp_user_agent_metadata(chrome_version: str) -> dict:
         "bitness": "64",
         "wow64": False,
     }
+
+
+async def mobile_viewport_geometry(page) -> dict:
+    """Record the real CSS/layout viewport and element geometry for mobile evidence."""
+    return await page.evaluate(r"""() => {
+      const rect = el => {
+        const r = el.getBoundingClientRect();
+        return {x: Math.round(r.x * 100) / 100, y: Math.round(r.y * 100) / 100,
+          width: Math.round(r.width * 100) / 100, height: Math.round(r.height * 100) / 100,
+          right: Math.round(r.right * 100) / 100, bottom: Math.round(r.bottom * 100) / 100};
+      };
+      const visible = el => {
+        const s = getComputedStyle(el), r = el.getBoundingClientRect();
+        return s.display !== 'none' && s.visibility !== 'hidden' &&
+          Number(s.opacity || 1) > .05 && r.width > 0 && r.height > 0;
+      };
+      const landmarks = {};
+      for (const [name, selector] of Object.entries({
+        header: 'header, [role="banner"]', navigation: 'nav, [role="navigation"]',
+        main: 'main, [role="main"]', firstHeading: 'h1',
+        firstSection: 'main section, body > section, section',
+        firstImage: 'main img, body img'
+      })) {
+        const el = [...document.querySelectorAll(selector)].find(visible);
+        if (el) landmarks[name] = {tag: el.tagName.toLowerCase(), ...rect(el),
+          fontSize: getComputedStyle(el).fontSize};
+      }
+      const overflowElements = [...document.querySelectorAll('body *')]
+        .filter(el => visible(el))
+        .map(el => ({el, box: rect(el)}))
+        .filter(x => x.box.left < -1 || x.box.right > innerWidth + 1)
+        .slice(0, 30)
+        .map(({el, box}) => ({tag: el.tagName.toLowerCase(),
+          id: (el.id || '').slice(0, 80),
+          className: (typeof el.className === 'string' ? el.className : '').slice(0, 120),
+          ...box}));
+      const vv = window.visualViewport;
+      const meta = document.querySelector('meta[name="viewport"]');
+      return {
+        expectedEmulation: {width: 390, height: 844, isMobile: true, hasTouch: true},
+        window: {innerWidth, innerHeight, outerWidth, outerHeight, devicePixelRatio},
+        visualViewport: vv ? {width: vv.width, height: vv.height, scale: vv.scale,
+          offsetLeft: vv.offsetLeft, offsetTop: vv.offsetTop} : null,
+        screen: {width: screen.width, height: screen.height, availWidth: screen.availWidth,
+          availHeight: screen.availHeight},
+        document: {clientWidth: document.documentElement.clientWidth,
+          clientHeight: document.documentElement.clientHeight,
+          scrollWidth: document.documentElement.scrollWidth,
+          scrollHeight: document.documentElement.scrollHeight,
+          bodyScrollWidth: document.body?.scrollWidth || 0},
+        viewportMeta: meta?.content || null,
+        cssToPhysicalWidthRatio: Math.round((innerWidth / Math.max(1, screen.width)) * 10000) / 10000,
+        horizontalOverflowPx: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+        landmarks, overflowElements
+      };
+    }""")
