@@ -93,6 +93,9 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
         "retry_attempted": bool(retry_attempted),
         "retry_focus_factors": sorted(prior_retry_focus) if retry_attempted else retry_focus,
         "retry_queued": bool(retry_focus and not retry_attempted),
+        "retry_evidence_available_factors": sorted(
+            name for name, available in retry_evidence_available.items() if available
+        ),
         "factor_diagnostics": diagnostics,
         "policy": {
             "normal_variation": "A severity spread of zero or one ordered level is accepted without retry.",
