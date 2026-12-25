@@ -1,9 +1,9 @@
 """Evidence-aware gates for OCR/DOM/CV diagnostic scoring.
 
-The OCR path may report observations for every factor, but an answer is not
-scoreable unless the required evidence capability is present. This module
-keeps v25 factor weights untouched and withholds the aggregate score whenever
-any required factor is unassessed.
+Five core factors are required for a score. Image quality and interactions are
+optional: score them only when supported, otherwise report them as unassessed
+and exclude them without penalty. The fixed v25 point maps and thresholds
+remain authoritative.
 """
 from __future__ import annotations
 
