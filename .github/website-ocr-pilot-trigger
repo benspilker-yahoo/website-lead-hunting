@@ -31,3 +31,9 @@ Regression baseline preserved:
 - Baseline artifact is retained by GitHub Actions artifact ID 17824690097; SHA-256 c4d266b62826b8afc2aa7e98a74289e880e8b2e0f3a3fad580ed6f2299d3d767.
 
 Execution request: launch a fresh single-site Creative Stone and Woodwork assessment now at https://www.creativestoneandwoodwork.com/ on duckai-chatgpt, using the current reusable assessment implementation and three baseline replicates. This is a generalization test, not a cohort run. Preserve the All Pro Septic Run #64 baseline unchanged. Use only Creative Stone's current-run evidence for its factors, evidence gates, replicates, and score. Its historical HIGH calibration (historical score 100; historical replicate scores 60, 100, and 85) may appear only in the separate calibration artifact after the current report is finalized; never use those historical values to fill or influence current evidence or scoring. Keep pinned fixed-factors-v25 weights, point maps, and verdict thresholds unchanged; do not relax evidence requirements. Keep NIM text-only with no image payloads. Verify all seven factor evidence gates and replicate consistency, and report completed_scored or completed_unscored truthfully.
+
+
+Target business: Creative Stone and Woodwork
+Target URL: https://www.creativestoneandwoodwork.com/
+Replicates: 3 baseline
+Run a fresh single-site assessment on duckai-chatgpt. Keep historical HIGH calibration strictly separate from current evidence and scoring. Do not change v25, do not use historical values to fill current evidence, and keep NIM text-only with no image payloads.
