@@ -82,20 +82,27 @@ def _add_document_coordinates(record: dict, offset_y: int) -> None:
 
 
 def _mobile_layout_geometry(snapshot: dict) -> dict:
-    viewport = snapshot.get("viewport") or {}
+    layout_viewport = snapshot.get("layout_viewport") or snapshot.get("viewport") or {}
+    capture_viewport = snapshot.get("capture_viewport") or snapshot.get("viewport") or {}
     document = snapshot.get("document") or {}
-    width = int(viewport.get("width") or 0)
-    height = int(viewport.get("height") or 0)
+    width = int(capture_viewport.get("width") or 0)
+    height = int(capture_viewport.get("height") or 0)
+    layout_width = max(1, int(layout_viewport.get("width") or width or 1))
+    layout_height = max(1, int(layout_viewport.get("height") or height or 1))
+    scale_x = width / layout_width if width else 1.0
+    scale_y = height / layout_height if height else 1.0
     document_width = int(document.get("width") or 0)
     links = [item for item in (snapshot.get("links") or [])
              if str(item.get("tag") or "").upper() in {"A", "BUTTON"}]
     target_measurements = []
     for item in links:
         box = item.get("box") or {}
-        w, h = int(box.get("width") or 0), int(box.get("height") or 0)
+        css_w, css_h = int(box.get("width") or 0), int(box.get("height") or 0)
+        w, h = round(css_w * scale_x), round(css_h * scale_y)
         target_measurements.append({
             "tag": item.get("tag"), "text": str(item.get("text") or "")[:100],
-            "box": box, "below_44px_width_or_height": bool(w < 44 or h < 44),
+            "box_layout_css_px": box, "box_capture_px": {"width": w, "height": h},
+            "below_44px_width_or_height": bool(w < 44 or h < 44),
         })
     content_boxes = []
     for group_name in ("headings", "text_blocks", "sections"):
@@ -104,13 +111,25 @@ def _mobile_layout_geometry(snapshot: dict) -> dict:
             if box:
                 content_boxes.append({
                     "source": group_name, "tag": item.get("tag"),
-                    "text": str(item.get("text") or "")[:120], "box": box,
+                    "text": str(item.get("text") or "")[:120],
+                    "box_layout_css_px": box,
+                    "box_capture_px": {
+                        "x": round(int(box.get("x") or 0) * scale_x),
+                        "y": round(int(box.get("y") or 0) * scale_y),
+                        "width": round(int(box.get("width") or 0) * scale_x),
+                        "height": round(int(box.get("height") or 0) * scale_y),
+                    },
                 })
+    layout_overflow = max(0, document_width - layout_width)
+    scaled_desktop_layout = bool(width and layout_width > width * 1.2 and scale_x < 0.85)
     return {
         "status": "measured" if width and document_width else "incomplete",
         "viewport_px": {"width": width, "height": height},
+        "layout_viewport_px": {"width": layout_width, "height": layout_height},
         "document_px": {"width": document_width, "height": int(document.get("height") or 0)},
-        "horizontal_overflow_px": max(0, document_width - width),
+        "horizontal_overflow_px": round(layout_overflow * scale_x),
+        "layout_to_capture_scale_factor": {"x": round(scale_x, 4), "y": round(scale_y, 4)},
+        "desktop_width_scaled_to_mobile": scaled_desktop_layout,
         "content_box_count": len(content_boxes),
         "content_boxes": content_boxes[:80],
         "interactive_target_count": len(target_measurements),
@@ -118,8 +137,9 @@ def _mobile_layout_geometry(snapshot: dict) -> dict:
             item["below_44px_width_or_height"] for item in target_measurements),
         "interactive_targets": target_measurements[:80],
         "measurement_note": (
-            "Geometry only. The 44px comparison is a descriptive target-size check, "
-            "not a complete WCAG conformance determination."
+            "DOM boxes remain in CSS layout coordinates and are also scaled to physical capture pixels. "
+            "A wide fixed layout scaled down to a device is distinct from true horizontal overflow. "
+            "The 44px comparison is descriptive, not a complete WCAG conformance determination."
         ),
     }
 
