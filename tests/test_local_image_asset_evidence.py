@@ -111,9 +111,7 @@ class LocalImageAssetEvidenceTests(unittest.TestCase):
             HTTPError("https://cdn.example.test/photo.png", 500, "server error", {}, io.BytesIO()),
             Response(),
         ]
-        with patch("local_image_asset_evidence._public_url", side_effect=lambda value: value), \\
-             patch("local_image_asset_evidence.urllib.request.build_opener", return_value=opener), \\
-             patch("local_image_asset_evidence.time.sleep"):
+        with patch("local_image_asset_evidence._public_url", side_effect=lambda value: value), patch("local_image_asset_evidence.urllib.request.build_opener", return_value=opener), patch("local_image_asset_evidence.time.sleep"):
             payload, content_type, final_url = _fetch_image("https://cdn.example.test/photo.png")
         self.assertEqual(content_type, "image/png")
         self.assertEqual(final_url, "https://cdn.example.test/photo.png")
