@@ -3,6 +3,7 @@ from evidence_aware_scoring import apply_evidence_gates, score_replicate, REQUIR
 from readability_severity import READABILITY_CUES
 
 class EvidenceAwareScoringTests(unittest.TestCase):
+    # Regression coverage: mobile viewport scaling is not a visual-age cue.
     def factors(self):
         return {name: {"state": "assessed", "severity": "none", "evidence": "No issues found."}
                 for name in (*REQUIRED_FACTORS, *OPTIONAL_FACTORS)}
