@@ -16,7 +16,7 @@ on:
       - tools/local_image_asset_evidence.py
       - tests/test_local_image_asset_evidence.py
       - tests/test_factor_review_packet.py
-      - tests/test_interaction_functional_audit.py tests/test_local_image_asset_evidence.py
+      - tests/test_interaction_functional_audit.py
       - .github/workflows/design-freshness-tests.yml
   workflow_dispatch:
 permissions:
