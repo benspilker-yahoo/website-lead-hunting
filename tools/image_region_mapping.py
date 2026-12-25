@@ -27,8 +27,13 @@ def map_image_regions(capture_metadata, browser_dom_ground_truth, min_visible_px
         if frame_w <= 0 or frame_h <= 0:
             continue
         diagnostics["capture_view_count"] += 1
-        scroll_y = int(capture.get("scroll_y_px") or capture.get("actual_scroll_y_px") or 0)
         snapshot = browser_dom_ground_truth.get(viewport) or {}
+        layout_viewport = snapshot.get("layout_viewport") or snapshot.get("viewport") or viewport_box
+        layout_w = max(1, int(layout_viewport.get("width") or frame_w))
+        layout_h = max(1, int(layout_viewport.get("height") or frame_h))
+        scale_x, scale_y = frame_w / layout_w, frame_h / layout_h
+        scroll_y_css = int(capture.get("scroll_y_px") or capture.get("actual_scroll_y_px") or 0)
+        scroll_y = int(round(scroll_y_css * scale_y))
         for index, item in enumerate(snapshot.get("images") or []):
             # Exclude brand marks and floating utility widgets from photographic
             # quality evidence. They remain represented in the DOM audit.
@@ -38,8 +43,10 @@ def map_image_regions(capture_metadata, browser_dom_ground_truth, min_visible_px
                     or "accessibility_icon" in src):
                 continue
             box = item.get("rendered") or {}
-            x, y = int(box.get("x") or 0), int(box.get("y") or 0)
-            w, h = int(box.get("width") or 0), int(box.get("height") or 0)
+            layout_x, layout_y = int(box.get("x") or 0), int(box.get("y") or 0)
+            layout_w_px, layout_h_px = int(box.get("width") or 0), int(box.get("height") or 0)
+            x, y = int(round(layout_x * scale_x)), int(round(layout_y * scale_y))
+            w, h = int(round(layout_w_px * scale_x)), int(round(layout_h_px * scale_y))
             left, right = max(0, x), min(frame_w, x + w)
             top, bottom = max(0, y - scroll_y), min(frame_h, y - scroll_y + h)
             crop_w, crop_h = right - left, bottom - top
@@ -52,6 +59,9 @@ def map_image_regions(capture_metadata, browser_dom_ground_truth, min_visible_px
                       "source_top_px": scroll_y,
                       "visible_crop_px": {"x": left, "y": top, "width": crop_w, "height": crop_h},
                       "rendered_box_document_px": {"x": x, "y": y, "width": w, "height": h},
+                      "rendered_box_layout_css_px": {"x": layout_x, "y": layout_y,
+                          "width": layout_w_px, "height": layout_h_px},
+                      "coordinate_scale": {"x": round(scale_x, 6), "y": round(scale_y, 6)},
                       "visible_area_px": crop_w * crop_h,
                       "visible_coverage_ratio": round((crop_w * crop_h) / max(1, w * h), 4)}
             previous = selected.get(key)
