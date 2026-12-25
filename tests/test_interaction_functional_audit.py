@@ -74,6 +74,11 @@ class FunctionalInteractionSafetyTests(unittest.TestCase):
         result = validate_interaction_assessment({"choice": "uncertain", "evidence": "No interactions."}, outcomes)
         self.assertEqual(result["choice"], "not_applicable")
 
+    def test_mobile_functional_audit_uses_mobile_emulation_and_touch(self):
+        source = (Path(__file__).resolve().parents[1] / "tools" / "interaction_functional_audit.py").read_text(encoding="utf-8")
+        self.assertIn('is_mobile=(viewport_name == "mobile")', source)
+        self.assertIn('has_touch=(viewport_name == "mobile")', source)
+
     def test_anchor_navigation_verifies_url_without_waiting_for_full_page_load(self):
         source = (Path(__file__).resolve().parents[1] / "tools" / "interaction_functional_audit.py").read_text(encoding="utf-8")
         self.assertIn("anchor.click(timeout=5000, no_wait_after=True)", source)
