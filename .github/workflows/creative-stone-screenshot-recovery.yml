@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/creative-stone-screenshot-recovery.yml
       - tools/historical_screenshot_reconciliation.py
+      - tools/run_creative_stone_screenshot_recovery.py
       - evidence/historical/creative-stone-screenshot-recovery-manifest.json
   workflow_dispatch:
 permissions:
@@ -22,6 +23,8 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Install image metadata dependency
+        run: python -m pip install --disable-pip-version-check pillow==11.1.0
       - name: Download pinned current capture artifact
         env:
           GH_TOKEN: ${{ github.token }}
