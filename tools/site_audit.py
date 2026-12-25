@@ -469,7 +469,7 @@ async def load_lazy_images(page) -> dict:
 
 
 async def collect_dom_facts(page) -> dict:
-    return await page.evaluate("""() => {
+    return await page.evaluate(r"""() => {
       const visible = el => !!(el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
       const attrs = el => ({tag: el.tagName.toLowerCase(), src: el.getAttribute('src'),
         href: el.getAttribute('href'), currentSrc: el.currentSrc || '', alt: el.getAttribute('alt') || '',
