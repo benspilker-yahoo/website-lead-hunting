@@ -190,6 +190,15 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
 
         viewport_data = {
             "viewport_width": width,
+            "capture_viewport_width": capture_width,
+            "capture_viewport_height": capture_height,
+            "layout_viewport_width": layout_width,
+            "layout_viewport_height": layout_height,
+            "visual_viewport_scale": round(scale, 4),
+            "desktop_width_scaled_to_mobile": scaled_desktop_layout,
+            "effective_font_size_median_px": round(median(font_sizes) * scale, 2) if font_sizes else None,
+            "effective_font_size_min_px": round(min(font_sizes) * scale, 2) if font_sizes else None,
+            "effective_font_size_max_px": round(max(font_sizes) * scale, 2) if font_sizes else None,
             "document_width": doc_width,
             "document_height": doc_height,
             "heading_count": len(headings),
