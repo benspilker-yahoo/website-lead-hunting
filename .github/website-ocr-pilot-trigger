@@ -5,7 +5,7 @@ Historical NIM master and High/Medium CSV are calibration references only. They 
 Generate the separate historical calibration comparison only after report.json is finalized. Do not mutate report.json or summary.md from historical records.
 Keep pinned v25 evaluator, weights, point maps, and verdict thresholds unchanged.
 Keep NIM text-only: no screenshot or image bytes in NIM requests.
-Validate complete local image inventory and eligibility reconciliation; assess image quality as clean only when the inventory is complete, every retrieved asset is explicitly classified as utility/decorative, and there are no retrieval errors. Keep hero presence/broken-media findings separate.
+Validate complete local image inventory and eligibility reconciliation. If the reconciled inventory has retrieved assets but zero eligible content images, all are explicitly utility/decorative, and there are no retrieval errors, consistently assess image quality as no applicable content-image defect; keep hero presence/broken-media findings separate.
 Validate design freshness using six structured current-run DOM/CSS dimensions, named page areas, and independent measured evidence; no generic clean answer.
 Reconcile interactions consistently across all replicates only when at least ten safe browser actions are actually tested and every tested action succeeds with zero failures or inconclusive outcomes. Untested controls/forms must remain explicitly unverified.
 Check report.json, summary.md, evidence-gap matrix, and calibration artifact for consistent current-run status and historical isolation.
