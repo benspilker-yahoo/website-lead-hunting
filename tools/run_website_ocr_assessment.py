@@ -528,7 +528,7 @@ def main():
             "Treat it as a measured evidence inventory, not a design-age verdict. Use only listed DOM/CSS/viewport observations; "
             "no individual CSS choice is inherently dated. Keep missing dimensions uncertain. A nonzero freshness severity requires "
             "multiple contextual, independent positive observations; a clean result requires at least three affirmative modern-evidence cues from distinct dimensions, across two named areas, and measurements in at least four dimensions. "
-            "The collector is descriptive and must not itself produce a design_freshness severity or make scoring eligible. The six modern-evidence cue answers and their tagged measurements are evaluated separately by the evidence gate. "
+            "The collector is descriptive and must not itself produce a design_freshness severity or make scoring eligible. For each modern-design YES cue, cite at least one named area using an explicit Area: tag and identify the corresponding measured property/value using Measurement:; the gate independently verifies the structured measurement for that cue's dimension. "
             "Answer every cue ID in the active OCR rubric exactly once; cite only the twelve exact view keys. "
             "The DOM packet now includes computed fontFamily, fontSize, contrastRatio, background, border, borderRadius, boxShadow, padding and margin. "
             "Use those measured properties to assess typography, navigation styling, section treatment, visual consistency and text contrast. "
