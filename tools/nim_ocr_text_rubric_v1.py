@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 from playwright.sync_api import sync_playwright
+from mobile_emulation import mobile_context_options, mobile_emulation_metadata
 from nine_site_twelve_view_adapter import safe_http_url
 import nim_visual_cue_calibration_v10 as v10
 from readability_severity import READABILITY_CUES, classify_readability_severity
@@ -88,8 +89,22 @@ def collect_structural_evidence(url):
     result={"desktop":{},"mobile":{}}
     with sync_playwright() as p:
         browser=p.chromium.launch()
-        for name,width,height in (("desktop",1440,900),("mobile",390,844)):
-            page=browser.new_page(viewport={"width":width,"height":height})
+        for name,width,height in (("desktop",1440,1000),("mobile",390,844)):
+            if name == "mobile":
+                context_options = mobile_context_options(browser.version, ignore_https_errors=False)
+                emulation_profile = mobile_emulation_metadata(browser.version)
+            else:
+                context_options = {
+                    "viewport": {"width": width, "height": height},
+                    "ignore_https_errors": False,
+                }
+                emulation_profile = {
+                    "device": "desktop", "viewport": {"width": width, "height": height},
+                    "mobile_form_factor": False, "touch_emulation": False,
+                    "device_scale_factor": 1, "forced_viewport_meta": False,
+                }
+            context=browser.new_context(**context_options)
+            page=context.new_page()
             # Apply the same public-host/redirect policy to this supplementary DOM pass.
             def guard_request(route):
                 request_url=route.request.url
@@ -120,13 +135,16 @@ def collect_structural_evidence(url):
                   const bootstrapMarkup=!!document.querySelector('[data-bs-toggle],[data-toggle],.container,.container-fluid,.row,[class*="col-"]');
                   const overlaps=[];
                   for(const f of floats){for(const e of important){const a=f.box,b=e.box,area=Math.max(0,Math.min(a.right,b.right)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y));if(area>0)overlaps.push({widget:f,covered:e,intersection_area_px:area});}}
-                  return {viewport:{width:innerWidth,height:innerHeight},document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},headings,floating_accessibility_candidates:floats,important_elements:important,accessibility_overlaps:overlaps,bootstrap_resource_urls:bootstrapHints,bootstrap_markup_hints:bootstrapMarkup,bootstrap_dependency_evidence:bootstrapHints.length>0||bootstrapMarkup,bootstrap_resource_entries:performance.getEntriesByType('resource').filter(x=>/bootstrap/i.test(x.name)).map(x=>({name:x.name,responseStatus:x.responseStatus,duration:Math.round(x.duration)}))};
+                  return {viewport:{width:innerWidth,height:innerHeight},screen:{width:screen.width,height:screen.height},visual_viewport:window.visualViewport?{width:visualViewport.width,height:visualViewport.height,scale:visualViewport.scale}:null,device_pixel_ratio:devicePixelRatio,user_agent:navigator.userAgent,viewport_meta:document.querySelector('meta[name="viewport"]')?.content||null,document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},headings,floating_accessibility_candidates:floats,important_elements:important,accessibility_overlaps:overlaps,bootstrap_resource_urls:bootstrapHints,bootstrap_markup_hints:bootstrapMarkup,bootstrap_dependency_evidence:bootstrapHints.length>0||bootstrapMarkup,bootstrap_resource_entries:performance.getEntriesByType('resource').filter(x=>/bootstrap/i.test(x.name)).map(x=>({name:x.name,responseStatus:x.responseStatus,duration:Math.round(x.duration)}))};
                 }""")
                 data["http_status"]=response.status if response else None
                 data["failed_requests"]=failures
                 data["runtime_errors"]=console_errors[:30]
+                data["emulation_profile"]=emulation_profile
                 result[name]=data
-            finally: page.close()
+            finally:
+                page.close()
+                context.close()
         browser.close()
     for name,data in result.items():
         deps=data.get("bootstrap_dependency_evidence")
