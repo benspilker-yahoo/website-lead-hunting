@@ -1,39 +1,7 @@
-All Pro Septic single-site current-evidence regression validation on duckai-chatgpt.
-URL: https://www.allproseptic.com/
-Run three baseline replicates using current-run evidence only.
-Historical NIM master and High/Medium CSV are calibration references only. They must not fill, replace, or alter any current factor assessment, replicate, evidence gate, or score.
-Generate the separate historical calibration comparison only after report.json is finalized. Do not mutate report.json or summary.md from historical records.
-Keep pinned v25 evaluator, weights, point maps, and verdict thresholds unchanged.
-Keep NIM text-only: no screenshot or image bytes in NIM requests.
-Validate complete local image inventory and eligibility reconciliation. Account for every DOM image reference as a unique retrieved asset, duplicate-content reference, or confirmed permanent HTTP 404. Confirmed 404s are terminal missing sources, not unresolved transport failures; preserve them as broken-image evidence. Only when every reference is accounted for, zero retrieved assets are content-image eligible, all retrieved assets are explicitly utility/decorative, and no unresolved retrieval errors remain may image quality be assessed as no content-image defect. Keep hero presence and broken-media findings separate.
-Validate design freshness using six structured current-run DOM/CSS dimensions, named page areas, and independent measured evidence; no generic clean answer.
-Reconcile interactions consistently across all replicates only when at least ten safe browser actions are actually tested and every tested action succeeds with zero failures or inconclusive outcomes. Untested controls/forms must remain explicitly unverified.
-Check report.json, summary.md, evidence-gap matrix, and calibration artifact for consistent current-run status and historical isolation.
-Do not launch the nine-site cohort.
-
-Execution request: launch a fresh All Pro Septic assessment now on duckai-chatgpt using three baseline replicates and the current implementation. This is a new assessment run, not a regression-only run. Preserve all current-evidence-only and historical-calibration-only boundaries.
-
-Focused repair for the next run:
-- Safe functional interaction audit now permits up to 12 verified same-origin browser anchor clicks per viewport, rather than stopping at 8; it retries transient initial HTTP 5xx page loads up to three attempts. Count only actual browser-observed outcomes; GET probes do not count. Do not submit forms or activate destructive/payment controls.
-- Local image asset retrieval retries transient HTTP 408/425/429/500/502/503/504 responses twice with bounded backoff. Confirmed HTTP 404 sources are terminal missing assets and remain explicit broken-image evidence; other unresolved retrieval failures continue to block complete-inventory reconciliation.
-- Re-run three baseline replicates. Inspect whether retrying the current profile-image source yields a successfully loaded content image. Keep failed hero/profile sources visible in broken-image evidence.
-- Do not relax image-quality evidence gates, infer image quality from decorative avatars, or classify retrieval failures as a clean result. If no eligible current content image can be measured, preserve the evidence gap and report why the v25 score remains withheld.
-- Keep historical calibration separate and do not change v25 scoring weights, points, or thresholds.
-
-Execution request: launch a fresh three-baseline-replicate All Pro Septic assessment now using these focused repairs on duckai-chatgpt. This is a new assessment run, not regression-only.
-Execution request: after the focused regression suite passed on the current branch, launch a fresh All Pro Septic assessment now using three baseline replicates. Use the current image-retrieval and interaction-evidence repairs. Preserve current-evidence-only scoring, unchanged v25 thresholds/weights, and historical calibration as a separate artifact only.
-
-Execution request: launch a fresh All Pro Septic assessment now using the current inventory-reconciliation and design-area validation repairs. Run three baseline replicates, and allow the existing single conditional retry to focus on any factor with exactly one missing baseline observation. Preserve all evidence requirements: every image reference must be accounted for, no unresolved retrieval failures may be ignored, no decorative image may count as content photography, and design freshness requires at least three independently supported modern cues across two named areas and four measured dimensions. Do not change v25 scoring weights, point maps, thresholds, or the seven-factor requirement. Keep historical calibration completely separate and send no image bytes to NIM.
-
-Regression baseline preserved:
-- All Pro Septic Run #64 is the canonical regression baseline at audits/all-pro-septic-run-64-regression-baseline.json.
-- Baseline result: completed_scored, fixed-factors-v25, 85/HIGH, three baseline replicates all 85, all seven factors evidence-eligible, no conditional retry.
-- Baseline artifact is retained by GitHub Actions artifact ID 17824690097; SHA-256 c4d266b62826b8afc2aa7e98a74289e880e8b2e0f3a3fad580ed6f2299d3d767.
-
-Execution request: launch a fresh single-site Creative Stone and Woodwork assessment now at https://www.creativestoneandwoodwork.com/ on duckai-chatgpt, using the current reusable assessment implementation and three baseline replicates. This is a generalization test, not a cohort run. Preserve the All Pro Septic Run #64 baseline unchanged. Use only Creative Stone's current-run evidence for its factors, evidence gates, replicates, and score. Its historical HIGH calibration (historical score 100; historical replicate scores 60, 100, and 85) may appear only in the separate calibration artifact after the current report is finalized; never use those historical values to fill or influence current evidence or scoring. Keep pinned fixed-factors-v25 weights, point maps, and verdict thresholds unchanged; do not relax evidence requirements. Keep NIM text-only with no image payloads. Verify all seven factor evidence gates and replicate consistency, and report completed_scored or completed_unscored truthfully.
-
-
+Creative Stone and Woodwork single-site generalization assessment.
 Target business: Creative Stone and Woodwork
 Target URL: https://www.creativestoneandwoodwork.com/
 Replicates: 3 baseline
-Run a fresh single-site assessment on duckai-chatgpt. Keep historical HIGH calibration strictly separate from current evidence and scoring. Do not change v25, do not use historical values to fill current evidence, and keep NIM text-only with no image payloads.
+
+Use current-run evidence only for all seven required factors, evidence gates, replicates, and scoring. Historical HIGH calibration (historical score 100; replicate scores 60, 100, and 85) is calibration-only and may appear only in the separate calibration artifact after the current report is finalized. Never use historical values to fill or influence current evidence or scoring.
+Keep pinned fixed-factors-v25 weights, point maps, and verdict thresholds unchanged. Do not relax evidence requirements. Keep NIM text-only with no image payloads. Verify the resolved business and URL in the run log before treating the assessment as valid. Report completed_scored or completed_unscored truthfully.
