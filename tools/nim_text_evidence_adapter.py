@@ -373,31 +373,46 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         }
         viewport_width = int((snapshot.get("viewport") or {}).get("width") or 0)
         viewport_height = int((snapshot.get("viewport") or {}).get("height") or 0)
+        layout_viewport = snapshot.get("layout_viewport") or snapshot.get("viewport") or {}
+        layout_width = max(1, int(layout_viewport.get("width") or viewport_width))
+        layout_height = max(1, int(layout_viewport.get("height") or viewport_height))
+        scale_x = viewport_width / max(1, layout_width)
+        scale_y = viewport_height / max(1, layout_height)
+
+        def visible_capture_area(box):
+            x = int(round(int(box.get("x") or 0) * scale_x))
+            y = int(round(int(box.get("y") or 0) * scale_y))
+            width = int(round(int(box.get("width") or 0) * scale_x))
+            height = int(round(int(box.get("height") or 0) * scale_y))
+            visible_width = max(0, min(viewport_width, x + width) - max(0, x))
+            visible_height = max(0, min(viewport_height, y + height) - max(0, y))
+            return visible_width, visible_height, visible_width * visible_height
+
         candidates = []
         for image in snapshot.get("images", []):
             box = image.get("rendered") or {}
-            area = int(box.get("width") or 0) * int(box.get("height") or 0)
-            if int(box.get("y") or 0) < viewport_height and area and image.get("geometrically_visible"):
+            visible_width, visible_height, area = visible_capture_area(box)
+            if area and image.get("geometrically_visible"):
                 candidates.append({"type": "image", "load_status": image.get("load_status"),
                                    "broken": image.get("load_status") == "failed",
-                                   "visibleWidth": box.get("width", 0),
-                                   "visibleHeight": box.get("height", 0),
+                                   "visibleWidth": visible_width,
+                                   "visibleHeight": visible_height,
                                    "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
                                    "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
         for item in snapshot.get("css_background_images", []):
             box = item.get("box") or {}
-            area = int(box.get("width") or 0) * int(box.get("height") or 0)
-            if int(box.get("y") or 0) < viewport_height and area:
-                candidates.append({"type": "background_image", "visibleWidth": box.get("width", 0),
-                                   "visibleHeight": box.get("height", 0),
+            visible_width, visible_height, area = visible_capture_area(box)
+            if area:
+                candidates.append({"type": "background_image", "visibleWidth": visible_width,
+                                   "visibleHeight": visible_height,
                                    "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
                                    "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
         for video in snapshot.get("videos", []):
             box = video.get("box") or {}
-            area = int(box.get("width") or 0) * int(box.get("height") or 0)
-            if int(box.get("y") or 0) < viewport_height and area:
-                candidates.append({"type": "video", "visibleWidth": box.get("width", 0),
-                                   "visibleHeight": box.get("height", 0),
+            visible_width, visible_height, area = visible_capture_area(box)
+            if area:
+                candidates.append({"type": "video", "visibleWidth": visible_width,
+                                   "visibleHeight": visible_height,
                                    "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
                                    "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
         hero_media[viewport] = {"media_candidates": candidates}
