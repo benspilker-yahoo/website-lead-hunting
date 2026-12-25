@@ -2,6 +2,7 @@
 """Convert rendered hero-image pixels into compact text evidence before NIM."""
 from __future__ import annotations
 import os
+import re
 from pathlib import Path
 from typing import Callable
 from PIL import Image
@@ -70,24 +71,43 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
     for viewport in ("desktop", "mobile"):
         snapshot = dom.get(viewport) or {}
         vp = snapshot.get("viewport") or {}
-        vh = int(vp.get("height") or (900 if viewport == "desktop" else 844))
-        vw = int(vp.get("width") or (1440 if viewport == "desktop" else 390))
+        layout_vp = snapshot.get("layout_viewport") or vp
+        shot_path = screenshots / f"{viewport}_top.jpg"
+        if shot_path.is_file():
+            with Image.open(shot_path) as shot_meta:
+                vw, vh = shot_meta.size
+        else:
+            vw = int(vp.get("width") or (1440 if viewport == "desktop" else 390))
+            vh = int(vp.get("height") or (900 if viewport == "desktop" else 844))
+        layout_w = max(1, int(layout_vp.get("width") or vw))
+        layout_h = max(1, int(layout_vp.get("height") or vh))
+        scale_x, scale_y = vw / layout_w, vh / layout_h
         for kind, items, key in (("img", snapshot.get("images") or [], "rendered"),
                                  ("css_background", snapshot.get("css_background_images") or [], "box")):
             for index, item in enumerate(items):
-                b = _box(item, key)
+                layout_box = _box(item, key)
+                b = {k: int(round(layout_box[k] * (scale_x if k in ("x", "width") else scale_y)))
+                     for k in ("x", "y", "width", "height")}
                 visible_h = max(0, min(b["y"] + b["height"], vh) - max(0, b["y"]))
                 visible_w = max(0, min(b["x"] + b["width"], vw) - max(0, b["x"]))
                 area_pct = 100 * visible_w * visible_h / max(1, vw * vh)
-                if b["y"] >= vh or area_pct < 4 or b["width"] < 80 or b["height"] < 40:
+                if b["y"] >= vh or area_pct < 4 or b["width"] < 24 or b["height"] < 24:
                     continue
+                background = str(item.get("backgroundImage") or "")
+                match = re.search(r"url\\([\\\"']?(.*?)[\\\"']?\\)", background)
+                source = str(item.get("src") or item.get("url") or (match.group(1) if match else ""))
+                class_name = str(item.get("className") or "")
+                priority = 2 if "cycle-slide-active" in class_name else 1 if "slides_" in source else 0
                 candidates.append({"viewport": viewport, "kind": kind, "index": index, "box": b,
-                    "area_percent": round(area_pct, 2), "src": str(item.get("src") or item.get("url") or "")[:300],
+                    "layout_box": layout_box, "coordinate_scale": {"x": round(scale_x, 6), "y": round(scale_y, 6)},
+                    "selection_priority": priority,
+                    "area_percent": round(area_pct, 2), "src": source[:300],
                     "alt": str(item.get("alt") or "")[:180],
                     "natural_dimensions_px": {"width": int(item.get("naturalWidth") or 0),
                                               "height": int(item.get("naturalHeight") or 0)},
                     "source_load_state": ("loaded" if kind == "img" and int(item.get("naturalWidth") or 0) > 0 and int(item.get("naturalHeight") or 0) > 0 else "broken_or_unavailable" if kind == "img" else "css_background_not_individually_load_verified")})
-    candidates.sort(key=lambda x: (x["viewport"] != "desktop", -x["area_percent"]))
+    candidates.sort(key=lambda x: (x["viewport"] != "desktop",
+                                   -x.get("selection_priority", 0), -x["area_percent"]))
     if not candidates:
         return {"status": "no_hero_media_detected", "business_name": business_name,
                 "candidate_count": 0, "images": [],
