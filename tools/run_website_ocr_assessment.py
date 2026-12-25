@@ -1027,7 +1027,9 @@ def main():
         retry_evidence_gate_results=apply_evidence_gates([retry_item],derived_signals,interaction_evidence)
         replicates.append(retry_item)
         write_json(diagnostics_dir/("replicate-"+str(retry_number)+".json"),retry_item)
-        quality_gate=build_replicate_quality_gate(replicates,baseline_count=args.replicates,retry_attempted=True)
+        quality_gate=build_replicate_quality_gate(
+            replicates,baseline_count=args.replicates,retry_attempted=True,
+            retry_evidence_available=retry_evidence_available)
         print(json.dumps({"event":"conditional_quality_retry_complete","replicate":retry_number,
             "focus_factors":retry_focus_factors,"image_payloads_sent":False}),flush=True)
 
