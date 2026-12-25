@@ -62,6 +62,30 @@ class DesignFreshnessEvidenceTests(unittest.TestCase):
         self.assertEqual(result["assessment"], "not_scored")
 
 
+    def test_scaled_desktop_layout_is_not_misreported_as_responsive_mobile(self):
+        mobile = sample_snapshot(1160, 1160)
+        mobile["capture_viewport"] = {"width": 390, "height": 844}
+        mobile["layout_viewport"] = {"width": 1160, "height": 2511}
+        mobile["visual_viewport"] = {"width": 390, "height": 844, "scale": 0.3362}
+        mobile["headings"][0]["fontSize"] = "37px"
+        mobile["text_blocks"] = [
+            {"tag": "P", "fontFamily": "Arial", "fontSize": "16px",
+             "lineHeight": "26px", "contrastRatio": 5.0}
+            for _ in range(8)
+        ]
+        result = collect_design_freshness_evidence({"mobile": mobile})
+        geometry = result["by_viewport"]["mobile"]
+        self.assertEqual(geometry["viewport_width"], 390)
+        self.assertEqual(geometry["layout_viewport_width"], 1160)
+        self.assertTrue(geometry["desktop_width_scaled_to_mobile"])
+        self.assertEqual(geometry["horizontal_overflow_px"], 0)
+        self.assertAlmostEqual(geometry["effective_font_size_median_px"], 5.38, places=2)
+        findings = result["dimensions"]["layout_conventions"]["observations"]
+        scaled = next(item for item in findings
+                      if item["finding"] == "desktop_layout_scaled_to_physical_mobile_viewport")
+        self.assertIn("1160px", scaled["evidence"])
+        self.assertIn("390px", scaled["evidence"])
+
     def test_profiles_six_design_dimensions_with_measured_css_details(self):
         desktop = sample_snapshot()
         desktop["headings"][0].update({"fontWeight": "700", "letterSpacing": "-1px", "textTransform": "none"})
