@@ -7,6 +7,7 @@ import json
 import os
 import socket
 import re
+import time
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -40,7 +41,8 @@ def _redacted_url(value: str) -> str:
 def _fetch_image(url: str, timeout: int = 18) -> tuple[bytes, str, str]:
     current = _public_url(url)
     opener = urllib.request.build_opener(_NoRedirect)
-    for _ in range(5):
+    transient_retries = 0
+    for _ in range(7):
         request = urllib.request.Request(current, headers={
             "User-Agent": "WebsiteEvidenceLocalImage/1.0",
             "Accept": "image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.1",
@@ -53,6 +55,12 @@ def _fetch_image(url: str, timeout: int = 18) -> tuple[bytes, str, str]:
                 if not location:
                     raise ValueError("redirect_without_location")
                 current = _public_url(urljoin(current, location))
+                continue
+            # Retry transient origin/CDN failures, but never retry permanent
+            # client errors such as 404. The final failure remains evidence.
+            if exc.code in {408, 425, 429, 500, 502, 503, 504} and transient_retries < 2:
+                transient_retries += 1
+                time.sleep(0.25 * transient_retries)
                 continue
             raise
         with response:
