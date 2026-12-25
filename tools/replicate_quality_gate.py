@@ -197,8 +197,31 @@ def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factor
                     notes.append(note)
         if notes:
             cue_evidence[cue] = " | ".join(notes)[:4000]
+    baseline_coverage = []
+    for item in baseline:
+        factor_map = _factor_map(item)
+        missing_required = [
+            name for name in REQUIRED_FACTORS
+            if not _valid(factor_map.get(name))
+        ]
+        baseline_coverage.append({
+            "replicate": item.get("replicate"),
+            "complete": not missing_required,
+            "missing_required_factors": missing_required,
+        })
+    complete_ids = [item["replicate"] for item in baseline_coverage if item["complete"]]
     return {
         "replicate": "aggregate",
+        "replicate_coverage": {
+            "required_factor_count": len(REQUIRED_FACTORS),
+            "baseline_replicate_count": len(baseline),
+            "complete_baseline_replicate_count": len(complete_ids),
+            "required_complete_baseline_replicates": baseline_count,
+            "complete_replicate_ids": complete_ids,
+            "replicates": baseline_coverage,
+            "scoring_eligible": len(complete_ids) >= baseline_count,
+            "policy": "Each baseline replicate must independently contain all five required factors; a separate conditional retry cannot replace a missing baseline replicate."
+        },
         "factors": factors,
         "factor_severities": {name: factor.get("severity") for name, factor in factors.items()},
         "factor_means": means,
@@ -239,7 +262,12 @@ def finalize_replicate_quality_gate(quality_gate, aggregate_record):
         "systematic_evidence_gap", "retry_did_not_resolve_gap",
         "retry_completed_variation_persists",
     } for status in statuses)
-    if required_unresolved or persistent:
+    replicate_coverage = aggregate_record.get("replicate_coverage") or {}
+    complete_replicates = int(replicate_coverage.get("complete_baseline_replicate_count") or 0)
+    required_replicates = int(replicate_coverage.get("required_complete_baseline_replicates") or
+                              quality_gate.get("baseline_replicates") or 3)
+    whole_replicate_complete = bool(replicate_coverage.get("scoring_eligible"))
+    if required_unresolved or persistent or not whole_replicate_complete:
         level = "low"
     elif any(status in {"normal_variation", "retry_resolved"} for status in statuses):
         level = "medium"
@@ -257,7 +285,15 @@ def finalize_replicate_quality_gate(quality_gate, aggregate_record):
         "optional_assessed_factors": optional_assessed,
         "optional_unassessed_factors": optional_unassessed,
         "optional_not_applicable_factors": optional_not_applicable,
-        "scoring_eligible": not required_unresolved,
+        "whole_replicate_completeness": {
+            "status": "complete" if whole_replicate_complete else "incomplete",
+            "complete_baseline_replicate_count": complete_replicates,
+            "required_complete_baseline_replicates": required_replicates,
+            "complete_replicate_ids": replicate_coverage.get("complete_replicate_ids", []),
+            "replicates": replicate_coverage.get("replicates", []),
+            "conditional_retry_counts_as_baseline": False,
+        },
+        "scoring_eligible": not required_unresolved and whole_replicate_complete,
     }
     quality_gate["confidence"] = {
         "level": level,
