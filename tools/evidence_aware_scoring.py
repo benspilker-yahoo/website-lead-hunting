@@ -12,9 +12,11 @@ import re
 from readability_severity import READABILITY_CUES, classify_readability_severity
 
 REQUIRED_FACTORS = (
-    "hero_imagery", "image_quality", "design_freshness", "readability",
-    "layout_mobile", "broken_images", "interactions",
+    "hero_imagery", "design_freshness", "readability", "layout_mobile",
+    "broken_images",
 )
+OPTIONAL_FACTORS = ("image_quality", "interactions")
+VALID_SEVERITIES = {"none", "minor", "moderate", "severe"}
 
 def _uncertain(factor: dict, reason: str, detail: str) -> None:
     factor["state"] = "uncertain"
@@ -354,22 +356,32 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 }
 
         not_applicable = [
-            name for name in REQUIRED_FACTORS
-            if name == "interactions" and factors[name].get("state") == "not_applicable"
-            and factors[name].get("severity") is None
-            and factors[name].get("not_applicable_eligible") is True
+            name for name in OPTIONAL_FACTORS
+            if name == "interactions" and factors.get(name, {}).get("state") == "not_applicable"
+            and factors.get(name, {}).get("severity") is None
+            and factors.get(name, {}).get("not_applicable_eligible") is True
         ]
         blocked = [
             name for name in REQUIRED_FACTORS
-            if name not in not_applicable and (
-                factors[name].get("state") != "assessed"
-                or factors[name].get("severity") not in {"none", "minor", "moderate", "severe"}
-            )
+            if name not in factors or factors[name].get("state") != "assessed"
+            or factors[name].get("severity") not in VALID_SEVERITIES
+        ]
+        optional_assessed = [
+            name for name in OPTIONAL_FACTORS
+            if factors.get(name, {}).get("state") == "assessed"
+            and factors.get(name, {}).get("severity") in VALID_SEVERITIES
+        ]
+        optional_unassessed = [
+            name for name in OPTIONAL_FACTORS
+            if name not in optional_assessed and name not in not_applicable
         ]
         replicate["evidence_coverage"] = {
             "required_factor_count": len(REQUIRED_FACTORS),
             "assessed_factor_count": len(REQUIRED_FACTORS) - len(blocked),
             "assessed_factors": [name for name in REQUIRED_FACTORS if name not in blocked],
+            "optional_factor_count": len(OPTIONAL_FACTORS),
+            "optional_assessed_factors": optional_assessed,
+            "optional_unassessed_factors": optional_unassessed,
             "not_applicable_factors": not_applicable,
             "blocked_factors": blocked,
             "score_eligible": not blocked,
@@ -395,7 +407,8 @@ def score_replicate(replicate: dict, factor_max: dict, severity_points: dict,
     capacity = sum(factor_max[name] for name in assessed)
     partial_score = round(100 * points / capacity, 1) if capacity else None
     coverage = replicate.get("evidence_coverage") or {}
-    eligible = bool(coverage.get("score_eligible")) and len(assessed) == len(REQUIRED_FACTORS)
+    required_assessed = all(name in assessed for name in REQUIRED_FACTORS)
+    eligible = bool(coverage.get("score_eligible")) and required_assessed
     return {
         "score": partial_score if eligible else None,
         "partial_score": partial_score,
@@ -403,7 +416,8 @@ def score_replicate(replicate: dict, factor_max: dict, severity_points: dict,
         "assessed_factor_count": len(assessed),
         "required_factor_count": len(REQUIRED_FACTORS),
         "assessed_factors": sorted(assessed),
-        "excluded_factors": sorted(name for name in REQUIRED_FACTORS if name not in assessed),
+        "excluded_factors": sorted(name for name in (*REQUIRED_FACTORS, *OPTIONAL_FACTORS) if name not in assessed),
+        "optional_unassessed_factors": list(coverage.get("optional_unassessed_factors") or []),
         "scored_points": points,
         "available_points": capacity,
     }
