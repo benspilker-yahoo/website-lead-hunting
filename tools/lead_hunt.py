@@ -22,12 +22,12 @@ if __package__:
     from .site_audit import PageObserver, load_lazy_images, run_site_checks
     from .page_flow import inspect_page_flow
     from .apply_chrome_xvfb_fallback import capture_chrome_xvfb_views
-    from .mobile_emulation import mobile_context_options, mobile_emulation_metadata
+    from .mobile_emulation import mobile_context_options, mobile_emulation_metadata, mobile_viewport_geometry
 else:  # Supports the workflow's direct `python tools/lead_hunt.py` invocation.
     from site_audit import PageObserver, load_lazy_images, run_site_checks
     from page_flow import inspect_page_flow
     from apply_chrome_xvfb_fallback import capture_chrome_xvfb_views
-    from mobile_emulation import mobile_context_options, mobile_emulation_metadata
+    from mobile_emulation import mobile_context_options, mobile_emulation_metadata, mobile_viewport_geometry
 
 
 
@@ -750,6 +750,8 @@ async def assess_site(page, mobile_page, result: dict, query: dict, run_dir: Pat
         metrics["mobile"] = await page_metrics(mobile_page)
         metrics["mobile"]["http_status"] = mobile_response.status if mobile_response else None
         metrics["mobile"]["pageFlow"] = await inspect_page_flow(mobile_page)
+        metrics["mobile"]["viewport_geometry"] = await mobile_viewport_geometry(mobile_page)
+        metrics["desktop_viewport_geometry"] = await mobile_viewport_geometry(page)
         mobile = await screenshot_with_fallback(mobile_page, run_dir / "screenshots" / f"{stem}_mobile.png", 25000,
                                                 logger=logger, stage="mobile")
         shots["mobile"] = mobile
@@ -762,6 +764,10 @@ async def assess_site(page, mobile_page, result: dict, query: dict, run_dir: Pat
         signals = score_signals(metrics)
         return {"site_check_status": "loaded", "domain": final_host, "final_url": final_url,
                 "mobile_emulation": mobile_profile,
+                "viewport_geometry": {
+                    "desktop": metrics.get("desktop_viewport_geometry"),
+                    "mobile": metrics.get("mobile", {}).get("viewport_geometry"),
+                },
                 "site_title": metrics.get("title", ""), "automated_priority": signals["automated_priority"],
                 "website_opportunity_score": signals["website_opportunity_score"],
                 "hero_media": signals["hero_media"],
