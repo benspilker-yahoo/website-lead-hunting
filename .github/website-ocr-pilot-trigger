@@ -27,3 +27,7 @@ Dispatch marker: optional-factors-nonblocking-2026-12-25-a
 
 Scoring adapter correction regression: preserve the interaction NOT_APPLICABLE inventory-proof guard while allowing missing or uncertain optional image_quality/interactions evidence to be excluded without blocking score. Run full compile/test gate, then exactly 3 fresh Creative Stone and Woodwork baseline replicates only if tests pass. NIM text-only; no image payloads; historical calibration separate; fixed v25 scoring unchanged.
 Dispatch marker: optional-factors-na-guard-fix-2026-12-25-b
+
+
+Evidence-completeness metadata synchronization regression: align replicate_quality_gate.evidence_completeness and top-level score_eligibility with five required core factors and two optional factors. Optional image_quality/interactions gaps must remain explicitly listed but must not make completeness or score eligibility false. Required core gaps must still withhold eligibility. Preserve fixed-factors-v25 evaluator, point maps, weights, verdict thresholds, and scoring behavior unchanged. Run the complete compile/test gate, then the same Creative Stone and Woodwork target with exactly 3 baseline replicates if tests pass. NIM text-only; no image payloads; historical calibration separate.
+Dispatch marker: evidence-completeness-sync-2026-12-25-a

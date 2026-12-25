@@ -1115,6 +1115,8 @@ def main():
         "- Image-model question agreement: **Not measurable; historical per-cue answers unavailable**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}",
         f"- Evidence completeness: {quality_gate.get('evidence_completeness',{}).get('status','pending')}",
+        f"- Required core factors: {quality_gate.get('evidence_completeness',{}).get('required_factor_count',len(REQUIRED_FACTORS))} required; {len(quality_gate.get('evidence_completeness',{}).get('assessed_required_factors',[]))} assessed; {len(quality_gate.get('evidence_completeness',{}).get('unresolved_factors',[]))} unresolved",
+        f"- Optional factors: {len(quality_gate.get('evidence_completeness',{}).get('optional_assessed_factors',[]))} assessed; {len(quality_gate.get('evidence_completeness',{}).get('optional_unassessed_factors',[]))} unassessed; {len(quality_gate.get('evidence_completeness',{}).get('optional_not_applicable_factors',[]))} not applicable",
         f"- Replicate confidence: {quality_gate.get('confidence',{}).get('level','pending')}","",
         "| Factor | Aggregate state | Mean severity | Evidence |","|---|---|---|---|"]
     first_factors=aggregate_record["factors"] if aggregate_record else {}
