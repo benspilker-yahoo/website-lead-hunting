@@ -281,8 +281,10 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         css_background_images:backgrounds,sections,videos};
     }""")
     if requested_viewport:
+        # Keep DOM boxes and the CSS layout viewport in the same coordinate
+        # system. Store the screenshot/device viewport separately.
         snapshot["layout_viewport"] = snapshot.get("layout_viewport") or snapshot.get("viewport") or {}
-        snapshot["viewport"] = {
+        snapshot["capture_viewport"] = {
             "width": int(requested_viewport.get("width") or 0),
             "height": int(requested_viewport.get("height") or 0),
         }
