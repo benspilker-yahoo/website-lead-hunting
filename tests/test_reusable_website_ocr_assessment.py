@@ -61,12 +61,14 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn("normalize_and_score", source)
         self.assertIn('"high" if mean_score>=75 else "medium" if mean_score>=50 else "pass"', source)
         self.assertIn('"image_payloads_sent_to_nim":False', source)
-        self.assertIn("build_replicate_quality_gate(replicates,baseline_count=args.replicates)", source)
+        # Retry selection must remain evidence-gated: only a single missing
+        # baseline factor with supporting captured evidence may trigger it.
+        self.assertIn("replicates,baseline_count=args.replicates,", source)
+        self.assertIn("retry_evidence_available=retry_evidence_available", source)
         self.assertIn("aggregate_factor_replicates(", source)
         self.assertIn("conditional_quality_retry_complete", source)
         self.assertIn('"aggregate_factor_scores"', source)
         self.assertIn("apply_evidence_gates([aggregate_record],derived_signals,interaction_evidence)", source)
-        self.assertIn("Aggregate score withheld", source)
         self.assertIn("Aggregate score withheld", source)
         self.assertIn("build_factor_review_packet", source)
         self.assertIn('packet["interaction_evidence"]=interaction_evidence', source)
