@@ -94,8 +94,10 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
                 if b["y"] >= vh or area_pct < 4 or b["width"] < 24 or b["height"] < 24:
                     continue
                 background = str(item.get("backgroundImage") or "")
-                match = re.search(r"url\\([\\\"']?(.*?)[\\\"']?\\)", background)
-                source = str(item.get("src") or item.get("url") or (match.group(1) if match else ""))
+                source = str(item.get("src") or item.get("url") or "")
+                if not source and "url(" in background:
+                    source = background.split("url(", 1)[1].split(")", 1)[0].strip().strip("\\\"'")
+
                 class_name = str(item.get("className") or "")
                 priority = 2 if "cycle-slide-active" in class_name else 1 if "slides_" in source else 0
                 candidates.append({"viewport": viewport, "kind": kind, "index": index, "box": b,
