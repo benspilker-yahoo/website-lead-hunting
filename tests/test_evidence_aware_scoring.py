@@ -140,6 +140,28 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(quality["state"], "uncertain")
         self.assertEqual(quality["evidence_gate"]["reason"], "image_quality_not_calibrated")
 
+    def test_mobile_scaling_alone_cannot_become_design_freshness_age(self):
+        replicate = {
+            "replicate": 1,
+            "factors": self.factors(),
+            "cue_answers": {
+                "modern_layout_responsive": "no",
+                "legacy_typography_branding_desktop": "no",
+                "legacy_navigation_controls_desktop": "no",
+                "legacy_section_presentation_desktop": "no",
+                "legacy_color_surface_desktop": "no",
+                "visual_inconsistency_desktop": "no",
+            },
+            "cue_evidence": {},
+        }
+        replicate["factors"]["design_freshness"]["severity"] = "minor"
+        apply_evidence_gates([replicate], {})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        self.assertIsNone(design["severity"])
+        self.assertEqual(design["evidence_gate"]["reason"],
+                         "mobile_responsiveness_is_not_design_age")
+
     def test_positive_design_cue_requires_its_own_evidence(self):
         replicate = {"replicate": 1, "factors": self.factors(),
                      "cue_answers": {"legacy_navigation_controls_desktop": "yes"},
