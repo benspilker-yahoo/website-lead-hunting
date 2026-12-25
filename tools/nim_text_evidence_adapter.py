@@ -216,12 +216,20 @@ def _dom_snapshot(page) -> dict:
         color:s.color,background:s.backgroundColor,effectiveBackground:bg,contrastRatio:contrastRatio(s.color,bg),
         border:s.border,borderRadius:s.borderRadius,boxShadow:s.boxShadow,padding:s.padding,margin:s.margin,
         cursor:s.cursor,display:s.display}; };
-      const images=[...document.images].filter(visible).slice(0,80).map(i=>({
-        alt:i.alt||'',src:(i.currentSrc||i.src||'').split('?')[0].slice(0,240),
-        naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight,
-        rendered:box(i),objectFit:getComputedStyle(i).objectFit,
-        loading:i.loading,complete:i.complete
-      }));
+      // Keep failed and zero-intrinsic-size images in the inventory. Filtering by
+      // successful visibility/load state would erase the very broken media being audited.
+      const images=[...document.images].slice(0,160).map(i=>{
+        const r=i.getBoundingClientRect(),s=getComputedStyle(i);
+        const geometricallyVisible=r.width>1&&r.height>1&&s.display!=='none'&&
+          s.visibility!=='hidden'&&Number(s.opacity)>0;
+        const loaded=i.complete&&i.naturalWidth>0&&i.naturalHeight>0;
+        const failed=i.complete&&i.naturalWidth===0;
+        return {alt:i.alt||'',src:(i.currentSrc||i.src||'').split('?')[0].slice(0,240),
+          naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight,
+          rendered:box(i),objectFit:s.objectFit,loading:i.loading,complete:i.complete,
+          geometrically_visible:geometricallyVisible,
+          load_status:loaded?'loaded':failed?'failed':i.complete?'complete_without_intrinsic_dimensions':'pending'};
+      });
       const backgrounds=[...document.querySelectorAll('body *')].filter(visible).map(e=>({
         e,s:getComputedStyle(e)})).filter(x=>x.s.backgroundImage&&x.s.backgroundImage!=='none')
         .slice(0,60).map(x=>({tag:x.e.tagName,className:String(x.e.className||'').slice(0,100),
@@ -258,8 +266,10 @@ def _dom_snapshot(page) -> dict:
         body_background:getComputedStyle(document.body).backgroundColor,body_text:allText,
         text_blocks:textBlocks,footer_text:footerText,
         headings,navs,links,images,image_count:images.length,
-        loaded_image_count:images.filter(i=>i.complete&&i.naturalWidth>0).length,
-        failed_image_count:images.filter(i=>i.complete&&i.naturalWidth===0).length,
+        loaded_image_count:images.filter(i=>i.load_status==='loaded').length,
+        failed_image_count:images.filter(i=>i.load_status==='failed').length,
+        pending_image_count:images.filter(i=>i.load_status==='pending').length,
+        geometrically_visible_image_count:images.filter(i=>i.geometrically_visible).length,
         css_background_images:backgrounds,sections,videos};
     }""")
 
@@ -269,7 +279,9 @@ def _dom_evidence(url: str, captures: list[dict]) -> dict:
     with sync_playwright() as p:
         browser = p.chromium.launch()
         for viewport, (width, height) in targets.items():
-            page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+            page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1,
+                                    is_mobile=(viewport == "mobile"),
+                                    has_touch=(viewport == "mobile"))
             # Keep this second DOM pass under the same public-host/redirect guard.
             from nine_site_twelve_view_adapter import safe_http_url
             def guard_request(route):
@@ -287,6 +299,12 @@ def _dom_evidence(url: str, captures: list[dict]) -> dict:
             try:
                 response = page.goto(url, wait_until="domcontentloaded", timeout=45000)
                 page.wait_for_timeout(1800)
+                # Match the screenshot capture's responsive/mobile emulation and
+                # force lazy image requests to resolve before taking the DOM snapshot.
+                page.evaluate("""async () => {
+                  for (const image of document.images) image.loading = 'eager';
+                  await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
+                }""")
                 page.evaluate("""async () => { for(let y=0;y<document.body.scrollHeight;y+=900) {
                   window.scrollTo(0,y); await new Promise(r=>setTimeout(r,80)); } window.scrollTo(0,0); }""")
                 page.wait_for_timeout(500)
@@ -344,8 +362,10 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         for image in snapshot.get("images", []):
             box = image.get("rendered") or {}
             area = int(box.get("width") or 0) * int(box.get("height") or 0)
-            if int(box.get("y") or 0) < viewport_height and area:
-                candidates.append({"type": "image", "visibleWidth": box.get("width", 0),
+            if int(box.get("y") or 0) < viewport_height and area and image.get("geometrically_visible"):
+                candidates.append({"type": "image", "load_status": image.get("load_status"),
+                                   "broken": image.get("load_status") == "failed",
+                                   "visibleWidth": box.get("width", 0),
                                    "visibleHeight": box.get("height", 0),
                                    "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
                                    "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
@@ -366,8 +386,22 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
                                    "viewportAreaPercent": round(100 * area / max(1, viewport_width * viewport_height), 1),
                                    "prominent": area / max(1, viewport_width * viewport_height) >= 0.08})
         hero_media[viewport] = {"media_candidates": candidates}
+    for viewport in ("desktop", "mobile"):
+        media = hero_media.get(viewport, {}).get("media_candidates", [])
+        hero_media[viewport]["prominent_media_count"] = sum(1 for item in media if item.get("prominent"))
+        hero_media[viewport]["prominent_broken_media_count"] = sum(
+            1 for item in media if item.get("prominent") and item.get("broken")
+        )
+        hero_media[viewport]["observation_status"] = (
+            "observed" if media else "no_visible_media_candidates"
+        )
     hero_media["status"] = "present" if any(
-        item.get("prominent") for viewport in ("desktop", "mobile")
+        item.get("prominent") and not item.get("broken")
+        for viewport in ("desktop", "mobile")
+        for item in hero_media.get(viewport, {}).get("media_candidates", [])
+    ) else "broken" if any(
+        item.get("prominent") and item.get("broken")
+        for viewport in ("desktop", "mobile")
         for item in hero_media.get(viewport, {}).get("media_candidates", [])
     ) else "absent"
     final_url = str(dom.get("desktop", {}).get("url") or url)
