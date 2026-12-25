@@ -153,11 +153,15 @@ def build_design_freshness_reconciliation(report, historical):
             "dimensions": dimensions,
             "replicates": current_replicates,
             "mobile_layout_geometry": {
-                key: geometry.get(key) for key in (
-                    "status", "capture_viewport_width", "layout_viewport_width",
-                    "document_width", "visual_viewport_scale",
-                    "desktop_width_scaled_to_mobile", "evidence")
-                if key in geometry
+                "status": geometry.get("status"),
+                "capture_viewport_width": geometry.get("capture_viewport_width", geometry.get("viewport_width")),
+                "layout_viewport_width": geometry.get("layout_viewport_width"),
+                "document_width": geometry.get("document_width"),
+                "visual_viewport_scale": geometry.get(
+                    "visual_viewport_scale",
+                    (geometry.get("layout_to_capture_scale_factor") or {}).get("x")),
+                "desktop_width_scaled_to_mobile": geometry.get("desktop_width_scaled_to_mobile"),
+                "evidence": geometry.get("measurement"),
             },
         },
         "interpretation": {
