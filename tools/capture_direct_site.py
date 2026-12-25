@@ -18,13 +18,13 @@ try:
         SiteCaptureHTTPError, capture, public_host, safe_url,
     )
     from .lead_hunt import score_signals
-    from .mobile_emulation import mobile_context_options, mobile_emulation_metadata
+    from .mobile_emulation import mobile_context_options, mobile_emulation_metadata, mobile_viewport_geometry
     from .page_flow import inspect_page_flow
     from .site_audit import PageObserver, load_lazy_images, run_site_checks
 except ImportError:
     from capture_human_high_calibration import SiteCaptureHTTPError, capture, public_host, safe_url
     from lead_hunt import score_signals
-    from mobile_emulation import mobile_context_options, mobile_emulation_metadata
+    from mobile_emulation import mobile_context_options, mobile_emulation_metadata, mobile_viewport_geometry
     from page_flow import inspect_page_flow
     from site_audit import PageObserver, load_lazy_images, run_site_checks
 
@@ -170,8 +170,13 @@ async def capture_one(args: argparse.Namespace) -> dict:
                 raise ValueError("Final mobile page host is not publicly resolvable")
             desktop_metrics = await viewport_metrics(desktop_page, final_url)
             mobile_metrics = await viewport_metrics(mobile_page, mobile_page.url)
+            viewport_geometry = {
+                "desktop": await mobile_viewport_geometry(desktop_page),
+                "mobile": await mobile_viewport_geometry(mobile_page),
+            }
             metrics = {"https": final_url.startswith("https://"), "desktop": desktop_metrics,
-                       "mobile": mobile_metrics, "site_checks": site_checks,
+                       "mobile": mobile_metrics, "viewport_geometry": viewport_geometry,
+                       "site_checks": site_checks,
                        "assessment_error": None if site_checks.get("status") not in {"unknown", "not_run"} else "site audit incomplete"}
             signals = score_signals(metrics)
             page_flow = {"desktop": desktop.get("page_flow", {}),
@@ -192,6 +197,7 @@ async def capture_one(args: argparse.Namespace) -> dict:
                 "screenshots": {"desktop": desktop, "mobile": mobile},
                 "site_checks": site_checks,
                 "visual_page_flow": page_flow,
+                "viewport_geometry": viewport_geometry,
                 "hero_media": hero,
                 "automated_priority": signals["automated_priority"],
                 "website_opportunity_score": signals["website_opportunity_score"],
