@@ -1,9 +1,12 @@
-All Pro Septic single-site regression validation on duckai-chatgpt.
+All Pro Septic single-site current-evidence regression validation on duckai-chatgpt.
 URL: https://www.allproseptic.com/
 Run three baseline replicates using current-run evidence only.
 Historical NIM master and High/Medium CSV are calibration references only. They must not fill, replace, or alter any current factor assessment, replicate, evidence gate, or score.
-Generate the separate historical calibration comparison after report.json is finalized. Do not mutate report.json or summary.md from historical records.
+Generate the separate historical calibration comparison only after report.json is finalized. Do not mutate report.json or summary.md from historical records.
 Keep pinned v25 evaluator, weights, point maps, and verdict thresholds unchanged.
 Keep NIM text-only: no screenshot or image bytes in NIM requests.
-Validate broken hero source handling, full local DOM image inventory including logos and CSS backgrounds, failed-asset diagnostics, and design-freshness evidence gates.
+Validate complete local image inventory and eligibility reconciliation; assess image quality as clean only when the inventory is complete, every retrieved asset is explicitly classified as utility/decorative, and there are no retrieval errors. Keep hero presence/broken-media findings separate.
+Validate design freshness using six structured current-run DOM/CSS dimensions, named page areas, and independent measured evidence; no generic clean answer.
+Reconcile interactions consistently across all replicates only when at least ten safe browser actions are actually tested and every tested action succeeds with zero failures or inconclusive outcomes. Untested controls/forms must remain explicitly unverified.
+Check report.json, summary.md, evidence-gap matrix, and calibration artifact for consistent current-run status and historical isolation.
 Do not launch the nine-site cohort.
