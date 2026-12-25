@@ -124,8 +124,13 @@ def build_image_evidence_review(hero_visual_evidence: dict,
         source_url = str(asset.get("source_url") or asset.get("src") or "")
         source_path = source_url.split("?", 1)[0].rsplit("/", 1)[-1].casefold()
         source_is_icon = bool(re.match(r"^icons?[_-]", source_path))
+        # Brand marks are frequently named for their placement (e.g. slideshow_logo)
+        # and have no useful alt/caption. Exclude the source filename itself as well
+        # as semantic evidence so these cannot be misclassified as portfolio photos.
+        source_is_brand_utility = bool(re.search(
+            r"(?:^|[_-])(logo|brand|badge|social|map|rating)(?:[_-]|\\.)", source_path, re.I))
         is_utility = (asset.get("asset_role") == "logo_or_branding" or w < 80 or h < 80
-            or source_is_icon
+            or source_is_icon or source_is_brand_utility
             or bool(re.search(r"logo|icon|badge|social|map|rating", alt, re.I))
             or bool(re.search(r"logo|icon|badge|social|map|rating", semantic_caption, re.I)))
         sharp = cv.get("laplacian_variance_sharpness_proxy")
@@ -157,6 +162,13 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             "alt_text": alt or None,
             "role": "utility_or_decorative_candidate" if is_utility else "content_image_candidate",
             "review_eligible": not is_utility,
+            "exclusion_reason": ("brand_or_utility_filename_or_semantics" if is_utility else None),
+            "evidence_readiness": {
+                "technical": ("measured" if nw and nh and w and h and cv else "partial"),
+                "semantic": ("caption_available" if (asset.get("semantic_subject_evidence") or {}).get("caption_status") == "complete" and semantic_caption else "not_available"),
+                "aesthetic": "not_assessed_by_technical_proxies",
+                "interpretation": "Technical flags are review prompts, not aesthetic judgments or factor severities."
+            },
             "natural_dimensions_px": dims,
             "rendered_dimensions_px": rendered,
             "upscale_ratio": upscale,
@@ -190,6 +202,9 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             "failed_asset_sources": local_image_asset_evidence.get("retrieval_errors") or [],
             "content_image_candidate_count": len(content_assets),
             "utility_or_decorative_candidate_count": len(quality_assets) - len(content_assets),
+            "technical_evidence_ready_asset_count": sum(1 for x in content_assets if x["evidence_readiness"]["technical"] == "measured"),
+            "semantic_caption_ready_asset_count": sum(1 for x in content_assets if x["evidence_readiness"]["semantic"] == "caption_available"),
+            "aesthetic_assessment_status": "not_assessed_requires_explicit_visual_or_human_reference_evidence",
             "technical_measurement_coverage": round(sum(bool(x["technical_measurements"]) for x in content_assets) / max(1, len(content_assets)), 3),
             "site_median_sharpness_proxy": round(site_median, 2) if site_median is not None else None,
             "assets": quality_assets,
