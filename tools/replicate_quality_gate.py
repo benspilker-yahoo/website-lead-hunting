@@ -48,10 +48,9 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
                   for _, factor in valid if factor.get("state") == "assessed"]
         spread = max(values) - min(values) if len(values) >= 2 else 0
         reasons = []
-        if missing == 1 and len(valid) >= 2:
-            reasons.append("one_replicate_missing_factor_evidence")
-        if missing == 0 and len(values) == len(entries) and spread >= 2:
-            reasons.append("factor_severity_spread_at_least_two_levels")
+        evidence_available = bool(retry_evidence_available.get(name))
+        if missing == 1 and len(valid) >= 2 and evidence_available:
+            reasons.append("one_replicate_missing_result_with_supporting_evidence")
         if reasons and not retry_attempted and baseline_count >= 3:
             retry_focus.append(name)
         retry_factor = _factor_map(retry_items[0]).get(name) if retry_items and name in prior_retry_focus else None
