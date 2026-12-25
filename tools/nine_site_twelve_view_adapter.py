@@ -694,9 +694,19 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
 
 async def capture_viewport(browser, url: str, viewport_name: str, output: Path) -> dict:
     dimensions = VIEWPORTS[viewport_name]
-    context = await browser.new_context(viewport=dimensions, device_scale_factor=1,
-                                        is_mobile=(viewport_name == "mobile"),
-                                        has_touch=(viewport_name == "mobile"))
+    if viewport_name == "mobile":
+        context_options = mobile_context_options(browser.version, ignore_https_errors=False)
+        expected_emulation = mobile_emulation_metadata(browser.version)
+    else:
+        # Match the desktop capture-only baseline exactly: Chromium defaults,
+        # certificate validation enabled, and a 1440 x 1000 CSS viewport.
+        context_options = {"viewport": dict(dimensions), "ignore_https_errors": False}
+        expected_emulation = {
+            "device": "desktop", "viewport": dict(dimensions),
+            "mobile_form_factor": False, "touch_emulation": False,
+            "device_scale_factor": 1, "forced_viewport_meta": False,
+        }
+    context = await browser.new_context(**context_options)
     network_audit = {
         "blocked_requests": [], "failed_requests": [], "http_errors": [],
         "page_errors": [], "console_errors": [], "counts": {},
