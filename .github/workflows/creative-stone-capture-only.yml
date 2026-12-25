@@ -75,12 +75,16 @@ jobs:
                   "bytes": len(data),
                   "sha256": hashlib.sha256(data).hexdigest()
               })
+          ledger_path = Path("runs") / os.environ["RUN_KEY"] / "CANDIDATE_LEDGER.jsonl"
+          candidate = json.loads(ledger_path.read_text().splitlines()[0])
           manifest = {
               "business": "Creative Stone and Woodwork",
               "url": "https://www.creativestoneandwoodwork.com/",
               "captured_at_utc": __import__("datetime").datetime.now(
                   __import__("datetime").timezone.utc).isoformat(),
               "capture_type": "capture_only_no_visual_review_no_nim_assessment",
+              "mobile_emulation": candidate.get("mobile_emulation"),
+              "viewport_geometry": candidate.get("viewport_geometry", {}),
               "screenshots": rows
           }
           out = Path("creative-stone-capture-manifest.json")
@@ -95,6 +99,7 @@ jobs:
           path: |
             runs/${{ steps.capture.outputs.run_key }}/screenshots/*.png
             creative-stone-capture-manifest.json
+            runs/${{ steps.capture.outputs.run_key }}/CANDIDATE_LEDGER.jsonl
           if-no-files-found: error
           retention-days: 30
 
