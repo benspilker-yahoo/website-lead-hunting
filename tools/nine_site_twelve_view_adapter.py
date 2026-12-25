@@ -21,6 +21,7 @@ from PIL import Image
 from playwright.async_api import async_playwright
 
 from nim_text_evidence_adapter import build_text_evidence, compact_evidence_packet
+from mobile_emulation import mobile_context_options, mobile_emulation_metadata, mobile_viewport_geometry
 
 VIEWS = (
     "desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
@@ -29,11 +30,11 @@ VIEWS = (
     "desktop_bottom_text_detail", "mobile_bottom_text_detail",
 )
 VIEWPORTS = {
-    "desktop": {"width": 1440, "height": 900},
+    "desktop": {"width": 1440, "height": 1000},
     "mobile": {"width": 390, "height": 844},
 }
 
-SCHEMA_VERSION = "nine-site-twelve-view-capture-v2"
+SCHEMA_VERSION = "nine-site-twelve-view-capture-v3"
 
 PRIMARY_VIEWPORT_VIEWS = (
     "desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
@@ -536,9 +537,19 @@ async def wait_for_page(page) -> None:
 async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> dict:
     """Compare navbar collapse behavior before and after a local script intervention."""
     dimensions = VIEWPORTS[viewport_name]
-    context = await browser.new_context(viewport=dimensions, device_scale_factor=1,
-                                        is_mobile=(viewport_name == "mobile"),
-                                        has_touch=(viewport_name == "mobile"))
+    if viewport_name == "mobile":
+        context_options = mobile_context_options(browser.version, ignore_https_errors=False)
+        expected_emulation = mobile_emulation_metadata(browser.version)
+    else:
+        # Match the desktop capture-only baseline exactly: Chromium defaults,
+        # certificate validation enabled, and a 1440 x 1000 CSS viewport.
+        context_options = {"viewport": dict(dimensions), "ignore_https_errors": False}
+        expected_emulation = {
+            "device": "desktop", "viewport": dict(dimensions),
+            "mobile_form_factor": False, "touch_emulation": False,
+            "device_scale_factor": 1, "forced_viewport_meta": False,
+        }
+    context = await browser.new_context(**context_options)
     await guard_public_requests(context)
     page = await context.new_page()
     selector = '[data-toggle="collapse"], [data-bs-toggle="collapse"], .navbar-toggler'
@@ -794,6 +805,24 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     final_url = await page.evaluate("() => location.href")
     safe_http_url(final_url)
     layout_stability = await settle_page_layout(page, dimensions["height"])
+    if viewport_name == "mobile":
+        viewport_geometry = await mobile_viewport_geometry(page, expected_emulation)
+    else:
+        viewport_geometry = await page.evaluate("""(expected) => ({
+          expectedEmulation: expected,
+          window: {innerWidth, innerHeight, outerWidth, outerHeight, devicePixelRatio},
+          visualViewport: window.visualViewport ? {
+            width: visualViewport.width, height: visualViewport.height, scale: visualViewport.scale
+          } : null,
+          screen: {width: screen.width, height: screen.height},
+          document: {clientWidth: document.documentElement.clientWidth,
+            clientHeight: document.documentElement.clientHeight,
+            scrollWidth: document.documentElement.scrollWidth,
+            scrollHeight: document.documentElement.scrollHeight},
+          viewportMeta: document.querySelector('meta[name="viewport"]')?.content || null,
+          cssToPhysicalWidthRatio: Math.round(innerWidth / Math.max(1, screen.width) * 10000) / 10000,
+          horizontalOverflowPx: Math.max(0, document.documentElement.scrollWidth - innerWidth)
+        })""", expected_emulation)
     embedded_layout = await wait_for_embedded_layout(page, viewport_name)
     if not embedded_layout["present"]:
         # A lazy third-party embed may only be injected after its section is visited.
@@ -818,6 +847,8 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     })""")
     metrics["layout_stability"] = layout_stability
     metrics["embedded_layout_readiness"] = embedded_layout
+    metrics["viewport_geometry"] = viewport_geometry
+    metrics["emulation_profile"] = expected_emulation
     metrics["bootstrap_sri_audit"] = bootstrap_sri
     names = ["top", "mid", "lower", "bottom"]
     fractions = (0.0, 0.34, 0.68, 1.0)
@@ -904,6 +935,7 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     await context.close()
     return {
         "viewport": viewport_name, "metrics": metrics,
+        "emulation_profile": expected_emulation,
         "network_audit": network_audit, "captures": records,
     }
 
@@ -965,6 +997,10 @@ async def capture_site(url: str, output: Path) -> dict:
         "requested_url": url,
         "final_url": mobile["metrics"]["url"],
         "desktop": desktop, "mobile": mobile,
+        "capture_profiles": {"desktop": desktop["emulation_profile"],
+                             "mobile": mobile["emulation_profile"]},
+        "viewport_geometry": {"desktop": desktop["metrics"]["viewport_geometry"],
+                              "mobile": mobile["metrics"]["viewport_geometry"]},
         "views": captures,
     }
 
