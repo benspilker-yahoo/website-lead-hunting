@@ -128,7 +128,7 @@ def build_image_evidence_review(hero_visual_evidence: dict,
         # and have no useful alt/caption. Exclude the source filename itself as well
         # as semantic evidence so these cannot be misclassified as portfolio photos.
         source_is_brand_utility = bool(re.search(
-            r"(?:^|[_-])(logo|brand|badge|social|map|rating)(?:[_-]|\\.)", source_path, re.I))
+            r"(?:^|[_-])(logo|brand|badge|social|map|rating)(?:[_-]|\.)", source_path, re.I))
         is_utility = (asset.get("asset_role") == "logo_or_branding" or w < 80 or h < 80
             or source_is_icon or source_is_brand_utility
             or bool(re.search(r"logo|icon|badge|social|map|rating", alt, re.I))
