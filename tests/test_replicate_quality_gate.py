@@ -140,7 +140,8 @@ class ReplicateQualityGateTests(unittest.TestCase):
         }
         rows = [rep(i, factors) for i in range(1, 4)]
         gate = build_replicate_quality_gate(rows)
-        result = finalize_replicate_quality_gate(gate, {"factors": factors})
+        aggregate = aggregate_factor_replicates(rows)
+        result = finalize_replicate_quality_gate(gate, aggregate)
         completeness = result["evidence_completeness"]
         self.assertEqual(completeness["status"], "complete")
         self.assertEqual(completeness["required_factor_count"], 5)
