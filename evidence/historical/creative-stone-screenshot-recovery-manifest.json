@@ -1,0 +1,39 @@
+{
+  "schema_version": "historical_screenshot_recovery_manifest_v1",
+  "site": {
+    "domain": "creativestoneandwoodwork.com",
+    "business_name": "Creative Stone and Woodwork"
+  },
+  "provenance": {
+    "historical_capture_run_id": 49769461997,
+    "historical_review_workflow_run_id": 49778044455,
+    "captured_at_utc": "2026-12-16T11:25:46+00:00",
+    "source_repository": "benspilker-yahoo/website-lead-hunting-operations",
+    "source_branch": "git-chatgpt",
+    "candidate_ledger_path": "runs/direct-creativestoneandwoodwork-com-49769461997/CANDIDATE_LEDGER.jsonl",
+    "candidate_ledger_blob_sha": "fca7a111fb782527a4b510e1c1e6bc6ce5b0b322",
+    "historical_scoring_ledger_path": "scores/NIM_SCORING_MASTER.csv",
+    "historical_scoring_ledger_blob_sha": "42730b937c3f9d82ec59f1b866f06803f27af7da"
+  },
+  "expected_screenshots": {
+    "desktop": "runs/direct-creativestoneandwoodwork-com-49769461997/screenshots/direct-creativestoneandwoodwork-com-49769461997_desktop.png",
+    "mobile": "runs/direct-creativestoneandwoodwork-com-49769461997/screenshots/direct-creativestoneandwoodwork-com-49769461997_mobile.png"
+  },
+  "recovery_status": "blocked_source_images_not_available",
+  "checks": {
+    "candidate_ledger_recovered": true,
+    "historical_screenshot_paths_recovered": true,
+    "historical_screenshot_bytes_recovered": false,
+    "original_capture_workflow_run_api_accessible": false,
+    "original_review_workflow_run_api_accessible": false
+  },
+  "historical_visual_review": {
+    "verdict": "high",
+    "score": 100,
+    "major_issues": "Mobile horizontal overflow and content clipping across the header/navigation, hero, gallery/portfolio, and services sections. The 390px mobile screenshots show important content extending outside the visible viewport.",
+    "redesign_focus": "Build a genuinely responsive mobile layout with properly adapted navigation, full-width hero messaging, and vertically reorganized gallery and service-area sections. Modernize the visual identity while retaining recognizable branding. Replace dated decorative treatments with consistent typography, cleaner section backgrounds, balanced spacing, and stronger gallery presentation."
+  },
+  "next_recovery_action": "Restore the two PNG files from the original capture/review workflow artifact or source backup, then run tools/historical_screenshot_reconciliation.py against the recovered historical root and current Run #79 capture root.",
+  "production_scoring_changed": false,
+  "historical_evidence_used_for_scoring": false
+}
