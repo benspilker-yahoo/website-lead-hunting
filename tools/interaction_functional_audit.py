@@ -8,12 +8,31 @@ and ambiguous controls are skipped and explicitly reported.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import re
+import socket
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-from nine_site_twelve_view_adapter import safe_http_url
+def safe_http_url(value: str) -> str:
+    """Validate a public HTTP(S) URL without importing the heavyweight capture stack."""
+    value = str(value or "").strip()
+    parts = urlsplit(value)
+    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
+        raise ValueError(f"Invalid target URL: {value!r}")
+    host = parts.hostname
+    try:
+        addresses = {str(ipaddress.ip_address(host))}
+    except ValueError:
+        try:
+            addresses = {item[4][0] for item in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)}
+        except (OSError, socket.gaierror):
+            addresses = set()
+    if not addresses or any(not ipaddress.ip_address(address).is_global for address in addresses):
+        raise ValueError(f"Target host is not globally routable: {host}")
+    return value
+
 
 UNSAFE_WORDS = re.compile(r"delete|remove|purchase|checkout|pay|buy|order|submit|send|unsubscribe|cancel", re.I)
 
