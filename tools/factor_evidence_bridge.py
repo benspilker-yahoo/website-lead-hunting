@@ -59,6 +59,10 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
             "semantic_caption": semantic.get("caption"),
             "caption_status": semantic.get("caption_status"),
             "aesthetic_screening": asset.get("aesthetic_screening") or {},
+            "evidence_readiness": asset.get("evidence_readiness") or {
+                "technical": "partial", "semantic": "not_available",
+                "aesthetic": "not_assessed_by_technical_proxies"},
+            "exclusion_reason": asset.get("exclusion_reason"),
             "retrieval_status": asset.get("retrieval_status", "retrieved"),
         })
 
@@ -115,6 +119,9 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
             "quality_validation": metrics.get("quality_validation") or {},
             "technical_criteria_version": "image-technical-screen-v1",
             "technical_criteria_status": "provisional_requires_human_reference_validation",
+            "technical_evidence_ready_asset_count": (hero_review.get("image_quality") or {}).get("technical_evidence_ready_asset_count", 0),
+            "semantic_caption_ready_asset_count": (hero_review.get("image_quality") or {}).get("semantic_caption_ready_asset_count", 0),
+            "aesthetic_assessment_status": (hero_review.get("image_quality") or {}).get("aesthetic_assessment_status", "not_assessed"),
             "assessment_rules": [
                 "Separate technical rendering defects (insufficient source resolution, measurable upscaling, blur evidence) from semantic relevance and aesthetics.",
                 "Use full-resolution asset measurements and visible rendered-region measurements; do not treat utility icons or logos as portfolio photography.",
