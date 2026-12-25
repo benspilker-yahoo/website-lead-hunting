@@ -5,3 +5,5 @@ Replicates: 3 baseline
 
 Use current-run evidence only for all seven required factors, evidence gates, replicates, and scoring. Historical HIGH calibration (historical score 100; replicate scores 60, 100, and 85) is calibration-only and may appear only in the separate calibration artifact after the current report is finalized. Never use historical values to fill or influence current evidence or scoring.
 Keep pinned fixed-factors-v25 weights, point maps, and verdict thresholds unchanged. Do not relax evidence requirements. Keep NIM text-only with no image payloads. Verify the resolved business and URL in the run log before treating the assessment as valid. Report completed_scored or completed_unscored truthfully.
+
+Rerun request: execute this Creative Stone and Woodwork assessment now using the corrected target resolver committed on this branch. Three baseline replicates; no historical evidence contamination; NIM text-only.
