@@ -750,8 +750,8 @@ async def assess_site(page, mobile_page, result: dict, query: dict, run_dir: Pat
         metrics["mobile"] = await page_metrics(mobile_page)
         metrics["mobile"]["http_status"] = mobile_response.status if mobile_response else None
         metrics["mobile"]["pageFlow"] = await inspect_page_flow(mobile_page)
-        metrics["mobile"]["viewport_geometry"] = await mobile_viewport_geometry(mobile_page)
-        metrics["desktop_viewport_geometry"] = await mobile_viewport_geometry(page)
+        metrics["mobile"]["viewport_geometry"] = await mobile_viewport_geometry(mobile_page, {"width": 390, "height": 844, "isMobile": True, "hasTouch": True})
+        metrics["desktop_viewport_geometry"] = await mobile_viewport_geometry(page, {"width": 1440, "height": 1000, "isMobile": False, "hasTouch": False})
         mobile = await screenshot_with_fallback(mobile_page, run_dir / "screenshots" / f"{stem}_mobile.png", 25000,
                                                 logger=logger, stage="mobile")
         shots["mobile"] = mobile
