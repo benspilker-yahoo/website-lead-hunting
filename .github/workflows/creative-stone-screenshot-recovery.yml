@@ -84,10 +84,10 @@ jobs:
             {
               "id":"mobile_horizontal_overflow_and_section_clipping",
               "historical_status":"independently_validated_from_run_geometry",
-              "current_status":"contradicted_for_recorded_mobile_content_and_gallery_bounds" if mobile["horizontalOverflowPx"] == 0 and mobile_content_fits and mobile_gallery_fits else "inconclusive_or_partially_persists",
+              "current_status":"partially_contradicted_for_sampled_mobile_content_and_gallery_bounds; header_navigation_hero_services_inconclusive" if mobile["horizontalOverflowPx"] == 0 and mobile_content_fits and mobile_gallery_fits else "inconclusive_or_partially_persists",
               "historical_evidence":{"page_flow_css_viewport_width":oldw,"gallery_image_bounds_css":old_gallery,"gallery_items_outside_css_viewport":len(old_gallery_out),"document_overflow_recorded":oldm.get("document_horizontal_overflow_px"),"review_finding":review["major_issues"]},
               "current_evidence":{"document_horizontal_overflow_px":mobile["horizontalOverflowPx"],"document_scroll_width":mobile["document"]["scrollWidth"],"document_client_width":mobile["document"]["clientWidth"],"overflow_elements":mobile.get("overflowElements",[]),"mobile_gallery_images":mobile_gallery,"all_recorded_mobile_content_images_within_390px":mobile_content_fits,"all_recorded_mobile_gallery_images_within_390px":mobile_gallery_fits},
-              "interpretation":"Historical geometry supports the mobile clipping finding, particularly the gallery. Current recorded mobile content/gallery bounds fit within 390px and document overflow is zero. This indicates current improvement; it does not invalidate the historical review."
+              "interpretation":"Historical geometry supports the mobile clipping finding, particularly the gallery. Current recorded mobile content/gallery bounds fit within 390px and document overflow is zero. This supports current improvement for the sampled content and gallery images only. Header/navigation, hero, and services clipping are not fully ruled out by the recorded landmarks; those sub-findings remain inconclusive. It does not invalidate the historical review."
             },
             {
               "id":"desktop_portfolio_out_of_bounds",
