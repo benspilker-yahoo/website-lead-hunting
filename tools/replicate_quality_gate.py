@@ -6,6 +6,12 @@ import math
 SEVERITY_ORDER = {"none": 0, "minor": 1, "moderate": 2, "severe": 3}
 SEVERITY_NAME = {value: key for key, value in SEVERITY_ORDER.items()}
 
+# Scoring policy: core factors gate eligibility; optional factors never do.
+REQUIRED_FACTORS = (
+    "hero_imagery", "design_freshness", "readability", "layout_mobile", "broken_images",
+)
+OPTIONAL_FACTORS = ("image_quality", "interactions")
+
 
 def _factor_map(replicate):
     return replicate.get("factors") or {}
@@ -203,27 +209,49 @@ def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factor
     }
 
 def finalize_replicate_quality_gate(quality_gate, aggregate_record):
-    """Attach explicit evidence completeness and descriptive confidence status."""
+    """Attach core-factor completeness and separate optional-factor coverage."""
     factors = aggregate_record.get("factors") or {}
-    missing = sorted(name for name, factor in factors.items()
-                     if factor.get("state") == "uncertain")
+    required_unresolved = sorted(
+        name for name in REQUIRED_FACTORS
+        if (factors.get(name) or {}).get("state") not in {"assessed", "not_applicable"}
+    )
+    optional_assessed = sorted(
+        name for name in OPTIONAL_FACTORS
+        if (factors.get(name) or {}).get("state") == "assessed"
+    )
+    optional_not_applicable = sorted(
+        name for name in OPTIONAL_FACTORS
+        if (factors.get(name) or {}).get("state") == "not_applicable"
+    )
+    optional_unassessed = sorted(
+        name for name in OPTIONAL_FACTORS
+        if (factors.get(name) or {}).get("state") not in {"assessed", "not_applicable"}
+    )
     statuses = [item.get("status") for item in
                 (quality_gate.get("factor_diagnostics") or {}).values()]
     persistent = any(status in {
         "systematic_evidence_gap", "retry_did_not_resolve_gap",
         "retry_completed_variation_persists",
     } for status in statuses)
-    if missing or persistent:
+    if required_unresolved or persistent:
         level = "low"
     elif any(status in {"normal_variation", "retry_resolved"} for status in statuses):
         level = "medium"
     else:
         level = "high"
     quality_gate["evidence_completeness"] = {
-        "status": "incomplete" if missing else "complete",
-        "required_factor_count": 7,
-        "unresolved_factors": missing,
-        "scoring_eligible": not missing,
+        "status": "incomplete" if required_unresolved else "complete",
+        "required_factor_count": len(REQUIRED_FACTORS),
+        "assessed_required_factors": [
+            name for name in REQUIRED_FACTORS
+            if (factors.get(name) or {}).get("state") in {"assessed", "not_applicable"}
+        ],
+        "unresolved_factors": required_unresolved,
+        "optional_factor_count": len(OPTIONAL_FACTORS),
+        "optional_assessed_factors": optional_assessed,
+        "optional_unassessed_factors": optional_unassessed,
+        "optional_not_applicable_factors": optional_not_applicable,
+        "scoring_eligible": not required_unresolved,
     }
     quality_gate["confidence"] = {
         "level": level,

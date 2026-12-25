@@ -12,7 +12,7 @@ import numpy as np, cv2
 from PIL import Image
 import nim_hero_imagery_evidence as hero_imagery_evidence
 from evidence_aware_scoring import apply_evidence_gates, score_replicate
-from replicate_quality_gate import build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate
+from replicate_quality_gate import REQUIRED_FACTORS, build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 MODEL="nvidia/nemotron-3.5-super-120b-a12b"
@@ -1064,14 +1064,14 @@ def main():
         "score_type":"fixed_factors_v25_with_critical_transport_override" if critical_transport_override.get("applied") else "fixed_factors_v25_scored_from_ocr_dom_evidence",
         "score_method":{"version":"fixed-factors-v25",
             "formula":"Ordered factor severity means are computed across valid replicates, then passed to pinned visual_factor_scoring.normalize_and_score; no locally redefined weights or severity points.",
-            "score_eligibility":"Normally all seven factor-level means must have sufficient replicate evidence. Confirmed HTTP-only or TLS transport failure overrides normal factor eligibility and assigns an overall score of 100; normal factor diagnostics remain preserved.",
+            "score_eligibility":"The five required core-factor means must have sufficient replicate evidence. image_quality and interactions are optional and are excluded when evidence is insufficient. Confirmed HTTP-only or TLS transport failure overrides normal factor eligibility and assigns an overall score of 100; normal factor diagnostics remain preserved.",
             "verdict_bands":{"pass":"0-49","medium":"50-74","high":"75-100"},
             "calibration_status":"provisional_until_paired_vision_reference_validation",
             "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9"},
         "assessment_status":"completed_scored" if mean_score is not None else "completed_unscored",
         "score_eligibility":{"eligible":mean_score is not None,
             "eligibility_basis":"critical_transport_failure_override" if critical_transport_override.get("applied") else "all_required_factors_evidence_eligible",
-            "override_supersedes_factor_gates":bool(critical_transport_override.get("applied")),"required_factor_count":7,
+            "override_supersedes_factor_gates":bool(critical_transport_override.get("applied")),"required_factor_count":len(REQUIRED_FACTORS),
             "blocked_factors":sorted(set(aggregate_scoring.get("blocked_factors") or [])),
             "replicate_gates":evidence_gate_results,"baseline_replicate_gates":replicate_evidence_gate_results,
             "aggregate_scoring":aggregate_score_row},

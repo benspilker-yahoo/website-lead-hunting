@@ -82,15 +82,47 @@ class ReplicateQualityGateTests(unittest.TestCase):
         self.assertEqual(aggregate["factors"]["design_freshness"]["replicate_aggregation"]["valid_replicates"], [1, 2, 3, 4])
         self.assertEqual(aggregate["factors"]["readability"]["replicate_aggregation"]["valid_replicates"], [1, 2, 3])
 
-    def test_final_gate_reports_evidence_completeness_and_confidence(self):
-        rows = [rep(i, {"image_quality": uncertain()}) for i in range(1, 4)]
-        gate = build_replicate_quality_gate(rows)
+    def test_optional_gaps_do_not_make_required_evidence_incomplete(self):
         from replicate_quality_gate import finalize_replicate_quality_gate
-        result = finalize_replicate_quality_gate(
-            gate, {"factors": {"image_quality": uncertain()}})
-        self.assertEqual(result["evidence_completeness"]["status"], "incomplete")
-        self.assertEqual(result["confidence"]["level"], "low")
-        self.assertFalse(result["evidence_completeness"]["scoring_eligible"])
+        factors = {
+            "hero_imagery": assessed("none"),
+            "design_freshness": assessed("minor"),
+            "readability": assessed("none"),
+            "layout_mobile": assessed("moderate"),
+            "broken_images": assessed("none"),
+            "image_quality": uncertain(),
+            "interactions": uncertain(),
+        }
+        rows = [rep(i, factors) for i in range(1, 4)]
+        gate = build_replicate_quality_gate(rows)
+        result = finalize_replicate_quality_gate(gate, {"factors": factors})
+        completeness = result["evidence_completeness"]
+        self.assertEqual(completeness["status"], "complete")
+        self.assertEqual(completeness["required_factor_count"], 5)
+        self.assertEqual(completeness["assessed_required_factors"], [
+            "hero_imagery", "design_freshness", "readability", "layout_mobile", "broken_images"
+        ])
+        self.assertEqual(completeness["optional_factor_count"], 2)
+        self.assertEqual(completeness["optional_unassessed_factors"], ["image_quality", "interactions"])
+        self.assertTrue(completeness["scoring_eligible"])
+
+    def test_missing_required_factor_keeps_evidence_incomplete(self):
+        from replicate_quality_gate import finalize_replicate_quality_gate
+        factors = {
+            "hero_imagery": assessed("none"),
+            "design_freshness": assessed("minor"),
+            "readability": assessed("none"),
+            "layout_mobile": uncertain(),
+            "broken_images": assessed("none"),
+            "image_quality": uncertain(),
+            "interactions": uncertain(),
+        }
+        gate = build_replicate_quality_gate([rep(i, factors) for i in range(1, 4)])
+        result = finalize_replicate_quality_gate(gate, {"factors": factors})
+        completeness = result["evidence_completeness"]
+        self.assertEqual(completeness["status"], "incomplete")
+        self.assertEqual(completeness["unresolved_factors"], ["layout_mobile"])
+        self.assertFalse(completeness["scoring_eligible"])
 
     def test_missing_after_retry_does_not_become_clean(self):
         rows = [rep(1, {"interactions": assessed("minor")}),
