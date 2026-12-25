@@ -500,7 +500,7 @@ async def screenshot_with_fallback(page, path: Path, full_timeout_ms: int = 3000
 
 
 async def page_metrics(page) -> dict:
-    return await page.evaluate("""() => {
+    return await page.evaluate(r"""() => {
       const text = document.body?.innerText || '';
       const viewport = {width: window.innerWidth, height: window.innerHeight};
       const bounds = el => {
