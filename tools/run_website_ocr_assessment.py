@@ -847,6 +847,21 @@ def main():
         clipped=mobile.get("mobile_headline_clipping_candidates") or []
         mobile_geometry=packet.get("mobile_layout_geometry") or {}
         overflow=mobile_geometry.get("horizontal_overflow_px",0)>8
+        scaled_mobile_layout=bool(mobile_geometry.get("desktop_width_scaled_to_mobile"))
+        if scaled_mobile_layout:
+            note=("Measured desktop-width layout scaled to physical mobile capture: capture viewport="+
+                  str(mobile_geometry.get("viewport_width"))+"px, CSS layout viewport="+
+                  str(mobile_geometry.get("layout_viewport_width"))+"px, visual scale="+
+                  str((mobile_geometry.get("layout_to_capture_scale_factor") or {}).get("x"))+
+                  "; document width="+str(mobile_geometry.get("document_width"))+
+                  "px. Zero CSS horizontal overflow does not establish responsive reflow. "
+                  "The layout remains desktop-width and is reduced to fit the physical mobile viewport.")
+            cue_answers["modern_layout_responsive"]="no"
+            cue_evidence["modern_layout_responsive"]=note
+            cue_answers["overall_visual_age_mobile"]="yes"
+            cue_evidence["overall_visual_age_mobile"]=note
+            response.setdefault("answers",{})["layout_mobile"]={"choice":"moderate","confidence":None,
+                "probabilities":{},"evidence":note}
         if overflow:
             note=("Measured mobile horizontal overflow: viewport="+str(mobile_geometry.get("viewport_width"))+
                   "px, document="+str(mobile_geometry.get("document_width"))+
