@@ -214,6 +214,19 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(quality["evidence_gate"]["basis"], "complete_inventory_no_eligible_content_images")
         self.assertIn("hero presence", quality["evidence"])
 
+
+    def test_image_retrieval_errors_prevent_clean_no_content_inventory_finding(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        signals = {"factor_evidence_bridge": {"image_quality": {
+            "asset_count": 2, "review_eligible_asset_count": 0,
+            "excluded_asset_count": 2, "asset_retrieval_error_count": 2,
+            "eligibility_reconciliation": {"status": "reconciled"},
+        }}}
+        apply_evidence_gates([replicate], signals)
+        quality = replicate["factors"]["image_quality"]
+        self.assertEqual(quality["state"], "uncertain")
+        self.assertEqual(quality["evidence_gate"]["reason"], "image_quality_not_calibrated")
+
     def test_clean_interaction_sample_is_reconciled_consistently_when_nim_omits_factor(self):
         replicate = {"replicate": 1, "factors": self.factors()}
         replicate["factors"]["interactions"] = {"state": "uncertain", "severity": None}
