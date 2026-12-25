@@ -47,7 +47,13 @@ class EvidenceAwareScoringTests(unittest.TestCase):
             "modern_typography_coherent": "Area: services section; Measurement: Inter 700/400, 1.5 line-height, 42px/16px hierarchy.",
             "modern_component_system_consistent": "Area: navigation and service cards; Measurement: repeated 8px radius and 16px padding.",
         }
-        dimensions = {str(i): {"status": "evidence_available"} for i in range(5)}
+        dimensions = {
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_body_ratio": 2.4}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_size_px": 42}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"radius_px": 8}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"overflow_px": 0}}]},
+            "color_visual_consistency": {"status": "evidence_available", "observations": [{"measurements": {"contrast_ratio": 7.1}}]},
+        }
         replicate = {"replicate": 1, "factors": self.factors(),
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
@@ -78,7 +84,14 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                 "desktop_top and desktop_mid."
             ),
         }
-        dimensions = {str(i): {"status": "evidence_available"} for i in range(6)}
+        dimensions = {
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_body_ratio": 2.4}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_size_px": 42}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"radius_px": 8}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"overflow_px": 0}}]},
+            "color_visual_consistency": {"status": "evidence_available", "observations": [{"measurements": {"contrast_ratio": 7.1}}]},
+            "contemporary_presentation_patterns": {"status": "evidence_available", "observations": [{"measurements": {"section_count": 6}}]},
+        }
         replicate = {"replicate": 1, "factors": self.factors(),
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
@@ -184,6 +197,53 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         apply_evidence_gates([replicate], calibrated_signals, interaction)
         self.assertIn("interactions", replicate["evidence_coverage"]["not_applicable_factors"])
         self.assertTrue(replicate["evidence_coverage"]["score_eligible"])
+
+    def test_complete_inventory_with_no_content_images_can_assess_image_quality_cleanly(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        replicate["factors"]["image_quality"]["evidence"] = "Evidence packet contained no positive cue."
+        signals = {"factor_evidence_bridge": {"image_quality": {
+            "asset_count": 2, "review_eligible_asset_count": 0,
+            "excluded_asset_count": 2, "asset_retrieval_error_count": 0,
+            "eligibility_reconciliation": {"status": "reconciled"},
+        }}}
+        apply_evidence_gates([replicate], signals)
+        quality = replicate["factors"]["image_quality"]
+        self.assertEqual(quality["state"], "assessed")
+        self.assertEqual(quality["severity"], "none")
+        self.assertEqual(quality["evidence_gate"]["basis"], "complete_inventory_no_eligible_content_images")
+        self.assertIn("hero presence", quality["evidence"])
+
+    def test_clean_interaction_sample_is_reconciled_consistently_when_nim_omits_factor(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        replicate["factors"]["interactions"] = {"state": "uncertain", "severity": None}
+        interaction = {
+            "state": "uncertain", "severity": None,
+            "functional_outcomes": {
+                "tested_outcome_count": 16, "verified_success_count": 16,
+                "verified_failure_count": 0, "inconclusive_timeout_count": 0,
+                "inconclusive_count": 0,
+            },
+            "evidence": "16 successful safe browser clicks; untested controls remain unverified.",
+        }
+        apply_evidence_gates([replicate], {}, interaction)
+        result = replicate["factors"]["interactions"]
+        self.assertEqual(result["state"], "assessed")
+        self.assertEqual(result["severity"], "none")
+        self.assertTrue(result["functional_behavior_tested"])
+        self.assertTrue(result["evidence_gate"]["untested_controls_remain_unverified"])
+
+    def test_interaction_sample_below_minimum_or_with_inconclusive_outcomes_stays_uncertain(self):
+        replicate = {"replicate": 1, "factors": self.factors()}
+        interaction = {
+            "state": "uncertain", "severity": None,
+            "functional_outcomes": {
+                "tested_outcome_count": 4, "verified_success_count": 4,
+                "verified_failure_count": 0, "inconclusive_timeout_count": 0,
+                "inconclusive_count": 0,
+            },
+        }
+        apply_evidence_gates([replicate], {}, interaction)
+        self.assertEqual(replicate["factors"]["interactions"]["state"], "uncertain")
 
     def test_factor_weights_remain_external_and_unchanged(self):
         self.assertEqual(len(REQUIRED_FACTORS), 7)
