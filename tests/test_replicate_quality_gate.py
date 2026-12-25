@@ -24,20 +24,29 @@ class ReplicateQualityGateTests(unittest.TestCase):
         self.assertFalse(gate["retry_queued"])
         self.assertEqual(gate["factor_diagnostics"]["design_freshness"]["status"], "normal_variation")
 
-    def test_large_factor_disagreement_queues_one_retry(self):
+    def test_severity_disagreement_alone_does_not_queue_retry(self):
         rows = [rep(1, {"design_freshness": assessed("none")}),
                 rep(2, {"design_freshness": assessed("minor")}),
                 rep(3, {"design_freshness": assessed("severe")})]
-        gate = build_replicate_quality_gate(rows)
-        self.assertEqual(gate["retry_focus_factors"], ["design_freshness"])
-        self.assertTrue(gate["retry_queued"])
+        gate = build_replicate_quality_gate(rows, retry_evidence_available={"design_freshness": True})
+        self.assertEqual(gate["retry_focus_factors"], [])
+        self.assertFalse(gate["retry_queued"])
+        self.assertEqual(gate["factor_diagnostics"]["design_freshness"]["status"], "normal_variation")
 
     def test_single_missing_replicate_queues_retry(self):
         rows = [rep(1, {"hero_imagery": assessed("moderate")}),
                 rep(2, {"hero_imagery": uncertain()}),
                 rep(3, {"hero_imagery": assessed("minor")})]
-        gate = build_replicate_quality_gate(rows)
+        gate = build_replicate_quality_gate(rows, retry_evidence_available={"hero_imagery": True})
         self.assertEqual(gate["retry_focus_factors"], ["hero_imagery"])
+
+    def test_single_missing_result_without_supporting_evidence_is_not_retried(self):
+        rows = [rep(1, {"hero_imagery": assessed("moderate")}),
+                rep(2, {"hero_imagery": uncertain()}),
+                rep(3, {"hero_imagery": assessed("minor")})]
+        gate = build_replicate_quality_gate(rows, retry_evidence_available={"hero_imagery": False})
+        self.assertFalse(gate["retry_queued"])
+        self.assertEqual(gate["factor_diagnostics"]["hero_imagery"]["status"], "insufficient_replicate_evidence")
 
     def test_repeated_missing_evidence_is_systematic_not_retried(self):
         rows = [rep(i, {"image_quality": uncertain()}) for i in range(1, 4)]
@@ -67,7 +76,8 @@ class ReplicateQualityGateTests(unittest.TestCase):
                 rep(3, {"hero_imagery": assessed("minor")}),
                 {"replicate": 4, "retry_focus_factors": ["hero_imagery"],
                  "factors": {"hero_imagery": assessed("moderate")}}]
-        gate = build_replicate_quality_gate(rows, retry_attempted=True)
+        gate = build_replicate_quality_gate(rows, retry_attempted=True,
+                                            retry_evidence_available={"hero_imagery": True})
         self.assertEqual(gate["factor_diagnostics"]["hero_imagery"]["status"], "retry_resolved")
         self.assertEqual(gate["retry_focus_factors"], ["hero_imagery"])
 
