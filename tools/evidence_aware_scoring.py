@@ -102,12 +102,22 @@ def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signa
             supported_dimensions.add(dimension_name)
             areas.update(cue_areas)
     covered = sum(1 for item in dimensions.values() if item.get("status") == "evidence_available")
-    sufficient = len(supported_dimensions) >= 3 and len(areas) >= 2 and covered >= 4
-    return {"status": "sufficient" if sufficient else "insufficient",
+    visual_validation = derived_signals.get("image_informed_visual_validation") or {}
+    image_informed = (
+        visual_validation.get("status") in {"validated", "paired_visual_reference_validated"}
+        and visual_validation.get("image_payloads_sent") is True
+        and bool(visual_validation.get("reference_id"))
+    )
+    sufficient = (image_informed and len(supported_dimensions) >= 3
+                  and len(areas) >= 2 and covered >= 4)
+    return {"status": "sufficient" if sufficient else
+                        "insufficient_text_only_not_visual_validation" if not image_informed else "insufficient",
             "supporting_cue_ids": supported, "supporting_dimensions": sorted(supported_dimensions),
             "named_area_count": len(areas), "named_areas": sorted(areas),
             "dimensions_with_evidence": covered, "required_cue_count": 3,
-            "required_named_area_count": 2, "required_dimension_count": 4}
+            "required_named_area_count": 2, "required_dimension_count": 4,
+            "image_informed_validation": image_informed,
+            "image_informed_validation_status": visual_validation.get("status", "unavailable")}
 
 
 def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
