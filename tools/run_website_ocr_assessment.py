@@ -969,8 +969,12 @@ def main():
     replicate_evidence_gate_results=apply_evidence_gates(replicates,derived_signals,interaction_evidence)
     # A conditional retry is useful only when one replicate lacks a factor result
     # and the capture contains supporting evidence that can be re-evaluated.
+    # This retry map runs in main(), outside request_with_render_validation().
+    # Read the shared derived evidence packet directly; hero_text_packet is local
+    # to the nested request callback and is intentionally not referenced here.
+    hero_visual_evidence = derived_signals.get("hero_visual_evidence") or {}
     retry_evidence_available={
-        "hero_imagery":hero_text_packet.get("status") in {"captioned","no_hero_media_detected"},
+        "hero_imagery":hero_visual_evidence.get("status") in {"captioned","no_hero_media_detected"},
         "design_freshness":bool(design_freshness_evidence.get("dimensions_with_evidence")),
         "readability":bool((structural_checks.get("desktop") or {}).get("text_block_count")
                            or (structural_checks.get("mobile") or {}).get("text_block_count")),
