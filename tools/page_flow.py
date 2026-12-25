@@ -3,7 +3,7 @@ from __future__ import annotations
 
 
 async def inspect_page_flow(page) -> dict:
-    return await page.evaluate("""() => {
+    return await page.evaluate(r"""() => {
       const viewportHeight = window.innerHeight;
       const absRect = el => {
         const r = el.getBoundingClientRect();
