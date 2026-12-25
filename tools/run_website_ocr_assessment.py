@@ -957,7 +957,7 @@ def main():
             )
             focused_result={"status":"failed","groups":focus_groups,"merged_cue_ids":[]}
             try:
-                focused_payload,focused_text=adapter._post_text(key,focused_prompt,max_tokens=4096)
+                focused_payload,focused_text=adapter._post_text(request_key,focused_prompt,max_tokens=4096)
                 focused_parsed=review.parse_json_object(
                     focused_text,
                     lambda obj:isinstance(obj.get("cue_answers"),dict) and isinstance(obj.get("cue_evidence"),dict))
@@ -1217,6 +1217,8 @@ def main():
     if critical_transport_override.get("applied"):
         mean_score=100
         score_verdict="high"
+    successful_nim_request_count=sum(1 for item in REQUEST_LOG if item.get("status")=="success")
+    failed_nim_request_count=sum(1 for item in REQUEST_LOG if item.get("status")=="failed")
     report={
         "benchmark":"reusable-website-ocr-dom-cv-text-only-v1",
         "site":TARGET["business"],"location":TARGET["location"],"requested_url":requested_url,"capture_url":capture_url,"website":final_url,"capture_status":"loaded",
@@ -1246,7 +1248,10 @@ def main():
         "unscored_reason":None if mean_score is not None else "Aggregate score withheld: one or more required factors lack sufficient evidence.",
         "uncertain_factors":uncertain_factors,"replicates":replicates,
         "evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
-        "nim_request_count":len(REQUEST_LOG),"nim_requests":REQUEST_LOG,
+        "nim_request_count":len(REQUEST_LOG),
+        "successful_nim_request_count":successful_nim_request_count,
+        "failed_nim_request_count":failed_nim_request_count,
+        "nim_requests":REQUEST_LOG,
         "derived_visual_signals":derived_signals,
         "transport_health":transport_health,
         "critical_transport_override":critical_transport_override,
@@ -1275,7 +1280,8 @@ def main():
         "- Calibration status: **provisional; paired vision-reference validation is still required**",
         f"- Replicates: **{args.replicates} baseline + {len(replicates)-args.replicates} conditional retry**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
         "- Image payloads sent to NIM: **No**",
-        f"- Successful text-only NIM requests: **{len(REQUEST_LOG)}**",
+        f"- Successful text-only NIM requests: **{successful_nim_request_count} of {len(REQUEST_LOG)} attempts**",
+        f"- Failed text-only NIM requests: **{failed_nim_request_count}**",
         f"- OCR/CV capture views: **{len(VIEWS)} distinct views**",
         f"- Original cue inventory: **{question_parity['original_question_count']} questions**",
         f"- Answer coverage: **{question_parity['candidate_answer_coverage_percent']}%**",
@@ -1295,7 +1301,9 @@ def main():
     print(json.dumps({"status":report["assessment_status"],"score":mean_score,"verdict":score_verdict,
         "replicates_completed":len(replicates),"replicate_scores":replicate_scores,
         "uncertain_factors":uncertain_factors,"evidence_mode":"ocr_dom_cv_text_only",
-        "image_payloads_sent_to_nim":False,"text_only_request_count":len(REQUEST_LOG)},indent=2),flush=True)
+        "image_payloads_sent_to_nim":False,"text_only_request_count":len(REQUEST_LOG),
+        "successful_text_only_request_count":successful_nim_request_count,
+        "failed_text_only_request_count":failed_nim_request_count},indent=2),flush=True)
     if not identity_ok:
         raise RuntimeError("NIM model identity, text-only privacy, or per-replicate factor evidence bridge delivery verification failed.")
 if __name__=="__main__": raise SystemExit(main())
