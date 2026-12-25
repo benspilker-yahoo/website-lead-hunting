@@ -1,5 +1,5 @@
 {
-  "schema_version": "historical_screenshot_recovery_manifest_v1",
+  "schema_version": "historical_results_reconciliation_manifest_v1",
   "site": {
     "domain": "creativestoneandwoodwork.com",
     "business_name": "Creative Stone and Woodwork"
@@ -19,7 +19,7 @@
     "desktop": "runs/direct-creativestoneandwoodwork-com-49769461997/screenshots/direct-creativestoneandwoodwork-com-49769461997_desktop.png",
     "mobile": "runs/direct-creativestoneandwoodwork-com-49769461997/screenshots/direct-creativestoneandwoodwork-com-49769461997_mobile.png"
   },
-  "recovery_status": "blocked_source_images_not_available",
+  "recovery_status": "closed_no_png_recovery_expected",
   "checks": {
     "candidate_ledger_recovered": true,
     "historical_screenshot_paths_recovered": true,
@@ -33,7 +33,12 @@
     "major_issues": "Mobile horizontal overflow and content clipping across the header/navigation, hero, gallery/portfolio, and services sections. The 390px mobile screenshots show important content extending outside the visible viewport.",
     "redesign_focus": "Build a genuinely responsive mobile layout with properly adapted navigation, full-width hero messaging, and vertically reorganized gallery and service-area sections. Modernize the visual identity while retaining recognizable branding. Replace dated decorative treatments with consistent typography, cleaner section backgrounds, balanced spacing, and stronger gallery presentation."
   },
-  "next_recovery_action": "Restore the two PNG files from the original capture/review workflow artifact or source backup, then run tools/historical_screenshot_reconciliation.py against the recovered historical root and current Run #79 capture root.",
+  "next_recovery_action": "Do not retry historical PNG recovery. Use evidence/historical/creative-stone-2026-12-16-baseline.json as the immutable baseline and compare available historical run records with current viewport and element geometry.",
   "production_scoring_changed": false,
-  "historical_evidence_used_for_scoring": false
+  "historical_evidence_used_for_scoring": false,
+  "notes": [
+    "Historical screenshot bytes are unavailable and are not required for results reconciliation.",
+    "Missing historical screenshots are not negative evidence and do not invalidate historical review findings.",
+    "Historical scores and visual-review findings are immutable."
+  ]
 }
