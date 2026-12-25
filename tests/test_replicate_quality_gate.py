@@ -92,6 +92,41 @@ class ReplicateQualityGateTests(unittest.TestCase):
         self.assertEqual(aggregate["factors"]["design_freshness"]["replicate_aggregation"]["valid_replicates"], [1, 2, 3, 4])
         self.assertEqual(aggregate["factors"]["readability"]["replicate_aggregation"]["valid_replicates"], [1, 2, 3])
 
+    def test_factorwise_complete_means_do_not_replace_three_complete_replicates(self):
+        from replicate_quality_gate import finalize_replicate_quality_gate
+        core = {
+            "hero_imagery": assessed("none"),
+            "design_freshness": assessed("minor"),
+            "readability": assessed("none"),
+            "layout_mobile": assessed("minor"),
+            "broken_images": assessed("none"),
+        }
+        first = dict(core)
+        first["design_freshness"] = uncertain()
+        second = dict(core)
+        third = dict(core)
+        third["hero_imagery"] = uncertain()
+        retry = {
+            "replicate": 4,
+            "retry_focus_factors": ["design_freshness", "hero_imagery"],
+            "factors": {
+                "design_freshness": assessed("minor"),
+                "hero_imagery": assessed("none"),
+            },
+        }
+        rows = [rep(1, first), rep(2, second), rep(3, third), retry]
+        aggregate = aggregate_factor_replicates(
+            rows, retry_focus_factors=["design_freshness", "hero_imagery"])
+        gate = build_replicate_quality_gate(
+            rows, retry_attempted=True,
+            retry_evidence_available={"design_freshness": True, "hero_imagery": True})
+        result = finalize_replicate_quality_gate(gate, aggregate)
+        coverage = result["evidence_completeness"]["whole_replicate_completeness"]
+        self.assertEqual(coverage["complete_baseline_replicate_count"], 1)
+        self.assertEqual(coverage["required_complete_baseline_replicates"], 3)
+        self.assertFalse(coverage["conditional_retry_counts_as_baseline"])
+        self.assertFalse(result["evidence_completeness"]["scoring_eligible"])
+
     def test_optional_gaps_do_not_make_required_evidence_incomplete(self):
         from replicate_quality_gate import finalize_replicate_quality_gate
         factors = {
