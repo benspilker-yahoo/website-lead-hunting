@@ -310,7 +310,22 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(validation["named_area_count"], 2)
 
     def test_factor_weights_remain_external_and_unchanged(self):
-        self.assertEqual(len(REQUIRED_FACTORS), 7)
+        self.assertEqual(len(REQUIRED_FACTORS), 5)
+        from evidence_aware_scoring import OPTIONAL_FACTORS
+        self.assertEqual(set(OPTIONAL_FACTORS), {"image_quality", "interactions"})
+
+    def test_missing_optional_factors_do_not_block_required_factor_coverage(self):
+        replicate = {"replicate": 1, "factors": {
+            name: {"state": "assessed", "severity": "none", "evidence": f"Checked {name}"}
+            for name in REQUIRED_FACTORS
+        }}
+        apply_evidence_gates([replicate], {})
+        coverage = replicate["evidence_coverage"]
+        self.assertTrue(coverage["score_eligible"])
+        self.assertEqual(coverage["required_factor_count"], 5)
+        self.assertEqual(set(coverage["optional_unassessed_factors"]), {"image_quality", "interactions"})
+        self.assertNotIn("image_quality", replicate["factors"])
+        self.assertNotIn("interactions", replicate["factors"])
 
 if __name__ == "__main__":
     unittest.main()
