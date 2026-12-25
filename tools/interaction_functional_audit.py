@@ -82,7 +82,9 @@ def safe_disclosure_control(tag: str, role: str | None, form_owner: bool,
 
 def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: int) -> dict:
     viewport_name = name
-    context = browser.new_context(viewport={"width": width, "height": height})
+    context = browser.new_context(viewport={"width": width, "height": height},
+                                  is_mobile=(viewport_name == "mobile"),
+                                  has_touch=(viewport_name == "mobile"))
     page = context.new_page()
     base_origin = urlsplit(url)
     def guard_request(route):
