@@ -554,6 +554,8 @@ def main():
             "Interpret mobile physical capture viewport, CSS layout viewport, visual viewport scale, and document width as separate measurements. "
             "A physical capture width of 390px with a CSS layout viewport around 1160px and visual scale around 0.336 is a desktop-width layout scaled down to mobile, NOT a responsive layout. "
             "In that case modern_layout_responsive must be NO with exact capture width, layout width, scale, and effective rendered text size; do not infer responsiveness from zero CSS horizontal overflow. "
+            "This responsive-layout failure is a layout_mobile usability finding, NOT evidence that the visual language is dated. Do not assign design_freshness minor/moderate/severe solely because modern_layout_responsive is NO or because text is scaled down. "
+            "A nonzero design_freshness severity requires a separate positive dated-style/visual-age cue with its own named-area evidence; if none exists, return design_freshness uncertain rather than borrowing the mobile-layout defect. "
             "Use document width minus CSS layout viewport width only for true horizontal overflow; report desktop-width scaling separately. "
             "Do not claim a cue is NO if its corresponding view or measurement is absent. "
             "If conditional_retry_focus_factors is present, revisit only those named factors and cite the supplied evidence that resolves the missing replicate observation; do not repeat a prior conclusion without re-evaluating its measurements. "
@@ -967,6 +969,10 @@ def main():
     # Apply evidence gates to each original replicate before measuring variation;
     # unsupported clean claims must not count as valid observations.
     replicate_evidence_gate_results=apply_evidence_gates(replicates,derived_signals,interaction_evidence)
+    # Persist the evidence-gated factor states, not the pre-gate model labels.
+    # This keeps diagnostic JSON aligned with the factors used by aggregation/scoring.
+    for gated_item in replicates:
+        write_json(diagnostics_dir/("replicate-"+str(gated_item["replicate"])+".json"),gated_item)
     # A conditional retry is useful only when one replicate lacks a factor result
     # and the capture contains supporting evidence that can be re-evaluated.
     # This retry map runs in main(), outside request_with_render_validation().
