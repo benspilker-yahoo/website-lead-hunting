@@ -1,0 +1,57 @@
+{
+  "schema_version": "website_assessment_regression_baseline_v1",
+  "site": {
+    "name": "All Pro Septic",
+    "url": "https://www.allproseptic.com/"
+  },
+  "source": {
+    "workflow_run_id": 51721695893,
+    "run_number": 64,
+    "commit": "dc9e009b9aa9a0a90c16deb2907aec7e9b3c0074",
+    "branch": "duckai-chatgpt",
+    "workflow_url": "https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51721695893",
+    "artifact_id": 17824690097,
+    "artifact_name": "website-ocr-assessment-51721695893",
+    "artifact_sha256": "c4d266b62826b8afc2aa7e98a74289e880e8b2e0f3a3fad580ed6f2299d3d767"
+  },
+  "result": {
+    "status": "completed_scored",
+    "scoring_contract": "fixed-factors-v25",
+    "score": 85,
+    "verdict": "high",
+    "replicates_required": 3,
+    "baseline_replicates": 3,
+    "conditional_retry_replicates": 0,
+    "replicate_scores": [
+      85,
+      85,
+      85
+    ],
+    "all_seven_factors_evidence_eligible": true,
+    "blocked_factors": [],
+    "replicate_confidence": "high"
+  },
+  "factor_severity": {
+    "broken_images": "severe",
+    "hero_imagery": "moderate",
+    "layout_mobile": "minor",
+    "readability": "minor",
+    "image_quality": "none",
+    "design_freshness": "none",
+    "interactions": "none_in_tested_sample"
+  },
+  "evidence_notes": {
+    "image_quality": "All 4 current-run DOM image references accounted for: 2 unique retrieved utility/decorative assets, 0 duplicate-content references, 2 confirmed HTTP 404 sources; 0 eligible content images; 0 unresolved retrieval errors.",
+    "design_freshness": "6 of 6 structured evidence dimensions collected; all three replicate assessments consistently found no positive modern-design cues.",
+    "interactions": "20 of 20 tested safe browser actions succeeded; zero failures and zero inconclusive outcomes. Untested controls and forms remain unverified.",
+    "transport": "HTTP and HTTPS both reachable; no HTTP-only or TLS override."
+  },
+  "integrity": {
+    "historical_evidence_used_for_scoring": false,
+    "calibration_separate": true,
+    "pinned_evaluator_commit": "cfffb542507a760ae525ee70949b50b8bdbd96c9",
+    "nim_model": "nvidia/nemotron-3.5-super-120b-a12b",
+    "nim_image_payloads": false,
+    "successful_text_only_nim_requests": 3
+  }
+}
