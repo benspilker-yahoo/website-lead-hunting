@@ -22,11 +22,20 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Download verified current capture artifact
+      - name: Resolve and download the latest successful current capture
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51849734765 --repo "${GITHUB_REPOSITORY}" --name creative-stone-fresh-png-captures-51849734765 --dir current-artifact
+          set -euo pipefail
+          CAPTURE_RUN_ID="$(gh run list --workflow creative-stone-capture-only.yml --branch "$GITHUB_REF_NAME" --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion == "success")][0].databaseId')"
+          if [ -z "$CAPTURE_RUN_ID" ] || [ "$CAPTURE_RUN_ID" = "null" ]; then
+            echo "No successful Creative Stone capture-only run found." >&2
+            exit 1
+          fi
+          ARTIFACT_NAME="creative-stone-fresh-png-captures-$CAPTURE_RUN_ID"
+          echo "CAPTURE_RUN_ID=$CAPTURE_RUN_ID" >> "$GITHUB_ENV"
+          echo "CAPTURE_ARTIFACT_NAME=$ARTIFACT_NAME" >> "$GITHUB_ENV"
+          gh run download "$CAPTURE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT_NAME" --dir current-artifact
       - name: Recover historical PNGs and compare matching viewports
         env:
           HISTORICAL_SOURCE_TOKEN: ${{ secrets.HISTORICAL_SOURCE_TOKEN }}
@@ -59,7 +68,7 @@ jobs:
                   "recommended_redesign_focus": manifest["historical_visual_review"]["redesign_focus"]
               }}
           }
-          candidate_path.write_text(json.dumps(candidate) + "\n")
+          candidate_path.write_text(json.dumps(candidate) + "\\n")
 
           headers = {}
           token = os.environ.get("HISTORICAL_SOURCE_TOKEN")
@@ -97,20 +106,20 @@ jobs:
           report["recovery_attempt"] = {
               "source_repository": provenance["source_repository"],
               "source_branch": provenance["source_branch"],
-              "capture_run_id": provenance["historical_capture_run_id"],
+              "capture_run_id": int(os.environ["CAPTURE_RUN_ID"]),
               "review_run_id": provenance["historical_review_workflow_run_id"],
               "historical_source_token_configured": bool(token),
               "screenshots": recovery,
               "status": "recovered" if all(x["status"] == "recovered" for x in recovery.values()) else "blocked_source_unavailable"
           }
           report["current_capture"] = {
-              "run_id": 51849734765,
-              "artifact": "creative-stone-fresh-png-captures-51849734765",
+              "run_id": int(os.environ["CAPTURE_RUN_ID"]),
+              "artifact": os.environ["CAPTURE_ARTIFACT_NAME"],
               "views": ["desktop.png", "mobile.png"],
               "scope": "full-page current captures; compare with historical full-page screenshots"
           }
           report["scoring_mutation"] = False
-          Path("screenshot-reconciliation.json").write_text(json.dumps(report, indent=2) + "\n")
+          Path("screenshot-reconciliation.json").write_text(json.dumps(report, indent=2) + "\\n")
           print(json.dumps({
               "recovery_status": report["recovery_attempt"]["status"],
               "comparison_status": report["comparison_status"],
