@@ -282,10 +282,17 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                     "A clean design-freshness result requires either validated calibrated modern evidence or at least three independently supported modern-evidence cues across two named areas and four measured dimensions. Absence of positive dated-design cues is not proof of a current design.",
                 )
             elif severity != "none" and not positive_design_cues:
-                _uncertain(
-                    design, "dated_design_claim_not_grounded",
-                    "A non-zero design-freshness severity requires at least one positive design cue with its own evidence note.",
-                )
+                mobile_responsive_no = str(cue_answers.get("modern_layout_responsive", "")).strip().casefold() == "no"
+                if mobile_responsive_no:
+                    _uncertain(
+                        design, "mobile_responsiveness_is_not_design_age",
+                        "The desktop-width layout scaled to the physical mobile viewport is a verified mobile-usability/responsiveness defect and belongs in layout_mobile. It does not, by itself, establish dated visual styling or design age. No positive dated-design cue with its own evidence note was supplied; keep design_freshness uncertain.",
+                    )
+                else:
+                    _uncertain(
+                        design, "dated_design_claim_not_grounded",
+                        "A non-zero design-freshness severity requires at least one positive dated-design cue with its own evidence note.",
+                    )
             else:
                 design["evidence_gate"] = {
                     "status": "passed",
