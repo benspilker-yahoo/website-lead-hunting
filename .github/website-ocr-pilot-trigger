@@ -21,3 +21,4 @@ Focused repair for the next run:
 - Keep historical calibration separate and do not change v25 scoring weights, points, or thresholds.
 
 Execution request: launch a fresh three-baseline-replicate All Pro Septic assessment now using these focused repairs on duckai-chatgpt. This is a new assessment run, not regression-only.
+Execution request: after the focused regression suite passed on the current branch, launch a fresh All Pro Septic assessment now using three baseline replicates. Use the current image-retrieval and interaction-evidence repairs. Preserve current-evidence-only scoring, unchanged v25 thresholds/weights, and historical calibration as a separate artifact only.
