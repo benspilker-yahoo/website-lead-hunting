@@ -25,12 +25,15 @@ def _valid(factor):
     return factor.get("state") == "assessed" and str(factor.get("severity") or "").casefold() in SEVERITY_ORDER
 
 
-def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=False):
-    """Identify factor-level disagreement or isolated missing results worth one retry.
+def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=False,
+                                retry_evidence_available=None):
+    """Identify one-replicate assessment gaps that a focused retry can address.
 
-    A repeated evidence gap across at least two baseline replicates is treated as
-    systematic, not as a reason to spend another model call on unchanged evidence.
+    A retry is not triggered by severity disagreement alone. It is eligible only
+    when exactly one baseline replicate lacks a factor result AND supporting
+    factor evidence is available to re-evaluate. Repeated gaps are systematic.
     """
+    retry_evidence_available = retry_evidence_available or {}
     baseline = list(replicates[:baseline_count])
     retry_items = list(replicates[baseline_count:baseline_count + 1]) if retry_attempted else []
     prior_retry_focus = set((retry_items[0].get("retry_focus_factors") or [])) if retry_items else set()
