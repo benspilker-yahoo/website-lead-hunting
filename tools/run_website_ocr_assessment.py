@@ -597,7 +597,8 @@ def main():
     NIM_EVIDENCE_DELIVERY_AUDIT=[]
     current_replicate=0
     original_post_text=adapter._post_text
-    def audited_text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
+    def audited_text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None,
+                               request_kind="primary_assessment"):
         bridge=adapter.CURRENT_PACKET.get("factor_evidence_bridge") or {}
         bridge_serialized=json.dumps(bridge,ensure_ascii=False,separators=(",",":"))
         delivered=bool(bridge.get("schema_version")=="factor-evidence-bridge-v1"
@@ -613,7 +614,7 @@ def main():
             "prompt_contains_complete_compact_packet":adapter.CURRENT_EVIDENCE_TEXT in str(prompt),
             "image_bytes_sent":False}
         NIM_EVIDENCE_DELIVERY_AUDIT.append(audit_entry)
-        return original_post_text(api_key,prompt,max_tokens,state,assets)
+        return original_post_text(api_key,prompt,max_tokens,state,assets,request_kind=request_kind)
     adapter._post_text=audited_text_only_post
     screenshot_state=None
     screenshot_assets=None
@@ -957,7 +958,11 @@ def main():
             )
             focused_result={"status":"failed","groups":focus_groups,"merged_cue_ids":[]}
             try:
-                focused_payload,focused_text=adapter._post_text(request_key,focused_prompt,max_tokens=4096)
+                # Use the same environment-loaded credential as the primary request.
+                # request_key is the callback parameter name, not a separate API credential.
+                focused_payload,focused_text=adapter._post_text(
+                    key,focused_prompt,max_tokens=4096,
+                    request_kind="focused_required_factor_evidence")
                 focused_parsed=review.parse_json_object(
                     focused_text,
                     lambda obj:isinstance(obj.get("cue_answers"),dict) and isinstance(obj.get("cue_evidence"),dict))
