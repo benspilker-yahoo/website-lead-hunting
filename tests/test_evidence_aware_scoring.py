@@ -1,11 +1,11 @@
 import unittest
-from evidence_aware_scoring import apply_evidence_gates, score_replicate, REQUIRED_FACTORS
+from evidence_aware_scoring import apply_evidence_gates, score_replicate, REQUIRED_FACTORS, OPTIONAL_FACTORS
 from readability_severity import READABILITY_CUES
 
 class EvidenceAwareScoringTests(unittest.TestCase):
     def factors(self):
         return {name: {"state": "assessed", "severity": "none", "evidence": "No issues found."}
-                for name in REQUIRED_FACTORS}
+                for name in (*REQUIRED_FACTORS, *OPTIONAL_FACTORS)}
 
     def test_functional_audit_enriches_but_does_not_overwrite_nim_interaction_severity(self):
         replicate = {"replicate": 1, "factors": self.factors()}
@@ -319,7 +319,16 @@ class EvidenceAwareScoringTests(unittest.TestCase):
             name: {"state": "assessed", "severity": "none", "evidence": f"Checked {name}"}
             for name in REQUIRED_FACTORS
         }}
-        apply_evidence_gates([replicate], {})
+        cues = {key: "no" for key in READABILITY_CUES}
+        cue_evidence = {key: "Inspected the corresponding visible text and viewport; no defect observed."
+                        for key in READABILITY_CUES}
+        signals = {"measured_design_style": {
+            "calibration": {"status": "validated"},
+            "affirmative_modern_evidence": {"status": "sufficient"},
+        }}
+        replicate["cue_answers"] = cues
+        replicate["cue_evidence"] = cue_evidence
+        apply_evidence_gates([replicate], signals)
         coverage = replicate["evidence_coverage"]
         self.assertTrue(coverage["score_eligible"])
         self.assertEqual(coverage["required_factor_count"], 5)
