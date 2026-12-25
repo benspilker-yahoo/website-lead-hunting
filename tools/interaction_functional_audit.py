@@ -188,7 +188,8 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
                     "(els, href) => els.findIndex(e => e.getAttribute('href') === href)", raw_href)
                 if anchor_index < 0:
                     final_status = "inconclusive_error"
-                    final_error = "control_not_found_after_reload"
+                    final_error = {"error_type": "ControlNotFound",
+                                   "error": "control_not_found_after_reload"}
                     attempt_history.append({"attempt": attempt, "status": final_status})
                     break
                 anchor = page.locator("a").nth(anchor_index)
