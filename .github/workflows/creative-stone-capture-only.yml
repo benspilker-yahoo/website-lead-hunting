@@ -1,5 +1,5 @@
 name: Creative Stone capture-only screenshots
-run-name: Creative Stone desktop/mobile PNG capture only
+run-name: Creative Stone desktop/mobile PNG capture only # geometry parity retry
 
 on:
   push:
