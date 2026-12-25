@@ -14,28 +14,24 @@ Run the complete compile/test gate before website capture. If tests pass, perfor
 Dispatch marker: collection-repair-run-2026-12-25-a
 Final viewport-coordinate regression: preserve innerWidth/innerHeight as layout_viewport; record capture_viewport separately; report page-scale shrinkage distinctly from horizontal overflow; use scaled CSS boxes for physical mobile hit-area/clipping checks. Run complete tests and fresh 3-replicate assessment.
 
-
 Evidence-handoff repair regression rerun: Creative Stone and Woodwork.
 Use exactly 3 baseline replicates. Use the revised text-only hero cue handoff to distinguish presence, relevance, panel composition, and OCR text; do not treat responsive caption variance as a defect. Use the per-asset image evidence readiness fields and technical measurements, exclude filename-identified brand/utility assets (including slideshow logos), and keep aesthetic quality NOT_VISIBLE unless independently supported. For safe interactions, scroll candidate anchors into view, hit-test for an unobstructed click point, click only a safe point, and preserve obstruction/timeouts as inconclusive. Do not count route GET probes as click successes. Keep five required core factors and two optional factors, fixed v25 evaluator, weights, maps, thresholds, and historical-calibration separation unchanged. NIM text-only; no image payloads.
 Dispatch marker: evidence-handoff-repair-run-2026-12-25-b
-
 
 Optional-factor scoring policy regression: Creative Stone and Woodwork.
 Exactly 3 baseline replicates. Required core factors are hero_imagery, design_freshness, readability, layout_mobile, and broken_images. image_quality and interactions are OPTIONAL: assess and score them when valid evidence exists; otherwise mark NOT_ASSESSED/INSUFFICIENT_EVIDENCE, exclude their points/contributions, and never block the overall score. Do not treat missing optional evidence as clean or zero. Preserve the pinned fixed-factors-v25 point maps, weights, and verdict thresholds; optional factors are additive only when validly assessed. A score is withheld only for missing/invalid required core evidence or an existing hard validation failure. Include explicit required/optional evidence coverage in the report. NIM text-only, no image payloads; historical calibration remains separate.
 Dispatch marker: optional-factors-nonblocking-2026-12-25-a
 
-
 Scoring adapter correction regression: preserve the interaction NOT_APPLICABLE inventory-proof guard while allowing missing or uncertain optional image_quality/interactions evidence to be excluded without blocking score. Run full compile/test gate, then exactly 3 fresh Creative Stone and Woodwork baseline replicates only if tests pass. NIM text-only; no image payloads; historical calibration separate; fixed v25 scoring unchanged.
 Dispatch marker: optional-factors-na-guard-fix-2026-12-25-b
-
 
 Evidence-completeness metadata synchronization regression: align replicate_quality_gate.evidence_completeness and top-level score_eligibility with five required core factors and two optional factors. Optional image_quality/interactions gaps must remain explicitly listed but must not make completeness or score eligibility false. Required core gaps must still withhold eligibility. Preserve fixed-factors-v25 evaluator, point maps, weights, verdict thresholds, and scoring behavior unchanged. Run the complete compile/test gate, then the same Creative Stone and Woodwork target with exactly 3 baseline replicates if tests pass. NIM text-only; no image payloads; historical calibration separate.
 Dispatch marker: evidence-completeness-sync-2026-12-25-a
 
-
-Mobile viewport/evidence interpretation repair regression: use the existing physical capture viewport, CSS layout viewport, and visual viewport scale as distinct measurements. Do not overwrite the 390px physical mobile capture width with the 1160px CSS layout width. A desktop-width layout scaled down to the physical mobile viewport must not be described as responsive; expose the scale factor and effective rendered text size, and cite the measurements in the design-freshness evidence. Keep true CSS horizontal overflow separate from desktop-width scaling. Correctly classify the mobile responsive-layout cue and preserve the current five-core/two-optional policy and pinned fixed-factors-v25 evaluator unchanged.
+Mobile viewport/evidence interpretation repair regression: use the existing physical capture viewport, CSS layout viewport, and visual viewport scale as distinct measurements. Do not overwrite the 390px physical mobile capture width with the 1160px CSS layout width. A desktop-width layout scaled down to the physical mobile viewport must not be described as responsive; expose the scale factor and effective rendered text size, and cite the measurements in the design-freshness evidence. Keep true CSS horizontal overflow separate from desktop-width scaling.
 
 Conditional retry policy: run exactly 3 fresh baseline replicates. A fourth assessment is permitted only when exactly one baseline replicate lacks a factor result AND the existing evidence packet contains relevant supporting evidence that a focused retry can re-evaluate. Do not retry for severity disagreement alone, repeated/systematic gaps, or missing source evidence; do not repeat an unchanged full-packet assessment. If no eligible evidence gap exists, finish with exactly 3 baseline replicates and record why no retry was needed. If a retry is eligible, target only the named factor(s) and cite the available evidence.
 
 Run the complete compile/test gate before capture. If it passes, run Creative Stone and Woodwork at https://www.creativestoneandwoodwork.com/ with exactly 3 fresh baseline replicates unless the evidence-backed conditional retry criteria are met. NIM text-only; no image payloads; historical calibration read-only and separate from production scoring; do not change v25 points, maps, weights, or thresholds.
-Dispatch marker: mobile-viewport-evidence-repair-2026-12-25-a
+Regression assertion repair: the test now verifies the multiline evidence-gated retry invocation and the retry_evidence_available argument; do not remove the evidence gate to satisfy the test.
+Dispatch marker: mobile-viewport-evidence-repair-2026-12-25-b
