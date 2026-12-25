@@ -30,7 +30,7 @@ class HistoricalScreenshotReconciliationTests(unittest.TestCase):
                     "recommended_redesign_focus": "replace dated decorative treatments"
                 }
             }
-        }) + "\\n", encoding="utf-8")
+        }), encoding="utf-8")
         return ledger
 
     def test_missing_historical_images_are_explicit_and_never_substituted(self):
