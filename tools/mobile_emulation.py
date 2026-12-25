@@ -108,7 +108,7 @@ async def mobile_viewport_geometry(page) -> dict:
       const overflowElements = [...document.querySelectorAll('body *')]
         .filter(el => visible(el))
         .map(el => ({el, box: rect(el)}))
-        .filter(x => x.box.left < -1 || x.box.right > innerWidth + 1)
+        .filter(x => x.box.x < -1 || x.box.right > innerWidth + 1)
         .slice(0, 30)
         .map(({el, box}) => ({tag: el.tagName.toLowerCase(),
           id: (el.id || '').slice(0, 80),
