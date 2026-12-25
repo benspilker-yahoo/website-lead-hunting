@@ -9,6 +9,7 @@ from nine_site_twelve_view_adapter import (
     PRIMARY_VIEWPORT_VIEWS, BOTTOM_DETAIL_VIEWS, DERIVED_ONLY_VIEWS,
     OCR_INPUT_VIEWS, _prepare_pilot_evidence, _safe_resource_ref, _scroll_positions,
     _scroll_position_for_fraction, _select_visible_navigation_candidate,
+    _mobile_layout_geometry,
 )
 
 
@@ -150,6 +151,25 @@ def test_document_coordinates_and_footer_detail_offset_are_preserved(tmp_path: P
     assert desktop_detail["document_offset_y_px"] == expected_offset
     assert desktop_detail["regional_crops"][0]["crop_id"] == "bottom_detail_full_frame"
 
+
+def test_mobile_geometry_distinguishes_scaled_layout_from_overflow():
+    snapshot = {
+        "viewport": {"width": 1160, "height": 2511},
+        "layout_viewport": {"width": 1160, "height": 2511},
+        "capture_viewport": {"width": 390, "height": 844},
+        "document": {"width": 1160, "height": 4612},
+        "links": [{"tag":"A","text":"Contact","box":{"x":757,"y":0,"width":129,"height":53}}],
+        "headings": [{"tag":"H1","text":"Headline","box":{"x":100,"y":300,"width":960,"height":100}}],
+        "text_blocks": [], "sections": [],
+    }
+    geometry = _mobile_layout_geometry(snapshot)
+    assert geometry["viewport_px"] == {"width":390,"height":844}
+    assert geometry["layout_viewport_px"] == {"width":1160,"height":2511}
+    assert geometry["horizontal_overflow_px"] == 0
+    assert geometry["desktop_width_scaled_to_mobile"] is True
+    assert geometry["layout_to_capture_scale_factor"]["x"] == 0.3362
+    assert geometry["interactive_targets"][0]["box_capture_px"] == {"width":43,"height":18}
+    assert geometry["interactive_targets_below_44px_width_or_height"] == 1
 
 def test_mobile_geometry_and_derived_signals_are_populated(tmp_path: Path):
     packet = _synthetic_packet()
