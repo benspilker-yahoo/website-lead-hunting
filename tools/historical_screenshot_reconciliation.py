@@ -135,7 +135,7 @@ def main():
     manifest = json.loads(Path(args.current_manifest).read_text()) if args.current_manifest else {}
     result = build_inventory(args.candidate_ledger, args.historical_root, args.current_root, manifest)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.output).write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
+    Path(args.output).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"comparison_status": result["comparison_status"],
                       "historical_capture_run": result["historical_provenance"]["capture_run_id"],
                       "review_run": result["historical_provenance"]["review_workflow_run_id"],
