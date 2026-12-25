@@ -171,8 +171,8 @@ async def capture_one(args: argparse.Namespace) -> dict:
             desktop_metrics = await viewport_metrics(desktop_page, final_url)
             mobile_metrics = await viewport_metrics(mobile_page, mobile_page.url)
             viewport_geometry = {
-                "desktop": await mobile_viewport_geometry(desktop_page),
-                "mobile": await mobile_viewport_geometry(mobile_page),
+                "desktop": await mobile_viewport_geometry(desktop_page, {"width": 1440, "height": 1000, "isMobile": false, "hasTouch": false}),
+                "mobile": await mobile_viewport_geometry(mobile_page, {"width": 390, "height": 844, "isMobile": true, "hasTouch": true}),
             }
             metrics = {"https": final_url.startswith("https://"), "desktop": desktop_metrics,
                        "mobile": mobile_metrics, "viewport_geometry": viewport_geometry,
