@@ -53,3 +53,4 @@ jobs:
           python -m pytest -q tests/test_design_freshness_evidence.py tests/test_evidence_aware_scoring.py tests/test_factor_review_packet.py tests/test_interaction_functional_audit.py
 
 # Re-run after evidence-gate and test corrections.
+# Trigger focused validation for the viewport evidence repair.
