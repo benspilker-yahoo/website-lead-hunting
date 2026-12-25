@@ -373,8 +373,9 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
                 for image in snapshot.get("images", [])
             ],
         }
-        viewport_width = int((snapshot.get("viewport") or {}).get("width") or 0)
-        viewport_height = int((snapshot.get("viewport") or {}).get("height") or 0)
+        capture_viewport = snapshot.get("capture_viewport") or snapshot.get("viewport") or {}
+        viewport_width = int(capture_viewport.get("width") or 0)
+        viewport_height = int(capture_viewport.get("height") or 0)
         layout_viewport = snapshot.get("layout_viewport") or snapshot.get("viewport") or {}
         layout_width = max(1, int(layout_viewport.get("width") or viewport_width))
         layout_height = max(1, int(layout_viewport.get("height") or viewport_height))
