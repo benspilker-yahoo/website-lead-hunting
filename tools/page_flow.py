@@ -42,7 +42,7 @@ async def inspect_page_flow(page) -> dict:
           possible_vertical_clipping: lineHeight > 0 && available > 0 && available < lineHeight};
       }) : [];
       const buttons = [...document.querySelectorAll('button,[role="button"],a.button,.button')].slice(0,80).map(el => ({
-        text:(el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\\s+/g,' ').slice(0,100),
+        text:(el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\s+/g,' ').slice(0,100),
         ...absRect(el)}));
       const h1=[...document.querySelectorAll('h1')].find(el => {const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&r.top<viewportHeight&&r.bottom>0&&s.visibility!=='hidden';});
       const heroMedia=[];
@@ -52,7 +52,7 @@ async def inspect_page_flow(page) -> dict:
       for(const el of document.querySelectorAll('img,video')){const loaded=el.tagName==='IMG'?el.complete&&el.naturalWidth>0:el.videoWidth>0;addHero(el,el.tagName.toLowerCase(),loaded);}
       const videoEmbed=el=>{const source=[el.src,el.getAttribute('data-src'),el.getAttribute('data-lazy-src'),el.getAttribute('data-video-url')].filter(Boolean).join(' ').toLowerCase();return /(?:youtube(?:-nocookie)?\.com\/(?:embed|shorts|live)\/|youtu\.be\/|player\.vimeo\.com\/video\/|fast\.wistia\.(?:net|com)\/embed\/|wistia\.(?:net|com)\/medias\/|player\.streamable\.com\/|dailymotion\.com\/embed\/|player\.brightcove\.net\/)/i.test(source);};
       for(const el of document.querySelectorAll('iframe'))if(videoEmbed(el))addHero(el,'video',true);
-      for(const el of [document.body,...document.querySelectorAll('body *')].slice(0,1600))if(el instanceof Element && /url\\s*\\(/i.test(getComputedStyle(el).backgroundImage||''))addHero(el,'background_image');
+      for(const el of [document.body,...document.querySelectorAll('body *')].slice(0,1600))if(el instanceof Element && /url\s*\(/i.test(getComputedStyle(el).backgroundImage||''))addHero(el,'background_image');
       return {viewport:{width:innerWidth,height:viewportHeight},
         meaningful_image_count:images.length, first_content_image:images[0]||null,
         content_images:images, first_contact_form:form ? {document_y:form.document_y,x:form.x,width:form.width,height:form.height,
