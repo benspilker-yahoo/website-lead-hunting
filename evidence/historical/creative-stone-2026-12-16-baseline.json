@@ -1,0 +1,116 @@
+{
+  "schema_version": "creative_stone_immutable_historical_baseline_v1",
+  "site": {
+    "domain": "creativestoneandwoodwork.com",
+    "business_name": "Creative Stone and Woodwork",
+    "url": "https://www.creativestoneandwoodwork.com/"
+  },
+  "historical_capture": {
+    "captured_at_utc": "2026-12-16T11:25:46+00:00",
+    "capture_run_id": 49769461997,
+    "review_run_id": 49778044455,
+    "source_repository": "benspilker-yahoo/website-lead-hunting-operations",
+    "source_branch": "git-chatgpt",
+    "candidate_ledger_path": "runs/direct-creativestoneandwoodwork-com-49769461997/CANDIDATE_LEDGER.jsonl",
+    "candidate_ledger_blob_sha": "fca7a111fb782527a4b510e1c1e6bc6ce5b0b322",
+    "screenshot_bytes_available": false,
+    "viewport_records": {
+      "desktop": {
+        "screenshot_viewport": {
+          "width": 1440,
+          "height": 1000
+        },
+        "page_flow_viewport": {
+          "width": 1440,
+          "height": 1000
+        },
+        "gallery_image_bounds_css": [
+          {
+            "x": -267,
+            "right": 109
+          },
+          {
+            "x": 109,
+            "right": 485
+          },
+          {
+            "x": 901,
+            "right": 1277
+          },
+          {
+            "x": 1277,
+            "right": 1653
+          }
+        ]
+      },
+      "mobile": {
+        "screenshot_viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "page_flow_viewport": {
+          "width": 1101,
+          "height": 2381
+        },
+        "representative_font_size_css_px": 16,
+        "document_horizontal_overflow_px": null,
+        "gallery_image_bounds_css": [
+          {
+            "x": -430,
+            "right": -54
+          },
+          {
+            "x": -54,
+            "right": 322
+          },
+          {
+            "x": 738,
+            "right": 1114
+          },
+          {
+            "x": 1114,
+            "right": 1490
+          }
+        ],
+        "notes": "Historical page-flow coordinates are CSS pixels; viewport mismatch caused the 1101px layout to be scaled into the 390px physical screenshot."
+      }
+    }
+  },
+  "historical_assessment": {
+    "source_ledger_path": "scores/NIM_SCORING_MASTER.csv",
+    "source_ledger_blob_sha": "42730b937c3f9d82ec59f1b866f06803f27af7da",
+    "assessment_key": "b11577b99d862c28886331d17bbf1410b7f6188edc076c20dcad169afd7449c8",
+    "replicates_required": 3,
+    "replicate_scores": [
+      60,
+      100,
+      85
+    ],
+    "replicate_design_freshness_scores": [
+      60,
+      60,
+      60
+    ],
+    "replicate_mobile_layout_scores": [
+      0,
+      50,
+      25
+    ],
+    "average_overall_score": 81.67,
+    "final_score": 100,
+    "final_outcome": "high",
+    "assessment_state": "complete"
+  },
+  "historical_visual_review": {
+    "verdict": "high",
+    "score": 100,
+    "major_issues": "Mobile horizontal overflow and content clipping across the header/navigation, hero, gallery/portfolio, and services sections. The 390px mobile screenshots show important content extending outside the visible viewport.",
+    "redesign_focus": "Build a genuinely responsive mobile layout with properly adapted navigation, full-width hero messaging, and vertically reorganized gallery and service-area sections. Modernize the visual identity while retaining recognizable branding. Replace dated decorative treatments with consistent typography, cleaner section backgrounds, balanced spacing, and stronger gallery presentation."
+  },
+  "invariants": {
+    "scores_immutable": true,
+    "review_findings_immutable": true,
+    "missing_screenshots_are_not_negative_evidence": true,
+    "do_not_change_production_scoring": true
+  }
+}
