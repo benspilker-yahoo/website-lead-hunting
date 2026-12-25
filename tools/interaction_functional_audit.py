@@ -191,9 +191,33 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
                     attempt_history.append({"attempt": attempt, "status": final_status})
                     break
                 anchor = page.locator("a").nth(anchor_index)
+                # Scroll before hit-testing so off-screen controls do not time out
+                # merely because Playwright cannot bring them into the viewport.
+                anchor.scroll_into_view_if_needed(timeout=3000)
+                page.wait_for_timeout(150)
+                click_position = anchor.evaluate("""e => {
+                    const r = e.getBoundingClientRect();
+                    const points = [
+                      [0.50,0.50],[0.25,0.50],[0.75,0.50],
+                      [0.50,0.25],[0.50,0.75],[0.15,0.50],[0.85,0.50]
+                    ];
+                    for (const [px,py] of points) {
+                      const x = Math.min(r.width-1, Math.max(1, r.width*px));
+                      const y = Math.min(r.height-1, Math.max(1, r.height*py));
+                      const hit = document.elementFromPoint(r.left+x, r.top+y);
+                      if (hit && (hit === e || e.contains(hit))) return {x,y};
+                    }
+                    return null;
+                }""")
+                if not click_position:
+                    final_status = "inconclusive_obstructed"
+                    final_error = "no_unobstructed_click_point_after_scroll"
+                    attempt_history.append({"attempt": attempt, "status": final_status,
+                                             "reason": final_error})
+                    break
                 # Do not let a slow post-click page-load event turn a completed click
                 # into a false timeout. Verify the actual same-origin destination URL.
-                anchor.click(timeout=5000, no_wait_after=True)
+                anchor.click(position=click_position, timeout=8000, no_wait_after=True)
                 navigation_wait_timed_out = False
                 try:
                     page.wait_for_url(reached_expected, timeout=5000, wait_until="domcontentloaded")
