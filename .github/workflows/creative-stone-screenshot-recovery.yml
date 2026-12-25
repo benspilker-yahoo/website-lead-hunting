@@ -5,7 +5,6 @@ on:
     paths:
       - .github/workflows/creative-stone-screenshot-recovery.yml
       - tools/historical_screenshot_reconciliation.py
-      - tools/run_creative_stone_screenshot_recovery.py
       - evidence/historical/creative-stone-screenshot-recovery-manifest.json
   workflow_dispatch:
 permissions:
@@ -23,26 +22,112 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Install image metadata dependency
-        run: python -m pip install --disable-pip-version-check pillow==11.1.0
-      - name: Download pinned current capture artifact
+      - name: Download verified current capture artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51843138567 --repo "${GITHUB_REPOSITORY}" --name website-ocr-assessment-51843138567 --dir current-artifact
-      - name: Attempt historical screenshot recovery and reconcile
+          gh run download 51849734765 --repo "${GITHUB_REPOSITORY}" --name creative-stone-fresh-png-captures-51849734765 --dir current-artifact
+      - name: Recover historical PNGs and compare matching viewports
         env:
           HISTORICAL_SOURCE_TOKEN: ${{ secrets.HISTORICAL_SOURCE_TOKEN }}
-        run: python tools/run_creative_stone_screenshot_recovery.py
-      - name: Upload recovery evidence
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, shutil, urllib.error, urllib.request
+          from pathlib import Path
+          from tools.historical_screenshot_reconciliation import build_inventory
+
+          manifest = json.loads(Path("evidence/historical/creative-stone-screenshot-recovery-manifest.json").read_text())
+          provenance = manifest["provenance"]
+          historical_root = Path("historical-root")
+          candidate_path = Path("candidate-ledger.jsonl")
+          candidate = {
+              "candidate_id": "direct-creativestoneandwoodwork-com-49769461997",
+              "source_run_key": "direct-creativestoneandwoodwork-com-49769461997",
+              "final_url": "https://www.creativestoneandwoodwork.com/",
+              "business_name": "Creative Stone and Woodwork",
+              "captured_at_utc": provenance["captured_at_utc"],
+              "review_workflow_run_id": provenance["historical_review_workflow_run_id"],
+              "source_ledger": provenance["historical_scoring_ledger_path"],
+              "source_ledger_branch": provenance["source_branch"],
+              "source_ledger_blob_sha": provenance["historical_scoring_ledger_blob_sha"],
+              "screenshots": {k: {"path": v} for k, v in manifest["expected_screenshots"].items()},
+              "historical_cross_checks": {"chatgpt_high_medium_visual_review": {
+                  "visual_verdict": manifest["historical_visual_review"]["verdict"],
+                  "visual_score": manifest["historical_visual_review"]["score"],
+                  "major_issues": manifest["historical_visual_review"]["major_issues"],
+                  "recommended_redesign_focus": manifest["historical_visual_review"]["redesign_focus"]
+              }}
+          }
+          candidate_path.write_text(json.dumps(candidate) + "\\n")
+
+          headers = {}
+          token = os.environ.get("HISTORICAL_SOURCE_TOKEN")
+          if token:
+              headers["Authorization"] = "Bearer " + token
+          recovery = {}
+          for viewport, relative in manifest["expected_screenshots"].items():
+              destination = historical_root / relative
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              url = f"https://raw.githubusercontent.com/{provenance['source_repository']}/{provenance['source_branch']}/{relative}"
+              try:
+                  request = urllib.request.Request(url, headers=headers)
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      data = response.read()
+                  if not data:
+                      raise ValueError("empty response")
+                  destination.write_bytes(data)
+                  recovery[viewport] = {"status": "recovered", "bytes": len(data)}
+              except urllib.error.HTTPError as exc:
+                  recovery[viewport] = {"status": "unavailable", "http_status": exc.code}
+              except Exception as exc:
+                  recovery[viewport] = {"status": "unavailable", "error": type(exc).__name__, "detail": str(exc)}
+
+          current_root = Path("current-root")
+          current_root.mkdir(exist_ok=True)
+          artifact_root = Path("current-artifact")
+          for viewport in ("desktop", "mobile"):
+              matches = list(artifact_root.rglob(f"*_{viewport}.png"))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected one current {viewport} PNG; found {len(matches)}")
+              shutil.copy2(matches[0], current_root / f"{viewport}.png")
+
+          current_manifest = {"screenshots": {"desktop": "desktop.png", "mobile": "mobile.png"}}
+          report = build_inventory(candidate_path, historical_root, current_root, current_manifest)
+          report["recovery_attempt"] = {
+              "source_repository": provenance["source_repository"],
+              "source_branch": provenance["source_branch"],
+              "capture_run_id": provenance["historical_capture_run_id"],
+              "review_run_id": provenance["historical_review_workflow_run_id"],
+              "historical_source_token_configured": bool(token),
+              "screenshots": recovery,
+              "status": "recovered" if all(x["status"] == "recovered" for x in recovery.values()) else "blocked_source_unavailable"
+          }
+          report["current_capture"] = {
+              "run_id": 51849734765,
+              "artifact": "creative-stone-fresh-png-captures-51849734765",
+              "views": ["desktop.png", "mobile.png"],
+              "scope": "full-page current captures; compare with historical full-page screenshots"
+          }
+          report["scoring_mutation"] = False
+          Path("screenshot-reconciliation.json").write_text(json.dumps(report, indent=2) + "\\n")
+          print(json.dumps({
+              "recovery_status": report["recovery_attempt"]["status"],
+              "comparison_status": report["comparison_status"],
+              "historical": recovery,
+              "viewport_pairs": report["viewport_pairs"],
+              "scoring_mutation": False
+          }, indent=2))
+          PY
+      - name: Upload reconciliation evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: creative-stone-screenshot-reconciliation
           path: |
             screenshot-reconciliation.json
-            historical-recovery-attempt.json
-            current-root/
+            candidate-ledger.jsonl
             historical-root/
+            current-root/
           if-no-files-found: warn
           retention-days: 30
