@@ -81,6 +81,7 @@ def safe_disclosure_control(tag: str, role: str | None, form_owner: bool,
 
 
 def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: int) -> dict:
+    viewport_name = name
     context = browser.new_context(viewport={"width": width, "height": height})
     page = context.new_page()
     base_origin = urlsplit(url)
@@ -263,7 +264,7 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
     successful_routes = sum(1 for x in route_results if x.get("reachable"))
     tested_toggles = sum(1 for x in toggles if x.get("status") in {"state_changed", "no_observed_state_change"})
     return {
-        "viewport": {"name": name, "width": width, "height": height},
+        "viewport": {"name": viewport_name, "width": width, "height": height},
         "initial_http_status": initial.status if initial else None,
         "control_inventory_count": len(inventory),
         "same_origin_route_probes": route_results,
