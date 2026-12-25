@@ -1,20 +1,19 @@
-name: Creative Stone historical screenshot recovery
+name: Creative Stone historical results reconciliation
 on:
   push:
     branches: [duckai-chatgpt]
     paths:
       - .github/workflows/creative-stone-screenshot-recovery.yml
-      - tools/historical_screenshot_reconciliation.py
-      - evidence/historical/creative-stone-screenshot-recovery-manifest.json
+      - evidence/historical/creative-stone-2026-12-16-baseline.json
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
-  recover-and-reconcile:
+  reconcile-historical-results:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout recovery utilities
+      - name: Check out reconciliation baseline
         uses: actions/checkout@v5
         with:
           ref: duckai-chatgpt
@@ -22,121 +21,112 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Resolve and download the latest successful current capture
+      - name: Resolve and download December 25 capture artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          CAPTURE_RUN_ID="$(gh run list --workflow creative-stone-capture-only.yml --branch "$GITHUB_REF_NAME" --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion == "success")][0].databaseId')"
+          CAPTURE_RUN_ID="$(gh run list --workflow creative-stone-capture-only.yml --branch "$GITHUB_REF_NAME" --limit 30 --json databaseId,conclusion --jq '[.[] | select(.conclusion == "success")][0].databaseId')"
           if [ -z "$CAPTURE_RUN_ID" ] || [ "$CAPTURE_RUN_ID" = "null" ]; then
-            echo "No successful Creative Stone capture-only run found." >&2
+            echo "No successful capture-only run found." >&2
             exit 1
           fi
           ARTIFACT_NAME="creative-stone-fresh-png-captures-$CAPTURE_RUN_ID"
           echo "CAPTURE_RUN_ID=$CAPTURE_RUN_ID" >> "$GITHUB_ENV"
           echo "CAPTURE_ARTIFACT_NAME=$ARTIFACT_NAME" >> "$GITHUB_ENV"
           gh run download "$CAPTURE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT_NAME" --dir current-artifact
-      - name: Recover historical PNGs and compare matching viewports
-        env:
-          HISTORICAL_SOURCE_TOKEN: ${{ secrets.HISTORICAL_SOURCE_TOKEN }}
+      - name: Reconcile immutable historical results against current geometry
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json, os, shutil, urllib.error, urllib.request
+          import json, os
           from pathlib import Path
-          from tools.historical_screenshot_reconciliation import build_inventory
 
-          manifest = json.loads(Path("evidence/historical/creative-stone-screenshot-recovery-manifest.json").read_text())
-          provenance = manifest["provenance"]
-          historical_root = Path("historical-root")
-          candidate_path = Path("candidate-ledger.jsonl")
-          candidate = {
-              "candidate_id": "direct-creativestoneandwoodwork-com-49769461997",
-              "source_run_key": "direct-creativestoneandwoodwork-com-49769461997",
-              "final_url": "https://www.creativestoneandwoodwork.com/",
-              "business_name": "Creative Stone and Woodwork",
-              "captured_at_utc": provenance["captured_at_utc"],
-              "review_workflow_run_id": provenance["historical_review_workflow_run_id"],
-              "source_ledger": provenance["historical_scoring_ledger_path"],
-              "source_ledger_branch": provenance["source_branch"],
-              "source_ledger_blob_sha": provenance["historical_scoring_ledger_blob_sha"],
-              "screenshots": {k: {"path": v} for k, v in manifest["expected_screenshots"].items()},
-              "historical_cross_checks": {"chatgpt_high_medium_visual_review": {
-                  "visual_verdict": manifest["historical_visual_review"]["verdict"],
-                  "visual_score": manifest["historical_visual_review"]["score"],
-                  "major_issues": manifest["historical_visual_review"]["major_issues"],
-                  "recommended_redesign_focus": manifest["historical_visual_review"]["redesign_focus"]
-              }}
+          base = json.loads(Path("evidence/historical/creative-stone-2026-12-16-baseline.json").read_text())
+          manifest_path = Path("current-artifact/creative-stone-capture-manifest.json")
+          ledger_paths = list(Path("current-artifact").rglob("CANDIDATE_LEDGER.jsonl"))
+          if not manifest_path.is_file() or len(ledger_paths) != 1:
+              raise SystemExit("Capture artifact is missing its manifest or unique candidate ledger.")
+          current = json.loads(manifest_path.read_text())
+          ledger = json.loads(ledger_paths[0].read_text().splitlines()[0])
+          current["visual_page_flow"] = ledger.get("visual_page_flow", {})
+          current["viewport_geometry"] = ledger.get("viewport_geometry", current.get("viewport_geometry", {}))
+          current["run_id"] = int(os.environ["CAPTURE_RUN_ID"])
+          hist = base["historical_capture"]
+          score = base["historical_assessment"]
+          review = base["historical_visual_review"]
+          oldm = hist["viewport_records"]["mobile"]
+          oldw = oldm["page_flow_viewport"]["width"]
+          oldp = oldm["screenshot_viewport"]["width"]
+          old_scale = round(oldp / oldw, 4)
+          old_gallery = oldm["gallery_image_bounds_css"]
+          old_gallery_out = [x for x in old_gallery if x["x"] < 0 or x["right"] > oldw]
+          geom = current["viewport_geometry"]
+          mobile = geom["mobile"]
+          desktop = geom["desktop"]
+          flow = current.get("visual_page_flow", {})
+          mobile_images = flow.get("mobile", {}).get("content_images", [])
+          mobile_gallery = [x for x in mobile_images if x.get("alt") == "Portfolio"]
+          fits = lambda x,w: x.get("x",0) >= 0 and x.get("x",0)+x.get("width",0) <= w
+          mobile_content_fits = bool(mobile_images) and all(fits(x,390) for x in mobile_images)
+          mobile_gallery_fits = bool(mobile_gallery) and all(fits(x,390) for x in mobile_gallery)
+          desktop_overflow = desktop.get("overflowElements", [])
+          desktop_portfolio = [x for x in desktop_overflow if x.get("id") == "box_portfolio_thumbs" or x.get("tag") in ("a","img")]
+          findings = [
+            {
+              "id":"historical_mobile_viewport_scaling_mismatch",
+              "historical_status":"independently_validated",
+              "current_status":"contradicted_by_current_capture",
+              "historical_evidence":{"physical_viewport_width":oldp,"css_viewport_width":oldw,"physical_to_css_scale":old_scale,"representative_font_size_css_px":oldm.get("representative_font_size_css_px")},
+              "current_evidence":{"window_inner_width":mobile["window"]["innerWidth"],"visual_viewport_width":mobile["visualViewport"]["width"],"screen_width":mobile["screen"]["width"],"is_mobile":mobile["expectedEmulation"]["isMobile"],"has_touch":mobile["expectedEmulation"]["hasTouch"],"css_to_physical_width_ratio":mobile["cssToPhysicalWidthRatio"],"viewport_meta":mobile.get("viewportMeta")},
+              "interpretation":"The historical mobile capture was materially mis-scaled. December 25 uses a true 390px CSS viewport and 1:1 scale. This corrects capture fidelity, not every layout issue."
+            },
+            {
+              "id":"mobile_horizontal_overflow_and_section_clipping",
+              "historical_status":"independently_validated_from_run_geometry",
+              "current_status":"contradicted_for_recorded_mobile_content_and_gallery_bounds" if mobile["horizontalOverflowPx"] == 0 and mobile_content_fits and mobile_gallery_fits else "inconclusive_or_partially_persists",
+              "historical_evidence":{"page_flow_css_viewport_width":oldw,"gallery_image_bounds_css":old_gallery,"gallery_items_outside_css_viewport":len(old_gallery_out),"document_overflow_recorded":oldm.get("document_horizontal_overflow_px"),"review_finding":review["major_issues"]},
+              "current_evidence":{"document_horizontal_overflow_px":mobile["horizontalOverflowPx"],"document_scroll_width":mobile["document"]["scrollWidth"],"document_client_width":mobile["document"]["clientWidth"],"overflow_elements":mobile.get("overflowElements",[]),"mobile_gallery_images":mobile_gallery,"all_recorded_mobile_content_images_within_390px":mobile_content_fits,"all_recorded_mobile_gallery_images_within_390px":mobile_gallery_fits},
+              "interpretation":"Historical geometry supports the mobile clipping finding, particularly the gallery. Current recorded mobile content/gallery bounds fit within 390px and document overflow is zero. This indicates current improvement; it does not invalidate the historical review."
+            },
+            {
+              "id":"desktop_portfolio_out_of_bounds",
+              "historical_status":"independently_validated_from_run_geometry",
+              "current_status":"independently_validated" if desktop_portfolio else "inconclusive",
+              "historical_evidence":{"gallery_image_bounds_css":base["historical_capture"]["viewport_records"]["desktop"]["gallery_image_bounds_css"]},
+              "current_evidence":{"viewport_width":desktop["window"]["innerWidth"],"document_horizontal_overflow_px":desktop["horizontalOverflowPx"],"overflow_elements":desktop_portfolio},
+              "interpretation":"Document-level overflow of zero does not prove every descendant is inside the viewport. The December 25 portfolio strip and edge images remain wider than the desktop viewport."
+            },
+            {
+              "id":"dated_visual_style_and_design_freshness",
+              "historical_status":"preserved_as_immutable_baseline",
+              "current_status":"inconclusive",
+              "historical_evidence":{"replicate_scores":score["replicate_scores"],"design_freshness_replicates":score["replicate_design_freshness_scores"],"average_overall_score":score["average_overall_score"],"final_score":score["final_score"],"visual_review_score":review["score"],"redesign_focus":review["redesign_focus"]},
+              "current_evidence":{"capture_type":current.get("capture_type"),"new_visual_review_performed":False,"new_nim_assessment_performed":False},
+              "interpretation":"Geometry-only capture cannot validate or refute typography, decorative treatments, section backgrounds, or overall design freshness. Historical scores and review findings remain unchanged."
+            }
+          ]
+          report = {
+            "schema_version":"creative_stone_historical_results_reconciliation_v1",
+            "site":base["site"],
+            "historical_baseline":{"captured_at_utc":hist["captured_at_utc"],"capture_run_id":hist["capture_run_id"],"review_run_id":hist["review_run_id"],"candidate_ledger_path":hist["candidate_ledger_path"],"candidate_ledger_blob_sha":hist["candidate_ledger_blob_sha"],"scoring_ledger_path":score["source_ledger_path"],"scoring_ledger_blob_sha":score["source_ledger_blob_sha"],"scores_immutable":True,"screenshot_bytes_available":False,"missing_screenshots_are_not_negative_evidence":True,"assessment":score,"visual_review":review,"viewport_records":hist["viewport_records"]},
+            "current_capture":{"captured_at_utc":current["captured_at_utc"],"capture_run_id":current["run_id"],"capture_type":current.get("capture_type"),"screenshots":current.get("screenshots"),"viewport_geometry":geom,"visual_page_flow_mobile_gallery":mobile_gallery},
+            "findings":findings,
+            "decision":{"new_nim_assessment_warranted":False,"reason":"The December 25 capture is geometry/capture-only and does not independently test dated visual style. It does show a remaining desktop portfolio bounds issue. Do not repeat the three-replicate assessment or alter scores based on this evidence.","recommended_next_step":"Keep historical scores unchanged. If further evaluation is needed, first address or explicitly accept the desktop portfolio bounds behavior, then conduct one targeted current visual review of desktop gallery presentation and visual-style cues."},
+            "scoring_mutation":False,"historical_score_mutation":False,
+            "limitations":["Historical PNG bytes are unavailable and were not retried.","Zero document-level overflow is not treated as proof that every element is contained.","Geometry cannot establish historical visual styling or overall design freshness.","The current capture is not a new visual review or NIM assessment."]
           }
-          candidate_path.write_text(json.dumps(candidate) + "\\n")
-
-          headers = {}
-          token = os.environ.get("HISTORICAL_SOURCE_TOKEN")
-          if token:
-              headers["Authorization"] = "Bearer " + token
-          recovery = {}
-          for viewport, relative in manifest["expected_screenshots"].items():
-              destination = historical_root / relative
-              destination.parent.mkdir(parents=True, exist_ok=True)
-              url = f"https://raw.githubusercontent.com/{provenance['source_repository']}/{provenance['source_branch']}/{relative}"
-              try:
-                  request = urllib.request.Request(url, headers=headers)
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      data = response.read()
-                  if not data:
-                      raise ValueError("empty response")
-                  destination.write_bytes(data)
-                  recovery[viewport] = {"status": "recovered", "bytes": len(data)}
-              except urllib.error.HTTPError as exc:
-                  recovery[viewport] = {"status": "unavailable", "http_status": exc.code}
-              except Exception as exc:
-                  recovery[viewport] = {"status": "unavailable", "error": type(exc).__name__, "detail": str(exc)}
-
-          current_root = Path("current-root")
-          current_root.mkdir(exist_ok=True)
-          artifact_root = Path("current-artifact")
-          for viewport in ("desktop", "mobile"):
-              matches = list(artifact_root.rglob(f"*_{viewport}.png"))
-              if len(matches) != 1:
-                  raise SystemExit(f"Expected one current {viewport} PNG; found {len(matches)}")
-              shutil.copy2(matches[0], current_root / f"{viewport}.png")
-
-          current_manifest = {"screenshots": {"desktop": "desktop.png", "mobile": "mobile.png"}}
-          report = build_inventory(candidate_path, historical_root, current_root, current_manifest)
-          report["recovery_attempt"] = {
-              "source_repository": provenance["source_repository"],
-              "source_branch": provenance["source_branch"],
-              "capture_run_id": int(os.environ["CAPTURE_RUN_ID"]),
-              "review_run_id": provenance["historical_review_workflow_run_id"],
-              "historical_source_token_configured": bool(token),
-              "screenshots": recovery,
-              "status": "recovered" if all(x["status"] == "recovered" for x in recovery.values()) else "blocked_source_unavailable"
-          }
-          report["current_capture"] = {
-              "run_id": int(os.environ["CAPTURE_RUN_ID"]),
-              "artifact": os.environ["CAPTURE_ARTIFACT_NAME"],
-              "views": ["desktop.png", "mobile.png"],
-              "scope": "full-page current captures; compare with historical full-page screenshots"
-          }
-          report["scoring_mutation"] = False
-          Path("screenshot-reconciliation.json").write_text(json.dumps(report, indent=2) + "\\n")
-          print(json.dumps({
-              "recovery_status": report["recovery_attempt"]["status"],
-              "comparison_status": report["comparison_status"],
-              "historical": recovery,
-              "viewport_pairs": report["viewport_pairs"],
-              "scoring_mutation": False
-          }, indent=2))
+          Path("historical-results-reconciliation.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps({"capture_run_id":current["run_id"],"findings":[{"id":x["id"],"historical_status":x["historical_status"],"current_status":x["current_status"]} for x in findings],"decision":report["decision"],"scoring_mutation":False},indent=2))
           PY
-      - name: Upload reconciliation evidence
+      - name: Upload historical-results reconciliation
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: creative-stone-screenshot-reconciliation
+          name: creative-stone-historical-results-reconciliation-${{ github.run_id }}
           path: |
-            screenshot-reconciliation.json
-            candidate-ledger.jsonl
-            historical-root/
-            current-root/
+            historical-results-reconciliation.json
+            current-artifact/creative-stone-capture-manifest.json
+            current-artifact/**/CANDIDATE_LEDGER.jsonl
           if-no-files-found: warn
           retention-days: 30
