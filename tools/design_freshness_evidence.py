@@ -268,9 +268,42 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
             observations["layout_conventions"].append({
                 "viewport": viewport_name,
                 "finding": "viewport_and_document_geometry",
-                "evidence": f"Viewport {width:g}px; document width {doc_width:g}px; horizontal overflow {max(0, doc_width-width):g}px.",
-                "measurements": {"viewport_width": width, "document_width": doc_width,
-                                 "horizontal_overflow_px": max(0, doc_width-width)},
+                "evidence": (
+                    f"Physical capture viewport {width:g}px; CSS layout viewport "
+                    f"{(layout_width or width):g}px; document width {doc_width:g}px; "
+                    f"physical horizontal overflow {viewport_data['horizontal_overflow_px']:g}px."
+                ),
+                "measurements": {
+                    "capture_viewport_width": width,
+                    "layout_viewport_width": layout_width or width,
+                    "document_width": doc_width,
+                    "horizontal_overflow_px": viewport_data["horizontal_overflow_px"],
+                    "visual_viewport_scale": round(scale, 4),
+                    "desktop_width_scaled_to_mobile": scaled_desktop_layout,
+                },
+            })
+        if scaled_desktop_layout:
+            observations["layout_conventions"].append({
+                "viewport": viewport_name,
+                "finding": "desktop_layout_scaled_to_physical_mobile_viewport",
+                "evidence": (
+                    f"Physical mobile capture is {capture_width:g}px wide, but the CSS layout "
+                    f"viewport is {layout_width:g}px and visual viewport scale is {scale:.4f}; "
+                    f"the desktop-width page is scaled down rather than reflowed for mobile. "
+                    f"Median computed text size {median(font_sizes):.1f}px renders at approximately "
+                    f"{median(font_sizes) * scale:.1f}px."
+                ) if font_sizes else (
+                    f"Physical mobile capture is {capture_width:g}px wide, CSS layout viewport "
+                    f"is {layout_width:g}px, and visual viewport scale is {scale:.4f}; "
+                    "desktop-width content is scaled down rather than reflowed."
+                ),
+                "measurements": {
+                    "capture_viewport_width": capture_width,
+                    "layout_viewport_width": layout_width,
+                    "visual_viewport_scale": round(scale, 4),
+                    "desktop_width_scaled_to_mobile": True,
+                    "effective_font_size_median_px": round(median(font_sizes) * scale, 2) if font_sizes else None,
+                },
             })
         if contrast or len(color_values) >= 5:
             observations["color_visual_consistency"].append({
