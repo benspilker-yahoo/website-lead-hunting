@@ -250,16 +250,42 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         poster:v.poster||'',box:box(v),width:v.clientWidth,height:v.clientHeight,
         hasSource:!!(v.currentSrc||v.querySelector('source'))}));
       const allText=(document.body.innerText||'').replace(/\s+/g,' ').slice(0,9000);
-      const textBlocks=[...document.querySelectorAll('p,li,label,small,button,a')].filter(visible).slice(0,100).map(e=>{
-        const s=getComputedStyle(e),r=e.getBoundingClientRect();
-        return {tag:e.tagName,text:(e.innerText||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,180),
-          box:box(e),fontSize:s.fontSize,fontFamily:s.fontFamily,lineHeight:s.lineHeight,
-          fontWeight:s.fontWeight,letterSpacing:s.letterSpacing,textTransform:s.textTransform,
-          color:s.color,background:s.backgroundColor,effectiveBackground:effectiveBackground(e),
-          contrastRatio:contrastRatio(s.color,effectiveBackground(e)),border:s.border,
-          borderRadius:s.borderRadius,boxShadow:s.boxShadow,padding:s.padding,margin:s.margin,
-          clientWidth:Math.round(r.width)};
-      }).filter(x=>x.text);
+      // Measure actual glyph rectangles rather than padded element boxes. Check
+      // ancestor visibility/clipping and reject zero/subpixel sentinel text.
+      const textVisibility = el => {
+        let node=el;
+        while(node&&node!==document.documentElement){
+          const st=getComputedStyle(node);
+          if(node.hidden||node.getAttribute('aria-hidden')==='true'||st.display==='none'||
+             st.visibility==='hidden'||Number(st.opacity)<=0) return {eligible:false,reason:'hidden_ancestor'};
+          if(st.clipPath&&st.clipPath!=='none'&&/inset\(\s*50%|circle\(0/.test(st.clipPath))
+            return {eligible:false,reason:'clipped_ancestor'};
+          node=node.parentElement;
+        }
+        const range=document.createRange(); range.selectNodeContents(el);
+        const rects=[...range.getClientRects()].filter(r=>r.width>1&&r.height>2);
+        const s=getComputedStyle(el),fontPx=parseFloat(s.fontSize)||0;
+        if(!rects.length) return {eligible:false,reason:'no_rendered_text_rect'};
+        if(fontPx<6) return {eligible:false,reason:'sentinel_or_subpixel_font_size',
+          font_size_px:fontPx,rendered_text_rect_count:rects.length};
+        return {eligible:true,reason:'rendered_text_geometry',font_size_px:fontPx,
+          rendered_text_rect_count:rects.length};
+      };
+      const textCandidates=[...document.querySelectorAll('p,li,label,small,button,a')].filter(visible).slice(0,160);
+      const textBlocks=[],excludedTextBlocks=[];
+      for(const e of textCandidates){
+        const rawText=(e.innerText||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,180);
+        if(!rawText) continue;
+        const s=getComputedStyle(e),r=e.getBoundingClientRect(),visibility=textVisibility(e);
+        const item={tag:e.tagName,text:rawText,box:box(e),fontSize:s.fontSize,fontFamily:s.fontFamily,
+          lineHeight:s.lineHeight,fontWeight:s.fontWeight,letterSpacing:s.letterSpacing,
+          textTransform:s.textTransform,color:s.color,background:s.backgroundColor,
+          effectiveBackground:effectiveBackground(e),contrastRatio:contrastRatio(s.color,effectiveBackground(e)),
+          border:s.border,borderRadius:s.borderRadius,boxShadow:s.boxShadow,padding:s.padding,margin:s.margin,
+          clientWidth:Math.round(r.width),text_visibility:visibility};
+        if(visibility.eligible) textBlocks.push(item);
+        else excludedTextBlocks.push(item);
+      }
       const footer=document.querySelector('footer');
       const footerText=footer&&visible(footer)?(footer.innerText||'').replace(/\s+/g,' ').slice(0,2400):'';
       return {title:document.title,url:location.href,
@@ -273,7 +299,10 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         device_pixel_ratio:window.devicePixelRatio||1,
         document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
         body_background:getComputedStyle(document.body).backgroundColor,body_text:allText,
-        text_blocks:textBlocks,footer_text:footerText,
+        text_blocks:textBlocks,
+        text_blocks_excluded:{count:excludedTextBlocks.length,by_reason:excludedTextBlocks.reduce((acc,item)=>{
+          const reason=item.text_visibility.reason;acc[reason]=(acc[reason]||0)+1;return acc;},{}),
+          samples:excludedTextBlocks.slice(0,20)},footer_text:footerText,
         headings,navs,links,images,image_count:images.length,
         loaded_image_count:images.filter(i=>i.load_status==='loaded').length,
         failed_image_count:images.filter(i=>i.load_status==='failed').length,
