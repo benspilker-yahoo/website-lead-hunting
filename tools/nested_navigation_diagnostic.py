@@ -155,7 +155,8 @@ async def panel_snapshot(page, probe: str) -> dict:
       const el=document.querySelector('[data-navdiag-probe="'+CSS.escape(probe)+'"]');if(!el)return {related:false,visible:false,labels:[]};
       const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||el.getAttribute('href')||'';
       const id=raw.trim().replace(/^#/,'');let panel=id?document.getElementById(id):null;
-      if(!panel&&el.tagName==='LI')panel=[...el.children].find(x=>x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
+      const owner=el.closest('li')||el;
+      if(!panel)panel=[...owner.children].find(x=>x!==el&&x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
       if(!panel&&el.parentElement)panel=[...el.parentElement.children].find(x=>x!==el&&x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
       if(!panel)return {related:false,visible:false,labels:[]};
       const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>1&&r.height>1&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&e.getAttribute('aria-hidden')!=='true';};
@@ -177,7 +178,7 @@ def classify_observation(before_url: str, after_url: str, before_root: str, afte
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v4","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v5","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
@@ -186,7 +187,7 @@ async def run(args) -> dict:
       "Navigation visibility is evaluated against the actual visual viewport, not assumptions about document or layout dimensions.",
       "The site's original viewport declaration is recorded, then normalized only in the isolated browser when necessary.",
       "Main-menu activation must be verified before submenu discovery begins.",
-      "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",
+      "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",\n      "After the parent menu is verified, nested list triggers are hovered in place; ordinary anchor destinations are never clicked.",
       "OCR is cropped to the verified navigation panel; repeated panel observations are deduplicated."]}
     async with async_playwright() as p:
       browser=await p.chromium.launch()
@@ -337,44 +338,59 @@ async def run(args) -> dict:
             const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>2&&r.height>2&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
             const root=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis).sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];if(!root)return [];
             const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,120),out=[];
-            for(const el of root.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[aria-haspopup],[onclick],li,a[href^="#"]')){
-              if(!vis(el)||el.hasAttribute('data-navdiag-probe'))continue;
-              const href=el.getAttribute('href')||'',raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||href;
-              let panel=raw?document.getElementById(raw.trim().replace(/^#/,'')):null,relation=panel?'explicit_target':'';
-              if(!panel&&el.tagName==='LI'){panel=[...el.children].find(x=>x.matches('ul,ol,[role="group"],[role="menu"]'))||null;if(panel)relation='owned_child_list';}
-              if(!panel&&el.parentElement){panel=[...el.parentElement.children].find(x=>x!==el&&x.matches('ul,ol,[role="group"],[role="menu"]'))||null;if(panel)relation='sibling_child_list';}
-              if(!panel)continue;const text=label(el);if(!text||/^(back|previous|return|close|dismiss|menu)$/i.test(text))continue;
-              if(el.tagName==='A'&&!href.startsWith('#')&&!el.hasAttribute('aria-controls'))continue;
-              const probe='navdiag-'+out.length+'-'+Math.round(el.getBoundingClientRect().x)+'-'+Math.round(el.getBoundingClientRect().y);el.setAttribute('data-navdiag-probe',probe);
-              out.push({probe,label:text,relation,panel_key:panel.id?'id:'+panel.id:'rel:'+relation+':'+text});
-            }return out;
+            for(const li of root.querySelectorAll('li')){
+              if(!vis(li))continue;
+              const panel=[...li.children].find(x=>x.matches('ul,ol,[role="group"],[role="menu"]'));
+              if(!panel)continue;
+              const trigger=[...li.children].find(x=>x!==panel&&x.matches('a,button,[role="button"],[aria-expanded],[aria-haspopup]'))||
+                li.querySelector(':scope > a,:scope > button,:scope > [role="button"]');
+              if(!trigger||!vis(trigger))continue;
+              const text=label(trigger);if(!text||/^(back|previous|return|close|dismiss|menu)$/i.test(text))continue;
+              const href=trigger.getAttribute('href')||'';
+              const explicit=trigger.hasAttribute('aria-expanded')||trigger.hasAttribute('aria-controls')||trigger.hasAttribute('aria-haspopup');
+              const probe='navdiag-'+out.length+'-'+Math.round(trigger.getBoundingClientRect().x)+'-'+Math.round(trigger.getBoundingClientRect().y);
+              trigger.setAttribute('data-navdiag-probe',probe);
+              out.push({probe,label:text,relation:explicit?'explicit_submenu_control':'owned_nested_list',
+                panel_key:panel.id?'id:'+panel.id:'li:'+text,tag:trigger.tagName,href,
+                explicit_toggle:explicit,aria_expanded:trigger.getAttribute('aria-expanded')});
+            }
+            return out;
           }""")
           for c in candidates:
             if tested>=args.max_candidates:return
-            if (c["probe"],c["label"]) in seen_controls:continue
-            seen_controls.add((c["probe"],c["label"]));tested+=1
+            identity=(c["panel_key"],c["label"],depth)
+            if identity in seen_controls:continue
+            seen_controls.add(identity);tested+=1
             before_nav=await page_snapshot(page);pb=await panel_snapshot(page,c["probe"])
             loc=page.locator('[data-navdiag-probe='+json.dumps(c["probe"])+']')
-            state={"label":c["label"],"depth":depth,"parent_path":parent_path,"panel_key":c["panel_key"],"control_relation":c["relation"]}
+            state={"label":c["label"],"depth":depth,"parent_path":parent_path,
+              "panel_key":c["panel_key"],"control_relation":c["relation"],
+              "interaction":"hover_then_toggle_only_if_explicit"}
             try:
-              await loc.click(timeout=2200);await page.wait_for_timeout(250)
-              after_nav=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"])
-              decision=classify_observation(before_nav["url"],after_nav["url"],before_nav["root"],after_nav["root"],pb,pa,seen_panels)
+              # Keep the already-open parent menu intact. A normal anchor is
+              # never clicked: hover the actual child trigger and inspect its
+              # owned nested list. Click is reserved for explicit toggle controls.
+              await loc.hover(timeout=2500);await page.wait_for_timeout(450)
+              after_hover=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"])
+              decision=classify_observation(before_nav["url"],after_hover["url"],
+                before_nav["root"],after_hover["root"],pb,pa,seen_panels)
+              if decision["status"]!="expanded" and c["explicit_toggle"]:
+                await loc.click(timeout=1800);await page.wait_for_timeout(350)
+                after_toggle=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"])
+                decision=classify_observation(before_nav["url"],after_toggle["url"],
+                  before_nav["root"],after_toggle["root"],pb,pa,seen_panels)
+                state["interaction"]="hover_then_explicit_toggle"
               state.update(decision)
               if decision["status"]=="expanded":
                 shot=outdir/f"submenu_{depth}_{tested}_{re.sub(r'[^a-zA-Z0-9_-]+','_',c['label'])[:30] or 'submenu'}.png"
                 await page.screenshot(path=str(shot),full_page=False,animations="disabled")
                 ocr=ocr_menu_region(shot,pa["bounds"])
-                state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,ocr=ocr,ocr_dom_comparison=compare_ocr_dom(ocr,pa["labels"]))
+                state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,ocr=ocr,
+                  ocr_dom_comparison=compare_ocr_dom(ocr,pa["labels"]))
                 await inspect(depth+1,parent_path+[c["label"]])
-            except Exception as exc:state.update(status="inconclusive",reason="interaction_error:"+type(exc).__name__)
+            except Exception as exc:
+              state.update(status="inconclusive",reason="interaction_error:"+type(exc).__name__)
             report["submenu_states"].append(state)
-            try:
-              now=await page_snapshot(page)
-              if now["url"]==before_nav["url"] and state.get("status")=="expanded":
-                await loc.click(timeout=1800);await page.wait_for_timeout(120)
-            except Exception:pass
-        await inspect(1,[])
         expanded=sum(x.get("status")=="expanded" for x in report["submenu_states"])
         uncertain=sum(x.get("status")=="inconclusive" for x in report["submenu_states"])
         rejected=sum(x.get("status")=="rejected_navigation" for x in report["submenu_states"])
