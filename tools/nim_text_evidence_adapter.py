@@ -1077,6 +1077,14 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             "calibration_cues": calibration,
         }
 
+    def post_text_only(prompt, max_tokens=8192, request_kind="focused_required_factor_evidence"):
+        """Send a text-only follow-up with the exact credential captured by the primary NIM adapter."""
+        return _post_text(api_key, prompt, max_tokens, request_kind=request_kind)
+
+    # Focused follow-ups must share the same captured credential and transport as
+    # request_nim; do not reload or independently pass an environment variable.
+    review.post_text_only = post_text_only
+
     def request_focused_recheck(_api_key, state, assets):
         ids = ("fixed_width_desktop", "constrained_column_desktop", "small_body_text",
                "dense_paragraphs", "mobile_horizontal_clipping", "horizontal_scroll_needed",
