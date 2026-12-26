@@ -277,7 +277,7 @@ def finalize(args: argparse.Namespace) -> int:
         for item in chat_requests
     )
     factors = parse_factors(response)
-    refs = sorted(set(re.findall(r"[A-Za-z]+_(?:desktop_1440|mobile_390)_(?:viewport|full)\.png", response)))
+    refs = sorted(set(re.findall(r"[A-Za-z]+_(?:desktop_1440|mobile_390)_(?:viewport|full)\.jpg", response)))
     limitations_match = re.search(r"(?is)Limitations:\s*(.*?)(?:\n[A-Z][^\n]{0,60}:|$)", response)
     limitations = limitations_match.group(1).strip() if limitations_match else None
     score_ref = audit.get("score_handling", {}).get("automated_run_reference", {})
