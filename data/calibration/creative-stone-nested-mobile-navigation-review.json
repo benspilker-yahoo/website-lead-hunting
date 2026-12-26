@@ -3,6 +3,11 @@
   "status": "confirmed",
   "reviewer_type": "human",
   "issue_id": "mobile-nav:services:pavers:pavers",
+  "menu_path": [
+    "SERVICES",
+    "PAVERS",
+    "PAVERS"
+  ],
   "impact_evidence": "The visitor must open SERVICES, then PAVERS, then a second PAVERS level to reach the child destinations. Repeating the PAVERS label across parent and child levels creates an unnecessary drill-down and makes the destination hierarchy harder to understand.",
   "additional_navigation_effort_confirmed": true,
   "historical_interaction_verification": {
