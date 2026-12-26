@@ -260,11 +260,14 @@ def score_with_v25_nav5_contract(replicate: dict, audit: dict, normalize_and_sco
     result = score_with_v25_contract(replicate, audit, normalize_and_score)
     result["scoring_contract"] = NAVIGATION_AMENDMENT_VERSION
     result["nested_mobile_navigation_points"] = 0
+    result["nested_mobile_navigation_applied_points"] = 0
     result["nested_mobile_navigation"] = assess_nested_mobile_navigation(audit)
+    assessment = result["nested_mobile_navigation"]
+    result["nested_mobile_navigation_confirmed_points"] = (
+        int(assessment.get("points") or 0) if assessment.get("confirmed") else 0
+    )
     if result.get("score") is None or not result.get("factor_points"):
         return result
-
-    assessment = result["nested_mobile_navigation"]
     if not assessment.get("confirmed"):
         return result
 
@@ -309,6 +312,8 @@ def score_with_v25_nav5_contract(replicate: dict, audit: dict, normalize_and_sco
         "factor_points": factor_points,
         "score_contributions": contributions,
         "nested_mobile_navigation_points": addition,
+        "nested_mobile_navigation_applied_points": addition,
+        "nested_mobile_navigation_confirmed_points": int(assessment.get("points") or 0),
         "base_v25_score": base_score,
     })
     result["v25_adjustments"] = dict(result.get("v25_adjustments") or {})
