@@ -36,6 +36,16 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
                  "parent_path":[],"matching_label_count":2,"dom_only_label_count":0},
                 {"screenshot":"mobile_navigation_submenu_2_2_Pavers.png","status":"matching",
                  "parent_path":["Services"],"matching_label_count":2,"dom_only_label_count":0}]},
+            "replicate_observations":[
+                {"replicate_id":1,"capture_fingerprint":"rep-1","independent_capture":True,
+                 "panel_ocr_reconciled":True,"verified_nested_paths":[
+                   {"label":"Pavers","depth":2,"parent_path":["Services"],"controlled_panel_id":"pavers-panel"}]},
+                {"replicate_id":2,"capture_fingerprint":"rep-2","independent_capture":True,
+                 "panel_ocr_reconciled":True,"verified_nested_paths":[
+                   {"label":"Pavers","depth":2,"parent_path":["Services"],"controlled_panel_id":"pavers-panel"}]},
+                {"replicate_id":3,"capture_fingerprint":"rep-3","independent_capture":True,
+                 "panel_ocr_reconciled":True,"verified_nested_paths":[
+                   {"label":"Pavers","depth":2,"parent_path":["Services"],"controlled_panel_id":"pavers-panel"}]}],
             "submenu_states":[
                 {"label":"Services","depth":1,"parent_path":[],"status":"expanded",
                  "visible_navigation_labels":["Pavers","Retaining walls"],
@@ -59,7 +69,7 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         self.assertEqual(verified["verified_nested_paths"][0]["parent_path"],["Services"])
         self.assertFalse(verified["score_aggregation_inclusion"])
         self.assertTrue(verified["provider_prompt_inclusion"])
-        self.assertEqual(verified["replicate_consistency"]["status"],"pending")
+        self.assertEqual(verified["replicate_consistency"]["status"],"consistent")
         self.assertEqual(verified["verified_nested_paths"][0]["controlled_panel_id"],"pavers-panel")
         self.assertEqual(verified["verified_nested_paths"][0]["panel_ocr_reconciliation"]["status"],"reconciled")
 
