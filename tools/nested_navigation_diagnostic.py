@@ -383,7 +383,8 @@ async def run(args) -> dict:
                 after_toggle=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"])
                 decision=classify_observation(before_nav["url"],after_toggle["url"],
                   before_nav["root"],after_toggle["root"],pb,pa,seen_panels)
-                state["interaction"]="hover_then_touch_safe_explicit_toggle"\n                if decision["status"]=="expanded":state["mobile_touch_activation"]="verified_for_this_submenu_control"
+                state["interaction"]="hover_then_touch_safe_explicit_toggle"
+                if decision["status"]=="expanded":state["mobile_touch_activation"]="verified_for_this_submenu_control"
               state.update(decision)
               if decision["status"]=="expanded":
                 shot=outdir/f"submenu_{depth}_{tested}_{re.sub(r'[^a-zA-Z0-9_-]+','_',c['label'])[:30] or 'submenu'}.png"
