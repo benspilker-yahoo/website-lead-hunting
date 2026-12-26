@@ -32,17 +32,40 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
         const r = rect(el), x = r.x + r.width/2, y = r.y + r.height/2;
         const hit = document.elementFromPoint(Math.max(0,Math.min(innerWidth-1,x)),
           Math.max(0,Math.min(innerHeight-1,y)));
+        const insetX=Math.min(3,Math.max(0,r.width/4)), insetY=Math.min(3,Math.max(0,r.height/4));
+        const points=[[x,y],[r.x+insetX,r.y+insetY],[r.right-insetX,r.y+insetY],
+          [r.x+insetX,r.bottom-insetY],[r.right-insetX,r.bottom-insetY]];
+        const hitTests=points.map(([px,py])=>{
+          const inViewport=px>=0&&px<innerWidth&&py>=0&&py<innerHeight;
+          const node=inViewport?document.elementFromPoint(px,py):null;
+          return {x:round(px),y:round(py),in_viewport:inViewport,
+            reaches_target:!!node&&(node===el||el.contains(node)),hit_tag:node?.tagName||null};
+        });
         const ancestors = [];
         for (let p=el.parentElement;p && p!==document.documentElement;p=p.parentElement) {
           const s=getComputedStyle(p);
-          if (/(hidden|clip|auto|scroll)/.test(s.overflow+s.overflowX+s.overflowY))
+          if (/(hidden|clip|auto|scroll)/.test(s.overflow+s.overflowX+s.overflowY)||s.clipPath!=="none")
             ancestors.push({tag:p.tagName,id:p.id||null,overflow:s.overflow,
-              overflowX:s.overflowX,overflowY:s.overflowY,box:rect(p)});
+              overflowX:s.overflowX,overflowY:s.overflowY,clipPath:s.clipPath,box:rect(p)});
         }
         return {index,tag:el.tagName,role:el.getAttribute('role'),text:(el.innerText||el.getAttribute('aria-label')||el.value||'').trim().replace(/\\s+/g,' ').slice(0,100),
           box:r,hitbox_at_least_44x44:r.width>=44&&r.height>=44,
           hit_test_reachable:!!hit&&(hit===el||el.contains(hit)),
-          hit_test_tag:hit?.tagName||null,clipping_ancestors:ancestors.slice(0,6)};
+          hit_test_tag:hit?.tagName||null,hit_test_samples:hitTests,
+          blocked_hit_test_point_count:hitTests.filter(p=>p.in_viewport&&!p.reaches_target).length,
+          clipping_ancestors:ancestors.slice(0,6)};
+      });
+      targets.forEach((target,index)=>{
+        let nearest=null;
+        for(let otherIndex=0;otherIndex<targets.length;otherIndex++){
+          if(index===otherIndex)continue;
+          const a=target.box,b=targets[otherIndex].box;
+          const dx=Math.max(0,Math.max(a.x-b.right,b.x-a.right));
+          const dy=Math.max(0,Math.max(a.y-b.bottom,b.y-a.bottom));
+          const gap=Math.hypot(dx,dy);
+          if(nearest===null||gap<nearest)nearest=gap;
+        }
+        target.nearest_target_edge_gap_px=nearest===null?null:round(nearest);
       });
       const overlaps=[];
       for(let i=0;i<targets.length;i++) for(let j=i+1;j<targets.length;j++) {
