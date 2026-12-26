@@ -12,7 +12,7 @@ from pathlib import Path
 
 PAGES = ("Home", "Services", "Portfolio", "Estimate")
 VIEWPORTS = ("desktop_1440", "mobile_390")
-CAPTURES = ("viewport", "full")
+CAPTURES = ("viewport", "full_page")
 FACTORS = (
     "Design freshness", "Readability", "Layout and mobile use",
     "Hero imagery", "Image quality", "Broken images", "Interactions",
@@ -72,7 +72,8 @@ def prepare(args: argparse.Namespace) -> int:
             if not entry or entry.get("status") != "captured":
                 raise SystemExit(f"Missing successful capture: {page}/{viewport}")
             for capture in CAPTURES:
-                filename = f"{page}_{viewport}_{capture}.png"
+                suffix = "viewport" if capture == "viewport" else "full"
+                filename = f"{page}_{viewport}_{suffix}.png"
                 relative = entry["metrics"].get("screenshots", {}).get(capture)
                 source_file = inspection_path.parent / relative if relative else screenshot_root / filename
                 if not source_file.is_file():
