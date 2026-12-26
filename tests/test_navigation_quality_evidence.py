@@ -24,6 +24,36 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         self.assertIn("proposed calibration guidance only",result["scoring_policy"])
         self.assertIn("until the pinned v25 scorer is explicitly updated and tested",result["scoring_policy"])
 
+    def test_verified_touch_nested_path_is_attached_to_mobile_navigation(self):
+        interaction={
+            "activation_method":"playwright_touchscreen_tap",
+            "navigation_depth":2,
+            "capture_fingerprint":"abc123",
+            "capture_binding":"same mobile capture session",
+            "ocr_dom_crosscheck":{"status":"reconciled"},
+            "submenu_states":[
+                {"label":"Services","depth":1,"parent_path":[],"status":"expanded",
+                 "visible_navigation_labels":["Pavers","Retaining walls"]},
+                {"label":"Pavers","depth":2,"parent_path":["Services"],"status":"expanded",
+                 "visible_navigation_labels":["Pavers","Permeable Pavers","Porcelain Pavers"],
+                 "screenshot":"mobile_navigation_submenu_2_2_Pavers.png"}]}
+        result=collect_navigation_quality_evidence({}, {}, interaction)
+        verified=result["mobile_nested_navigation"]["interaction_verification"]
+        self.assertEqual(verified["status"],"verified")
+        self.assertTrue(verified["touch_activation_verified"])
+        self.assertTrue(verified["nested_expansion_verified"])
+        self.assertEqual(verified["verified_nested_paths"][0]["parent_path"],["Services"])
+        self.assertFalse(verified["score_aggregation_inclusion"])
+        self.assertTrue(verified["provider_prompt_inclusion"])
+
+    def test_click_only_or_unverified_navigation_does_not_become_touch_verified(self):
+        interaction={"activation_method":"playwright_locator_click",
+                     "submenu_states":[{"label":"Services","depth":2,"status":"expanded"}]}
+        result=collect_navigation_quality_evidence({}, {}, interaction)
+        verified=result["mobile_nested_navigation"]["interaction_verification"]
+        self.assertEqual(verified["status"],"inconclusive")
+        self.assertFalse(verified["nested_expansion_verified"])
+
     def test_flat_menu_is_not_automatically_flagged_as_nested_or_dated(self):
         dom={"mobile":{"viewport":{"width":390,"height":844},"navigation_inventory":[{
             "tag":"NAV","visible":True,"bounds":{"x":0,"y":0,"width":390,"height":240},
@@ -41,6 +71,10 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         runner=(root/"tools"/"run_website_ocr_assessment.py").read_text(encoding="utf-8")
         workflow=(root/".github"/"workflows"/"website-ocr-assessment.yml").read_text(encoding="utf-8")
         self.assertIn("navigation_inventory:navigationInventory",adapter)
+        self.assertIn("capture_manifest: dict | None = None",adapter)
+        self.assertIn("collect_navigation_quality_evidence(\n        dom, per_view, mobile_navigation_interaction",adapter)
+        self.assertIn("adapter.build_text_evidence(screenshot_dir,tuple(VIEWS),final_url,manifest)",runner)
+        self.assertIn('"mobile_navigation_interaction":packet.get("mobile_navigation_interaction") or {}',runner)
         self.assertIn("collect_navigation_quality_evidence(dom, per_view)",adapter)
         self.assertIn('"navigation_quality_evidence": packet.get("navigation_quality_evidence") or {}',adapter)
         self.assertIn("NAVIGATION QUALITY DIAGNOSTIC",adapter)
