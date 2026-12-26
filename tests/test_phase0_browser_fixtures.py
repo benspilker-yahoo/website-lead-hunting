@@ -6,8 +6,8 @@ site crawler. They exercise synthetic HTML only and never alter the active score
 from playwright.sync_api import sync_playwright
 
 
-def _page(browser, html, width=768, height=900):
-    context = browser.new_context(viewport={"width": width, "height": height})
+def _page(browser, html, width=768, height=900, mobile=False):
+    context = browser.new_context(viewport={"width": width, "height": height}, is_mobile=mobile, has_touch=mobile)
     page = context.new_page()
     page.set_content(html)
     return context, page
@@ -89,7 +89,7 @@ def test_breakpoint_inconclusive_when_mobile_viewport_metadata_is_missing():
     html='<style>body{margin:0}</style><div>Missing viewport declaration</div>'
     with sync_playwright() as p:
         browser=p.chromium.launch()
-        context,page=_page(browser,html,390)
+        context,page=_page(browser,html,390,mobile=True)
         state=_breakpoint_state(page)
         assert state["viewportMeta"] is False
         assert state["layoutWidth"] != 390
