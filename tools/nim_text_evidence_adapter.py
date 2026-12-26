@@ -416,7 +416,9 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
       // Include non-semantic pointer-cursor elements as candidates; listener-only
       // custom controls without semantics/cursor/inline handlers remain unobservable.
       for(const el of document.querySelectorAll('body *')){
-        if(getComputedStyle(el).cursor==='pointer')candidateSet.add(el);
+        const parent=el.parentElement;
+        const inheritedPointer=!!parent&&getComputedStyle(parent).cursor==='pointer';
+        if(getComputedStyle(el).cursor==='pointer'&&!inheritedPointer)candidateSet.add(el);
       }
       const allCandidates=[...candidateSet];
       const candidateRecords=allCandidates.map((el,index)=>{
@@ -467,10 +469,13 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
           centerHitReachable:hits[0].reachable,hitSamples:hits,
           clippedByAncestors:clipAncestors,position:item.position,zIndex:item.zIndex};
       });
-      const pairs=[],closePairs=[];
+      const pairs=[],closePairs=[],nearest=new Map();
+      for(const item of active)nearest.set(item.id,{distance:Infinity,targetId:null});
       let collisionCount=0,closePairCount=0;
-      for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++){
-        const a=active[i],b=active[j];
+      const spatial=active.slice().sort((a,b)=>a.box.x-b.box.x);
+      for(let i=0;i<spatial.length;i++)for(let j=i+1;j<spatial.length;j++){
+        const a=spatial[i],b=spatial[j];
+        if(b.box.x>a.box.right+8)break;
         if(a.el.contains(b.el)||b.el.contains(a.el))continue;
         const xOverlap=Math.max(0,Math.min(a.box.right,b.box.right)-Math.max(a.box.x,b.box.x));
         const yOverlap=Math.max(0,Math.min(a.box.bottom,b.box.bottom)-Math.max(a.box.y,b.box.y));
@@ -478,10 +483,18 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
         const dx=Math.max(0,Math.max(a.box.x,b.box.x)-Math.min(a.box.right,b.box.right));
         const dy=Math.max(0,Math.max(a.box.y,b.box.y)-Math.min(a.box.bottom,b.box.bottom));
         const gap=round(Math.hypot(dx,dy));
+        for(const [self,other] of [[a,b],[b,a]]){
+          if(gap<nearest.get(self.id).distance)nearest.set(self.id,{distance:gap,targetId:other.id});
+        }
         const item={a:a.id,b:b.id,intersectionArea:round(intersection),edgeGapPx:gap,
           overlapRatio:round(intersection/Math.max(1,Math.min(a.area,b.area)))};
         if(intersection>0){collisionCount++;if(pairs.length<100)pairs.push(item);}
         else if(gap<8){closePairCount++;if(closePairs.length<100)closePairs.push(item);}
+      }
+      for(const item of targetRecords){
+        const neighbor=nearest.get(item.id);
+        item.nearestTargetDistancePx=neighbor&&Number.isFinite(neighbor.distance)?neighbor.distance:null;
+        item.nearestTargetId=neighbor?neighbor.targetId:null;
       }
       const clipped=targetRecords.filter(x=>x.clippedByAncestors.length);
       const blocked=targetRecords.filter(x=>x.centerHitReachable===false);
