@@ -87,5 +87,21 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('packet["interaction_evidence"]=interaction_evidence', source)
         self.assertIn('write_json(args.output.parent/"factor-review-packet.json"', source)
 
+    def test_nim_credential_is_not_shadowed_by_media_loop_variables(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
+        credential_assignments = [
+            node for node in ast.walk(main)
+            if isinstance(node, ast.Name) and node.id == "nim_api_key" and isinstance(node.ctx, ast.Store)
+        ]
+        self.assertEqual(len(credential_assignments), 1)
+        self.assertIn('nim_api_key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()', source)
+        self.assertIn('for media_type,items,box_key in', source)
+        self.assertIn('box=item.get(box_key) or {}', source)
+        self.assertIn('nim_api_key,focused_prompt,max_tokens=4096', source)
+        self.assertIn('review.request_nim(nim_api_key,None,None)', source)
+        self.assertNotIn('for media_type,items,key in', source)
+
 if __name__ == "__main__":
     unittest.main()
