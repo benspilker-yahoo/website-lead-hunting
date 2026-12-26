@@ -1356,7 +1356,7 @@ def main():
             "verdict_bands":{"pass":"0-49","medium":"50-74","high":"75-100"},
             "calibration_status":"provisional_until_paired_vision_reference_validation",
             "nested_navigation_amendment":{"points":5,"factor":"layout_mobile",
-                "requires":"Touch-verified expansion, independent capture consistency, panel OCR/DOM reconciliation, human-confirmed visitor impact, and explicit root-cause deduplication.",
+                "requires":"Touch-verified expansion, independent capture consistency, panel screenshot/DOM corroboration, human-confirmed visitor impact, and explicit root-cause deduplication.",
                 "review_supplied":bool(navigation_review)},
             "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9"},
         "assessment_status":"completed_scored" if mean_score is not None else "completed_unscored",
