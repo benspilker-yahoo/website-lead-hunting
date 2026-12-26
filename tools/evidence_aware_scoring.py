@@ -312,15 +312,25 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 )
 
         hero = factors.get("hero_imagery")
-        if hero and hero.get("state") == "assessed" and hero.get("severity") == "none":
+        # Reconcile the deterministic current-run hero validation into the factor
+        # record even when NIM abstained on the aggregate factor label. Promotion
+        # is allowed only for a clean result and only after every observable cue
+        # required by _hero_clean_evidence_validation is explicitly resolved.
+        # generic_stock_photo is intentionally excluded: OCR/DOM/captions cannot
+        # establish provenance, so that cue may remain not_visible without
+        # blocking an otherwise complete presence/relevance assessment.
+        if hero and hero.get("state") in {"assessed", "uncertain"} and hero.get("severity") in {None, "none"}:
             hero_validation = _hero_clean_evidence_validation(
                 derived_signals, cue_answers, cue_evidence)
             if hero_validation.get("status") != "passed":
                 _uncertain(
                     hero, "hero_imagery_current_run_evidence_incomplete",
-                    "A clean hero result requires observed desktop and mobile hero regions, complete local captions and OCR, measured service-context alignment, and explicit NO decisions for the other observable hero cues. Stock-photo provenance is not inferred from text-only evidence.",
+                    "A clean hero result requires observed desktop and mobile hero regions, complete local captions and OCR, measured service-context alignment, and explicit NO decisions for the other observable hero cues. Unresolved observable cues remain uncertain. Stock-photo provenance is not inferred from text-only evidence.",
                 )
             else:
+                hero["state"] = "assessed"
+                hero["severity"] = "none"
+                hero["source"] = "current_run_ocr_dom_caption_evidence"
                 hero["evidence_gate"] = {
                     "status": "passed",
                     "basis": hero_validation["basis"],
