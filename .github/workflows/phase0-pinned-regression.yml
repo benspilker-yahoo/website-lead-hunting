@@ -13,6 +13,9 @@ on:
       - tools/navigation_quality_evidence.py
       - tools/mobile_navigation_interaction_capture.py
       - tests/test_mobile_navigation_interaction_capture.py
+      - tests/test_nested_mobile_navigation_scoring_amendment.py
+      - tools/v25_scoring_adapter.py
+      - tools/run_website_ocr_assessment.py
   workflow_dispatch:
 
 permissions:
@@ -37,6 +40,8 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/tools
         run: |
           python -m py_compile tools/nim_text_evidence_adapter.py
+          python -m py_compile tools/v25_scoring_adapter.py
+          python -m py_compile tools/run_website_ocr_assessment.py
           python -m py_compile tools/navigation_quality_evidence.py
           python -m py_compile tools/interaction_functional_audit.py
           python -m py_compile tools/nine_site_twelve_view_adapter.py
@@ -49,7 +54,9 @@ jobs:
             tests/test_nim_text_evidence_packet.py \
             tests/test_nine_site_twelve_view_adapter.py \
             tests/test_interaction_functional_audit.py \
-            tests/test_visual_factor_scoring.py
+            tests/test_visual_factor_scoring.py \
+            tests/test_v25_scoring_adapter.py \
+            tests/test_nested_mobile_navigation_scoring_amendment.py
 
   browser-fixture-contracts:
     runs-on: ubuntu-24.04
