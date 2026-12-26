@@ -16,7 +16,8 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
     """Capture collapsed, expanded, and discoverable nested menu states."""
     output_dir.mkdir(parents=True, exist_ok=True)
     result = {
-        "schema_version": "mobile-navigation-interaction-v1",
+        "schema_version": "mobile-navigation-interaction-v2",
+        "activation_method": "playwright_touchscreen_tap",
         "status": "inconclusive",
         "diagnostic_only": True,
         "scoring_eligibility": "diagnostic_only",
@@ -180,7 +181,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                 "The selected menu control could not be uniquely resolved for a safe click.")
             return result
         try:
-            await toggle.click(timeout=3000)
+            await toggle.tap(timeout=3000)
             await page.wait_for_timeout(350)
         except Exception as exc:
             record_outcome("inconclusive","menu_click_failed",
@@ -265,7 +266,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                         Number(st.opacity||1)>0&&r.width>0&&r.height>0;
                     }""",element_handle)
                 panel_before=await controlled_panel_visible(handle)
-                await locator.click(timeout=2500)
+                await locator.tap(timeout=2500)
                 await page.wait_for_timeout(300)
                 expanded=await locator.get_attribute("aria-expanded")
                 panel_visible=await controlled_panel_visible(handle)
@@ -308,7 +309,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     back=page.get_by_role("button",name=backs[0]["label"],exact=True)
                     try:
                         prior=state["visibleLinks"]
-                        await back.click(timeout=2000); await page.wait_for_timeout(180)
+                        await back.tap(timeout=2000); await page.wait_for_timeout(180)
                         after_back=await inventory()
                         changed=after_back["url"]==state["url"] and after_back["visibleLinks"]!=prior
                         result["back_behavior"]={"status":"returned_to_prior_menu" if changed else "clicked_no_observable_return",
@@ -361,7 +362,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                 # Restore the parent state after all descendants have been inspected.
                 current=await locator.get_attribute("aria-expanded")
                 if current in {"true","1"} or verified_expanded:
-                    await locator.click(timeout=2500); await page.wait_for_timeout(150)
+                    await locator.tap(timeout=2500); await page.wait_for_timeout(150)
             except Exception as exc:
                 result["submenu_states"].append({"label":item.get("label"),"depth":depth,
                     "parent_path":parent_labels,"status":"inconclusive",
@@ -434,7 +435,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             try:
                 close=page.get_by_role("button",name=close_controls[0]["label"],exact=True)
                 if await close.count()==1:
-                    await close.click(timeout=2000); await page.wait_for_timeout(180)
+                    await close.tap(timeout=2000); await page.wait_for_timeout(180)
                     after_close=await inventory()
                     dismissed=len(after_close["visibleLinks"])<=len(before["visibleLinks"])
                     result["close_behavior"]={"method":"explicit_control","label":close_controls[0]["label"],
