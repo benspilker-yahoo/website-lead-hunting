@@ -175,7 +175,7 @@ def test_missing_evidence_channel_or_second_capture_blocks_addition():
     audit = creative_stone_audit()
     audit["nested_mobile_navigation_assessment"]["independent_evidence"] = [
         item for item in audit["nested_mobile_navigation_assessment"]["independent_evidence"]
-        if item["type"] != "panel_ocr_dom_reconciliation"
+        if item["type"] != "panel_screenshot_dom_evidence"
     ]
     result = score_with_v25_nav5_contract(
         eligible_replicate(), audit, fake_pinned_v25_scorer
