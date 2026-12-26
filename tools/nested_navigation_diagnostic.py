@@ -340,7 +340,7 @@ async def run(args) -> dict:
             const root=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis).sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];if(!root)return [];
             const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,120),out=[];
             for(const li of root.querySelectorAll('li')){
-              if(!vis(li))continue;
+              // Some themes give the LI wrapper zero geometry while its visible trigger and flyout render normally.\n              // Gate on the actual trigger below, not the wrapper box.\n
               const panel=[...li.children].find(x=>x.matches('ul,ol,[role="group"],[role="menu"]'));
               if(!panel)continue;
               const trigger=[...li.children].find(x=>x!==panel&&x.matches('a,button,[role="button"],[aria-expanded],[aria-haspopup]'))||
@@ -409,6 +409,6 @@ def main():
     args=parser.parse_args()
     if not args.url.startswith(("https://","http://")):parser.error("--url must be HTTP(S)")
     report=asyncio.run(run(args));out=Path(args.output_dir)/"nested-navigation-diagnostic.json"
-    out.write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
+    out.write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
     print(json.dumps({"status":report["status"],"viewport":report.get("viewport"),"main_menu":report.get("main_menu",{}).get("status"),"summary":report.get("summary"),"report":str(out)}))
 if __name__=="__main__":main()
