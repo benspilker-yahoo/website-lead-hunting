@@ -380,7 +380,7 @@ def main():
         "site_check_status":"loaded","human_label":"unlabeled"}
     review_dir=run_dir/"reviews"/candidate["candidate_id"]
     screenshot_dir=capture_dir
-    packet,audit=adapter.build_text_evidence(screenshot_dir,tuple(VIEWS),final_url)
+    packet,audit=adapter.build_text_evidence(screenshot_dir,tuple(VIEWS),final_url,manifest)
     phase1_layout_diagnostics=manifest.get("phase1_layout_diagnostics") or {}
     if not phase1_layout_diagnostics.get("capture_fingerprint"):
         raise RuntimeError("Phase 1 diagnostics are not bound to the current capture fingerprint.")
@@ -1351,6 +1351,7 @@ def main():
         "critical_transport_override":critical_transport_override,
         "design_freshness_evidence":design_freshness_evidence,
         "navigation_quality_evidence":navigation_quality_evidence,
+        "mobile_navigation_interaction":packet.get("mobile_navigation_interaction") or {},
         "navigation_assessment_scope":"diagnostic_only_not_a_new_scored_factor",
         "factor_review_packet":factor_review_packet,
         "interaction_evidence":interaction_evidence,
