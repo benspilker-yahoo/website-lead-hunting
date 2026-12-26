@@ -111,6 +111,67 @@ async def page_snapshot(page) -> dict:
         labels:[...new Set(panelLabels)],visible_links:[...new Set(links)],bounds};
     }""")
 
+async def inspect_header_interactive_structure(page) -> dict:
+    """Inventory header controls and decorative affordances without pre-filtering."""
+    return await page.evaluate("""() => {
+      const roots=[...document.querySelectorAll('header,[role="banner"],nav,[role="navigation"]')];
+      const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;
+        const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;
+        return r.width>1&&r.height>1&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<h+t&&
+          s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden;};
+      const label=e=>(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').replace(/\s+/g,' ').trim().slice(0,140);
+      const elements=new Set();
+      for(const root of roots){elements.add(root);for(const e of root.querySelectorAll('*'))elements.add(e);}
+      for(const e of document.querySelectorAll('body *')){
+        const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+        if(r.top<Math.min(150,innerHeight*.25)&&r.bottom>0&&(s.position==='fixed'||s.position==='sticky')&&
+           (e.matches('a,button,[role],svg')||s.cursor==='pointer'))elements.add(e);
+      }
+      const records=[];
+      for(const e of elements){
+        const r=e.getBoundingClientRect(),s=getComputedStyle(e),tag=e.tagName.toLowerCase();
+        const isSvg=['svg','path','use'].includes(tag),isLink=tag==='a'&&e.hasAttribute('href');
+        const isButton=tag==='button'||e.getAttribute('role')==='button';
+        const isClickable=s.cursor==='pointer'||typeof e.onclick==='function'||e.hasAttribute('onclick')||
+          e.hasAttribute('tabindex')||isButton||e.hasAttribute('aria-expanded')||e.hasAttribute('aria-haspopup')||e.hasAttribute('aria-controls');
+        if(!(isLink||isButton||isSvg||isClickable))continue;
+        const owner=e.closest('a[href],button,[role="button"]');
+        const ownerKind=owner?(owner.tagName==='A'?'destination_link':owner.tagName==='BUTTON'?'button':'role_button'):
+          isLink?'destination_link':isButton?'button':null;
+        const pseudo=p=>{const q=getComputedStyle(e,p);return {content:q.content,display:q.display,
+          visibility:q.visibility,opacity:q.opacity,backgroundImage:q.backgroundImage,width:q.width,height:q.height};};
+        const reactKeys=Object.keys(e).filter(k=>/^__reactProps|^__reactEventHandlers|^__vue|^jQuery/i.test(k));
+        const attrs={role:e.getAttribute('role'),tabindex:e.getAttribute('tabindex'),ariaLabel:e.getAttribute('aria-label'),
+          ariaExpanded:e.getAttribute('aria-expanded'),ariaHaspopup:e.getAttribute('aria-haspopup'),
+          ariaControls:e.getAttribute('aria-controls'),href:isLink?e.getAttribute('href'):null};
+        const parent=e.parentElement,svg=e.matches('svg')?e:e.querySelector('svg');
+        const svgInfo=svg?{tag:svg.tagName,viewBox:svg.getAttribute('viewBox'),ariaLabel:svg.getAttribute('aria-label'),
+          ariaHidden:svg.getAttribute('aria-hidden'),pathCount:svg.querySelectorAll('path').length,markup:svg.outerHTML.slice(0,900)}:null;
+        const before=pseudo('::before'),after=pseudo('::after'),chevronLike=!!svg||before.content!=='none'||after.content!=='none';
+        records.push({index:records.length,tag,visible:visible(e),
+          bounds:{x:Math.round(r.x*10)/10,y:Math.round(r.y*10)/10,width:Math.round(r.width*10)/10,height:Math.round(r.height*10)/10},
+          computed:{display:s.display,visibility:s.visibility,opacity:s.opacity,cursor:s.cursor,pointerEvents:s.pointerEvents,position:s.position,zIndex:s.zIndex},
+          text:label(e),id:e.id||null,className:String(e.className?.baseVal||e.className||'').slice(0,180),
+          attributes:attrs,parent:parent?{tag:parent.tagName.toLowerCase(),id:parent.id||null,
+            className:String(parent.className?.baseVal||parent.className||'').slice(0,140),text:label(parent)}:null,
+          eventIndicators:{onclickProperty:typeof e.onclick==='function',inlineOnclick:e.hasAttribute('onclick'),
+            listenerVisibility:'browser_does_not_expose_registered_listener_list',reactOrFrameworkPropertyKeys:reactKeys.slice(0,12),
+            dataAction:e.getAttribute('data-action'),dataToggle:e.getAttribute('data-toggle'),tabIndex:e.tabIndex},
+          pseudoElements:{before,after},svg:svgInfo,chevronLike,
+          associatedControl:{kind:ownerKind,tag:owner?.tagName.toLowerCase()||null,id:owner?.id||null,
+            label:owner?label(owner):null,href:owner?.tagName==='A'?owner.getAttribute('href'):null,
+            independentlyOperable:!!owner&&(owner.tagName==='BUTTON'||owner.getAttribute('role')==='button'),
+            attachedToOrdinaryDestinationLink:!!owner&&owner.tagName==='A'}});
+      }
+      const chevrons=records.filter(x=>x.chevronLike).map(x=>({index:x.index,tag:x.tag,text:x.text,bounds:x.bounds,
+        svg:x.svg,pseudoElements:x.pseudoElements,associatedControl:x.associatedControl}));
+      return {headerRoots:roots.map(e=>({tag:e.tagName.toLowerCase(),id:e.id||null,
+        className:String(e.className?.baseVal||e.className||'').slice(0,140),
+        bounds:(()=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()})),
+        element_count:records.length,interactive_and_visual_elements:records,chevron_associations:chevrons,
+        browser_listener_enumeration_supported:false};
+    }""")
+
 async def discover_main_menu_candidates(page) -> list[dict]:
     return await page.evaluate("""() => {
       const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;
@@ -332,7 +393,7 @@ def classify_observation(before_url: str, after_url: str, before_root: str, afte
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v8","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v9","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
@@ -340,6 +401,8 @@ async def run(args) -> dict:
       "Page layout dimensions are recorded, never used as a pass/fail gate. Device visual viewport and page layout viewport are reported separately.",
       "Navigation visibility is evaluated against the actual visual viewport, not assumptions about document or layout dimensions.",
       "The site's original viewport declaration is recorded, then normalized only in the isolated browser when necessary.",
+      "The complete header interactive and SVG/pseudo-element structure is inventoried before menu-control eligibility filtering; browser APIs do not expose all registered listeners.",
+      "Chevron decoration is associated with its owning destination link or independent button; a chevron alone is not evidence of a menu toggle.",
       "A genuine responsive mobile-menu toggle must be discovered; desktop horizontal navigation is never an acceptable fallback.",
       "The mobile menu must open through a touch tap with observable expansion evidence before submenu discovery begins.",
       "Desktop dropdowns are supporting evidence only and cannot establish mobile navigation behavior.",
@@ -404,6 +467,7 @@ async def run(args) -> dict:
           "viewport_meta":metrics["meta"],"verification":validate_viewport(actual,device_viewport)}
         await page.evaluate("() => window.scrollTo({top:0,left:0,behavior:'instant'})")
         before=await page_snapshot(page)
+        report["header_structure"]=await inspect_header_interactive_structure(page)
         await page.screenshot(path=str(outdir/"mobile_navigation_collapsed.png"),full_page=False,animations="disabled")
         candidates=await discover_main_menu_candidates(page)
         report["responsive_mobile_layout"]={"status":"mobile_menu_toggle_found" if candidates else "not_verified",
