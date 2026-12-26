@@ -135,6 +135,30 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
                str(panel.get("id") or ""))
         unique_states.setdefault(key, item)
     expanded_states = list(unique_states.values())
+    crosscheck = mobile_interaction.get("ocr_dom_crosscheck") or {}
+    ocr_records = {x.get("screenshot"): x for x in (crosscheck.get("screenshots") or [])
+                   if isinstance(x, dict) and x.get("screenshot")}
+    capture_fingerprint = mobile_interaction.get("capture_fingerprint")
+    crosscheck_bound = bool(capture_fingerprint and crosscheck.get("capture_fingerprint") == capture_fingerprint)
+    reconciled_states = []
+    ocr_rejected_state_count = 0
+    for item in expanded_states:
+        ocr = ocr_records.get(item.get("screenshot")) or {}
+        ocr_matches = (crosscheck_bound and ocr.get("status") == "matching"
+                       and ocr.get("parent_path") == (item.get("parent_path") or []))
+        if ocr_matches:
+            item = dict(item)
+            item["panel_ocr_reconciliation"] = {
+                "status": "reconciled", "screenshot": item.get("screenshot"),
+                "matching_label_count": ocr.get("matching_label_count"),
+                "dom_only_label_count": ocr.get("dom_only_label_count"),
+                "ocr_word_count": ocr.get("ocr_word_count"),
+                "ocr_mean_confidence": ocr.get("ocr_mean_confidence"),
+            }
+            reconciled_states.append(item)
+        else:
+            ocr_rejected_state_count += 1
+    expanded_states = reconciled_states
     nested_states = [x for x in expanded_states if int(x.get("depth") or 0) >= 2]
     touch_method = mobile_interaction.get("activation_method") == "playwright_touchscreen_tap"
     nested_interaction = {
@@ -148,6 +172,7 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
         "navigation_depth": mobile_interaction.get("navigation_depth"),
         "expanded_disclosure_count": len(expanded_states),
         "rejected_unverified_expanded_state_count": rejected_expanded_count,
+        "rejected_unreconciled_panel_ocr_count": ocr_rejected_state_count,
         "verified_nested_paths": [
             {"label": x.get("label"), "depth": x.get("depth"),
              "parent_path": x.get("parent_path") or [],
@@ -156,6 +181,7 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
              "panel_dom_labels": ((x.get("controlled_panel") or {}).get("labels") or [])[:40],
              "visible_navigation_labels": (x.get("visible_navigation_labels") or [])[:40],
              "expansion_evidence": x.get("expansion_evidence") or {},
+             "panel_ocr_reconciliation": x.get("panel_ocr_reconciliation") or {},
              "touch_target_geometry": x.get("touch_target_geometry") or {},
              "screenshot": x.get("screenshot")}
             for x in nested_states[:20]
