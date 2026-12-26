@@ -208,6 +208,19 @@ def reconcile_panel_evidence(expected_probe: str, actual_probe: str | None, boun
             "parent_ocr_dom_comparison":parent_comparison}
 
 
+def visible_capture_bounds(panel: dict, viewport: dict) -> dict | None:
+    """Return the panel's visible viewport intersection in CSS pixels."""
+    try:
+        left=max(float(panel["x"]),float(viewport.get("x",0)))
+        top=max(float(panel["y"]),float(viewport.get("y",0)))
+        right=min(float(panel["x"])+float(panel["width"]),float(viewport.get("x",0))+float(viewport["width"]))
+        bottom=min(float(panel["y"])+float(panel["height"]),float(viewport.get("y",0))+float(viewport["height"]))
+    except (KeyError,TypeError,ValueError):
+        return None
+    if right<=left or bottom<=top:return None
+    return {"x":left,"y":top,"width":right-left,"height":bottom-top}
+
+
 def validate_panel_capture_stability(before: dict, after: dict, tolerance: float = 2.0) -> dict:
     """Ensure screenshot capture did not collapse or replace the target panel."""
     same_probe=bool(before.get("probe") and before.get("probe")==after.get("probe"))
@@ -453,17 +466,22 @@ async def run(args) -> dict:
                 panel_box=await panel_locator.bounding_box()
                 if not panel_box or panel_box["width"]<=0 or panel_box["height"]<=0:
                   raise RuntimeError("expected submenu panel has no measurable bounds")
-                # Capture the measured child-panel rectangle directly. Unlike
-                # locator.screenshot(), page.screenshot(clip=...) does not scroll
-                # the target into view or move the pointer off the hover trigger.
-                await page.screenshot(path=str(shot),clip=panel_box,full_page=False,
+                visual_viewport=await page.evaluate("""() => ({x:window.visualViewport?.offsetLeft||0,
+                  y:window.visualViewport?.offsetTop||0,width:window.visualViewport?.width||innerWidth,
+                  height:window.visualViewport?.height||innerHeight})""")
+                capture_box=visible_capture_bounds(panel_box,visual_viewport)
+                if not capture_box:
+                  raise RuntimeError("expected submenu panel has no visible viewport intersection")
+                # Capture the exact visible intersection of the child panel.
+                # Off-viewport portions are not fabricated or silently resized.
+                await page.screenshot(path=str(shot),clip=capture_box,full_page=False,
                   animations="disabled",timeout=2500)
                 with Image.open(shot) as captured:
                   screenshot_size=captured.size
                 post_capture_panel=await panel_snapshot(page,c["probe"],c["panel_probe"])
                 capture_stability=validate_panel_capture_stability(pa,post_capture_panel)
                 ocr=ocr_menu_region(shot,{"x":0,"y":0,"width":screenshot_size[0],"height":screenshot_size[1]})
-                reconciliation=reconcile_panel_evidence(c["panel_probe"],pa.get("probe"),panel_box,
+                reconciliation=reconcile_panel_evidence(c["panel_probe"],pa.get("probe"),capture_box,
                   screenshot_size,ocr,pa["labels"],c.get("parent_panel_labels",[]),pa.get("association_verified",False))
                 if not capture_stability["stable"]:
                   reconciliation.update(status="inconclusive",reason=capture_stability["reason"],
@@ -473,6 +491,7 @@ async def run(args) -> dict:
                 state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,
                   screenshot_capture_method="viewport_clip_without_locator_scroll",
                   screenshot_target_probe=c["panel_probe"],screenshot_panel_bounds=panel_box,
+                  screenshot_visible_capture_bounds=capture_box,visual_viewport=visual_viewport,
                   screenshot_dimensions={"width":screenshot_size[0],"height":screenshot_size[1]},
                   post_capture_panel_visible=post_capture_panel.get("visible",False),
                   capture_stability=capture_stability,
