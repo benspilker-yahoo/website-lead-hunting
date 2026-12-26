@@ -1,7 +1,4 @@
-Target business: Creative Stone and Woodwork
-Target URL: https://www.creativestoneandwoodwork.com/
-Inspection: independent read-only responsive visual capture
-Viewports: desktop 1440x1000; tablet 768x1024; mobile 390x844
-Pages: home; services; portfolio; free-estimate
-Purpose: visual evidence only; no score changes; no form submissions
-Request ID: creative-stone-visual-inspection-2026-12-25-03
+Assessment-aligned mobile viewport profile verification
+Commit: d0136c30aa669ac551b0ea26498c1fbcb02ff5b9
+Inspection script: e7a41fee247146867d374580347b5721df1b543d
+Timestamp: 2026-12-26T03:10:00Z
