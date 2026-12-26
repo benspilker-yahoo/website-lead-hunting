@@ -18,6 +18,11 @@ on:
         default: "4"
         type: choice
         options: ["2","3","4","5"]
+  push:
+    branches:
+      - duckai-chatgpt
+    paths:
+      - ".github/workflows/nested-navigation-diagnostic-trigger.json"
 permissions:
   contents: read
 concurrency:
@@ -44,11 +49,28 @@ jobs:
         run: |
           python -m py_compile tools/mobile_navigation_interaction_capture.py tools/nested_navigation_diagnostic.py
           PYTHONPATH=tools python -m unittest discover -s tests -p 'test_nested_navigation_diagnostic.py'
+      - name: Resolve diagnostic inputs
+        id: diagnostic-inputs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_URL: ${{ inputs.url }}
+          DISPATCH_MAX_CANDIDATES: ${{ inputs.max_candidates }}
+          DISPATCH_MAX_DEPTH: ${{ inputs.max_depth }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            echo "url=$(python -c 'import json; print(json.load(open(".github/workflows/nested-navigation-diagnostic-trigger.json"))["url"])')" >> "$GITHUB_OUTPUT"
+            echo "max_candidates=$(python -c 'import json; print(json.load(open(".github/workflows/nested-navigation-diagnostic-trigger.json")).get("max_candidates", 12))')" >> "$GITHUB_OUTPUT"
+            echo "max_depth=$(python -c 'import json; print(json.load(open(".github/workflows/nested-navigation-diagnostic-trigger.json")).get("max_depth", 4))')" >> "$GITHUB_OUTPUT"
+          else
+            echo "url=$DISPATCH_URL" >> "$GITHUB_OUTPUT"
+            echo "max_candidates=${DISPATCH_MAX_CANDIDATES:-12}" >> "$GITHUB_OUTPUT"
+            echo "max_depth=${DISPATCH_MAX_DEPTH:-4}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Run isolated nested-navigation diagnostic
         env:
-          TARGET_URL: ${{ inputs.url }}
-          MAX_CANDIDATES: ${{ inputs.max_candidates }}
-          MAX_DEPTH: ${{ inputs.max_depth }}
+          TARGET_URL: ${{ steps.diagnostic-inputs.outputs.url }}
+          MAX_CANDIDATES: ${{ steps.diagnostic-inputs.outputs.max_candidates }}
+          MAX_DEPTH: ${{ steps.diagnostic-inputs.outputs.max_depth }}
         run: |
           python tools/nested_navigation_diagnostic.py \
             --url "$TARGET_URL" \
