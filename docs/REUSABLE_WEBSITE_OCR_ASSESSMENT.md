@@ -207,3 +207,14 @@ The interaction factor receives a dedicated NIM assessment object. The runner pr
 The NIM severity assessment is still constrained to the existing interaction severity labels and pinned v25 scoring contract. The new evidence path does not change v25 weights, severity points, or score bands. A timeout alone cannot increase severity, and a small tested sample cannot establish that every untested control works.
 
 The Creative Stone rerun remains a single-site validation with three baseline replicates and the existing conditional-retry rule. The nine-site cohort remains paused until the artifacts show successful per-request bridge delivery, reconciled image asset IDs/eligibility, and the three-way interaction outcome classification in every replicate.
+
+
+## Navigation quality evidence (DOM + OCR)
+
+The reusable assessment now emits `navigation-quality-evidence.json` and includes the same structured evidence in the text-only NIM packet. It compares desktop and mobile navigation using the complete DOM menu tree (including hidden descendants already present in the document), menu-item nesting depth, disclosure semantics, menu bounds/viewport area, touch-control dimensions, computed menu styling, and OCR from the header/navigation crop.
+
+The collector attempts to open at most one explicitly identified navigation disclosure per viewport: only a button inside a navigation/header with `aria-expanded=false` and `aria-controls` is eligible. It records the expanded DOM tree and attempts to restore the original state. Links, forms, and ambiguous controls are not activated. A missing or inconclusive expansion test remains unknown; the collector does not infer that a dynamic menu is flat when its expanded state was not observable.
+
+The diagnostic reports nested menu depth and item counts, menu density, disclosure controls, OCR labels, and descriptive legacy-style candidates (for example gradients, image-based controls, shadows, bevel-like borders, uppercase labels, and repeated full-width items). These are evidence signals, not a dated-design classifier. A single submenu, a preferred color, uppercase text, one shadow, or minimal styling is not automatically poor UX or proof of an old design. NIM is instructed to assess the combination and explain visitor impact, not simply count style choices.
+
+This is a diagnostic evidence addition only. It does not add a scored factor, modify cue-to-factor mapping, change the pinned v25 evaluator, or create automatic points/deductions. Supported issues may inform existing `layout_mobile`, `readability`, or `design_freshness` cues only under their existing evidence and severity rules. The same underlying issue must not be double-counted.
