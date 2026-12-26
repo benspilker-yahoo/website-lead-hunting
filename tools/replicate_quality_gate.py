@@ -52,7 +52,7 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
     """
     retry_evidence_available = retry_evidence_available or {}
     baseline, replaced_replicates, replacement_used = _select_complete_baseline(replicates, baseline_count)
-    retry_items = [item for item in replicates if item not in baseline] if retry_attempted else []
+    retry_items = [item for item in list(replicates[baseline_count:]) if item not in baseline] if retry_attempted else []
     prior_retry_focus = set((retry_items[0].get("retry_focus_factors") or [])) if retry_items else set()
     names = sorted({name for item in baseline for name in _factor_map(item)})
     diagnostics = {}
@@ -137,7 +137,7 @@ def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factor
     """
     retry_focus = set(retry_focus_factors or [])
     baseline, replaced_replicates, replacement_used = _select_complete_baseline(replicates, baseline_count)
-    retry_items = [item for item in replicates if item not in baseline]
+    retry_items = [item for item in list(replicates[baseline_count:]) if item not in baseline]
     names = sorted({name for item in replicates for name in _factor_map(item)})
     factors = {}
     means = {}
