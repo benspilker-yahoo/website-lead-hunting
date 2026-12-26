@@ -1127,7 +1127,14 @@ async def capture_site(url: str, output: Path) -> dict:
         observation["verified_nested_paths"] = [
             item for item in reconciled_paths if int(item.get("depth") or 0) >= 2
         ]
-        observation["panel_ocr_reconciled"] = len(reconciled_paths) == len(replicate_states)
+        observation["inconclusive_state_count"] = sum(
+            1 for state in navigation_audit.get("submenu_states") or []
+            if state.get("replicate_id") == replicate_id and state.get("status") == "inconclusive"
+        )
+        observation["panel_ocr_reconciled"] = (
+            len(reconciled_paths) == len(replicate_states)
+            and observation["inconclusive_state_count"] == 0
+        )
     (output / "mobile-navigation-interaction.json").write_text(
         json.dumps(navigation_audit,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
     phase1_profiles = [
