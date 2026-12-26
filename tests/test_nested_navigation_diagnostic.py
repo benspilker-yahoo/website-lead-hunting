@@ -1,6 +1,6 @@
 import unittest
 from nested_navigation_diagnostic import (
-    compare_ocr_dom, classify_observation, validate_viewport, classify_main_menu_attempt,
+    compare_ocr_dom, classify_observation, reconcile_panel_evidence, validate_viewport, classify_main_menu_attempt,
 )
 
 class ViewportCompatibilityTests(unittest.TestCase):
@@ -40,6 +40,36 @@ class NavigationOcrDomComparisonTests(unittest.TestCase):
         self.assertIn("unexpected",result["ocr_only_tokens"])
     def test_empty_evidence_is_inconclusive(self):
         self.assertEqual(compare_ocr_dom({"words":[]},[])["status"],"inconclusive")
+
+class ScreenshotPanelReconciliationTests(unittest.TestCase):
+    def test_matching_panel_identity_and_dimensions_reconcile(self):
+        result=reconcile_panel_evidence("panel-pavers","panel-pavers",
+            {"width":120,"height":80},(120,80),
+            {"words":[{"text":"Pavers"}]},["Pavers"])
+        self.assertEqual(result["status"],"reconciled")
+        self.assertTrue(result["identity_matches"])
+        self.assertTrue(result["bounds_match"])
+
+    def test_parent_panel_screenshot_cannot_verify_child_panel_dom(self):
+        result=reconcile_panel_evidence("panel-pavers","panel-services",
+            {"width":120,"height":80},(120,80),
+            {"words":[{"text":"Services"}]},["Pavers"])
+        self.assertEqual(result["status"],"inconclusive")
+        self.assertFalse(result["identity_matches"])
+
+    def test_screenshot_bounds_must_match_panel(self):
+        result=reconcile_panel_evidence("panel-pavers","panel-pavers",
+            {"width":120,"height":80},(240,160),
+            {"words":[{"text":"Pavers"}]},["Pavers"])
+        self.assertEqual(result["status"],"inconclusive")
+        self.assertFalse(result["bounds_match"])
+
+    def test_ocr_must_match_at_least_one_dom_label(self):
+        result=reconcile_panel_evidence("panel-pavers","panel-pavers",
+            {"width":120,"height":80},(120,80),
+            {"words":[{"text":"Services"}]},["Pavers"])
+        self.assertEqual(result["status"],"inconclusive")
+
 
 class SubmenuEvidenceTests(unittest.TestCase):
     def setUp(self):
