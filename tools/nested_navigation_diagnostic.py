@@ -123,6 +123,24 @@ async def panel_snapshot(page, probe: str) -> dict:
           panel.tagName+':'+(panel.className?.baseVal||panel.className||'')};
     }""",probe)
 
+def classify_observation(before_url: str, after_url: str, before_root: str, after_root: str,
+                         before_panel: dict, after_panel: dict, seen_panels: set[str]) -> dict:
+    if after_url != before_url:
+        return {"status":"rejected_navigation","reason":"URL changed after click; treated as ordinary navigation."}
+    if after_root != before_root:
+        return {"status":"inconclusive","reason":"Navigation root changed; cannot attribute expansion."}
+    if not after_panel.get("related"):
+        return {"status":"inconclusive","reason":"Clicked control no longer resolves to its associated panel."}
+    newly_visible=sorted(set(after_panel.get("labels",[]))-set(before_panel.get("labels",[])))
+    if not before_panel.get("visible") and after_panel.get("visible") and newly_visible:
+        key=after_panel.get("key") or ""
+        if key in seen_panels:
+            return {"status":"duplicate_panel_observation","reason":"This controlled submenu panel was already recorded."}
+        seen_panels.add(key)
+        return {"status":"expanded","newly_visible_panel_labels":newly_visible}
+    return {"status":"inconclusive","reason":"No newly visible labels inside the associated submenu panel."}
+
+
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
     report={"schema_version":"nested-navigation-diagnostic-v2","diagnostic_only":True,
@@ -165,31 +183,18 @@ async def run(args) -> dict:
             try:
               await loc.click(timeout=2200);await page.wait_for_timeout(250)
               after=await nav_snapshot(page);panel_after=await panel_snapshot(page,c["probe"])
-              if after.get("url")!=before.get("url"):
-                state.update(status="rejected_navigation",reason="URL changed after click; treated as ordinary navigation.")
-              elif after.get("root")!=before.get("root"):
-                state.update(status="inconclusive",reason="Navigation root changed; cannot attribute expansion.")
-              elif not panel_after.get("related"):
-                state.update(status="inconclusive",reason="Clicked control no longer resolves to its associated panel.")
-              else:
-                newly_visible=sorted(set(panel_after.get("labels",[]))-set(panel_before.get("labels",[])))
-                panel_key=panel_after.get("key") or c["panel_key"]
-                if not panel_before.get("visible") and panel_after.get("visible") and newly_visible:
-                  if panel_key in seen_panels:
-                    state.update(status="duplicate_panel_observation",reason="This controlled submenu panel was already recorded.")
-                  else:
-                    seen_panels.add(panel_key)
-                    safe=re.sub(r"[^a-zA-Z0-9_-]+","_",c["label"])[:30] or "submenu"
-                    shot=outdir/f"submenu_{depth}_{tested}_{safe}.png"
-                    await page.screenshot(path=str(shot),full_page=False,animations="disabled")
-                    bounds=panel_after.get("bounds") or after.get("bounds")
-                    ocr=ocr_menu_region(shot,bounds)
-                    state.update(status="expanded",newly_visible_panel_labels=newly_visible,
-                      panel_visible_labels=panel_after["labels"],screenshot=shot.name,ocr=ocr,
-                      ocr_dom_comparison=compare_ocr_dom(ocr,panel_after["labels"]))
-                    await inspect(depth+1,parent_path+[c["label"]])
-                else:
-                  state.update(status="inconclusive",reason="No newly visible labels inside the associated submenu panel.")
+              decision=classify_observation(before.get("url"),after.get("url"),before.get("root"),
+                after.get("root"),panel_before,panel_after,seen_panels)
+              state.update(decision)
+              if decision["status"]=="expanded":
+                safe=re.sub(r"[^a-zA-Z0-9_-]+","_",c["label"])[:30] or "submenu"
+                shot=outdir/f"submenu_{depth}_{tested}_{safe}.png"
+                await page.screenshot(path=str(shot),full_page=False,animations="disabled")
+                bounds=panel_after.get("bounds") or after.get("bounds")
+                ocr=ocr_menu_region(shot,bounds)
+                state.update(panel_visible_labels=panel_after["labels"],screenshot=shot.name,ocr=ocr,
+                  ocr_dom_comparison=compare_ocr_dom(ocr,panel_after["labels"]))
+                await inspect(depth+1,parent_path+[c["label"]])
             except Exception as exc:
               state.update(status="inconclusive",reason="interaction_error:"+type(exc).__name__)
             report["submenu_states"].append(state)
