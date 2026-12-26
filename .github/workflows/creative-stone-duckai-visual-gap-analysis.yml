@@ -46,7 +46,7 @@ jobs:
               paths.extend(commit.get("removed", []))
           should_run = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" or ".github/creative-stone-duckai-gap-analysis-trigger" in paths
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write("run_analysis=" + str(should_run).lower() + "\\n")
+              output.write("run_analysis=" + str(should_run).lower() + "\n")
           print("DuckAI visual gap analysis requested:", should_run)
           PY
 
