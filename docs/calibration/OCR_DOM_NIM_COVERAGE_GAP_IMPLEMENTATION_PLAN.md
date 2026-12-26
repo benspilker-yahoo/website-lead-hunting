@@ -2,7 +2,7 @@
 
 **Repository:** `benspilker-yahoo/website-lead-hunting`  
 **Branch:** `duckai-chatgpt`  
-**Status:** Implementation plan only — no detector, prompt, evidence schema, or active scoring behavior is changed by this document.  
+**Status:** In progress — nested-navigation touch evidence is now wired into the reusable OCR/DOM/NIM packet; remaining coverage gaps below are still planned. The active scorer and score arithmetic remain unchanged.  
 **Purpose:** Close the evidence-collection and interpretation gaps in the existing OCR/DOM/NIM assessment without duplicating collectors, introducing new scored factors, or silently changing the active scoring contract.
 
 ## 1. Governing rules
@@ -74,13 +74,16 @@
 **Coverage:** Structural detection exists; impact determination and the approved additive scoring path are not fully integrated into the active pipeline.
 
 - **Existing collector/module:** `navigation_quality_evidence.py` consuming `navigation_inventory`, `navigation_inventory_collapsed`, `navigation_inventory_expanded`, `menu_expansion_test`, and header OCR from `nim_text_evidence_adapter.py`.
+- **Reusable capture integration now implemented:** the existing twelve-view capture session runs the mobile navigation interaction probe after scored screenshots are saved. The probe uses Playwright touchscreen taps, captures collapsed/expanded/nested states, and binds screenshots/OCR cross-checks to the capture fingerprint. The reusable runner passes that manifest evidence into the OCR/DOM adapter; the navigation-quality collector adds verified parent paths and touch-expansion status to the text-only NIM packet and final report.
+- **Verification boundary:** a nested path is touch-verified only when the same-session probe reports touchscreen-tap activation and a positive expansion transition for a depth-two-or-greater disclosure. DOM-only hidden descendants, failed taps, ambiguous controls, and unreconciled screenshots remain inconclusive. Screenshots remain local; NIM receives only OCR/DOM text and structured evidence.
+
 - **Additional DOM/OCR measurements required:**
   - Preserve full parent-child menu path for every item, not just depth counts.
   - Record which ancestor disclosure must be opened to reach each destination, number of required actions, menu visibility/scrolling, menu bounds relative to viewport, and whether labels/destinations are obscured or ambiguous.
   - Record expansion state before and after the reversible disclosure test, restoration success, and any failed/inaccessible disclosure.
   - Compare DOM labels and hierarchy with header OCR to identify visually ambiguous or missing labels.
 - **What NIM must evaluate:** A submenu alone is not a defect. Determine whether multiple levels create meaningful extra navigation effort, obscure destinations, cause accidental interaction, or make the menu difficult to understand. State the specific path and user impact. Do not treat depth as proof.
-- **Independent verification:** Human review of the captured mobile menu and exact path; reproduce the extra steps; confirm that the menu is not merely a conventional single-level submenu. Confirm collector restored the original state.
+- **Independent verification:** The collector records the exact parent path and same-session touch expansion; OCR reconciliation is retained with the capture fingerprint. Human review should still confirm the extra steps are genuinely unnecessary and not merely a conventional, clearly labeled submenu. Confirm collector restoration status.
 - **Existing factor:** `layout_mobile`. The separately proposed `fixed-factors-v25-nav5` rule is a five-point deduction only for confirmed nested mobile navigation with meaningful impact, subject to factor ceiling and root-cause deduplication. It is **not active in the current scorer** and must not be applied until separately approved and integrated.
 - **Regression tests / evidence:**
   - Positive: a mobile destination is buried behind multiple levels and requires materially unnecessary navigation effort.
