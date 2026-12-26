@@ -5,6 +5,7 @@ on:
     branches: [duckai-chatgpt]
     paths:
       - .github/workflows/phase1-layout-diagnostics.yml
+      - .github/phase1-layout-diagnostics-trigger
       - tools/nim_text_evidence_adapter.py
       - tools/phase1_capture_diagnostics.py
       - tools/mobile_navigation_interaction_capture.py
