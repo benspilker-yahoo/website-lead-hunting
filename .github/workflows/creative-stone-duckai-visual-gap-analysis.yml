@@ -56,6 +56,13 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m playwright install chromium
 
+      - name: Validate DuckAI orchestration and evaluator Python syntax
+        run: |
+          python -m py_compile \
+            tools/duckai_file_playwright_anonymous_ci.py \
+            tools/run_duckai_four_conversations.py \
+            tools/creative_stone_duckai_gap_analysis.py
+
       - name: Prepare actual desktop and mobile screenshot set
         run: |
           python tools/creative_stone_duckai_gap_analysis.py prepare \
