@@ -14,8 +14,8 @@ PAGES = ("Home", "Services", "Portfolio", "Estimate")
 VIEWPORTS = ("desktop_1440", "mobile_390")
 CAPTURES = ("viewport", "full")
 FACTORS = (
-    "Hero imagery", "Image quality", "Design freshness", "Readability",
-    "Layout and mobile use", "Broken images", "Interactions",
+    "Design freshness", "Readability", "Layout and mobile use",
+    "Hero imagery", "Image quality", "Broken images", "Interactions",
 )
 FORMAL = {
     "Hero imagery": {"severity": "none", "deduction_points": 0},
