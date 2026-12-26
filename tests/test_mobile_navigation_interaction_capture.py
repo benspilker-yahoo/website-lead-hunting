@@ -60,6 +60,8 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("navigation_audit[\"capture_fingerprint\"] = capture_fingerprint", adapter)
         self.assertIn("navigation_screenshots", adapter)
         self.assertIn('"mobile_navigation_interaction":navigation_audit', adapter)
+        self.assertIn('snapshot["capture_fingerprint"] = capture_fingerprint', adapter)
+        self.assertIn('"same_session_as_mobile_navigation_interaction": True', adapter)
         self.assertIn("tools/mobile_navigation_interaction_capture.py", workflow)
         self.assertIn("tests/test_mobile_navigation_interaction_capture.py", workflow)
         source = (root / "tools/mobile_navigation_interaction_capture.py").read_text(encoding="utf-8")
