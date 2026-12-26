@@ -263,7 +263,7 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
           aria_expanded:el.getAttribute('aria-expanded'),aria_haspopup:el.getAttribute('aria-haspopup'),
           aria_controls:el.getAttribute('aria-controls'),visible:visible(el)}));
         const styleSignals={
-          gradient_item_count:menuItems.filter(x=>/gradient\\(/i.test(x.background_image||'')).length,
+          gradient_item_count:menuItems.filter(x=>/gradient\(/i.test(x.background_image||'')).length,
           image_control_count:menuItems.filter(x=>/url\\(/i.test(x.background_image||'')||x.image_child_count>0).length,
           shadow_item_count:menuItems.filter(x=>x.box_shadow&&x.box_shadow!=='none').length,
           beveled_border_count:menuItems.filter(x=>/outset|ridge|groove/i.test(x.border||'')).length,
