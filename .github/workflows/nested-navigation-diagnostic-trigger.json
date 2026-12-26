@@ -1,5 +1,6 @@
 {
   "url": "https://www.creativestoneandwoodwork.com/",
   "max_candidates": 12,
-  "max_depth": 4
+  "max_depth": 4,
+  "request": "panel-scoped-evidence-v2"
 }
