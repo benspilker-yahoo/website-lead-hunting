@@ -50,6 +50,9 @@ def test_phase1_breakpoint_positive_overflow_is_measured_at_valid_mobile_width()
         assert result["viewport_metadata"]["valid"] is True
         assert result["breakpoint"]["hasHorizontalOverflow"] is True
         assert result["breakpoint"]["horizontalOverflowPx"] >= 500
+        # Chromium may expand window.innerWidth to the overflowing content width;
+        # CSS layout clientWidth and visualViewport remain the correct profile checks.
+        assert result["viewport_metadata"]["windowInnerWidthMatches"] is False
         assert result["diagnostic_only"] is True
         assert result["scoring_eligibility"] == "diagnostic_only"
         context.close()
