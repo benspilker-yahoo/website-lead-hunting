@@ -146,3 +146,156 @@ def score_with_v25_contract(replicate: dict, audit: dict, normalize_and_score) -
         "evidence_coverage": coverage,
         "v25_result": clean_v25_result,
     }
+
+
+NAVIGATION_AMENDMENT_VERSION = "fixed-factors-v25-nav5"
+NESTED_MOBILE_NAVIGATION_POINTS = 5
+LAYOUT_MOBILE_FACTOR_CAP = 50
+
+
+def assess_nested_mobile_navigation(audit: dict | None) -> dict:
+    """Require touch proof, independent corroboration, human impact review, and deduplication."""
+    audit = audit if isinstance(audit, dict) else {}
+    navigation = audit.get("navigation_quality_evidence") or {}
+    nested = navigation.get("mobile_nested_navigation") or {}
+    interaction = nested.get("interaction_verification") or {}
+    consistency = interaction.get("replicate_consistency") or {}
+    review = audit.get("nested_mobile_navigation_assessment") or {}
+
+    try:
+        depth = int(nested.get("maximum_depth") or 0)
+        nested_items = int(nested.get("nested_menu_item_count") or 0)
+        independent_fingerprints = int(consistency.get("independent_capture_fingerprints") or 0)
+    except (TypeError, ValueError):
+        depth, nested_items, independent_fingerprints = 0, 0, 0
+
+    evidence = review.get("independent_evidence") or []
+    evidence_types = {
+        str(item.get("type") or "").strip().casefold()
+        for item in evidence if isinstance(item, dict)
+    }
+    run_ids = {
+        str(item.get("run_id") or "").strip()
+        for item in evidence if isinstance(item, dict) and str(item.get("run_id") or "").strip()
+    }
+    evidence_refs = [
+        str(item.get("ref") or "").strip()
+        for item in evidence if isinstance(item, dict) and str(item.get("ref") or "").strip()
+    ]
+    required_types = {
+        "touch_interaction", "panel_ocr_dom_reconciliation", "human_visual_confirmation"
+    }
+    issue_id = str(review.get("issue_id") or "").strip()
+    impact = str(review.get("impact_evidence") or "").strip()
+    dedup = review.get("deduplication_review") or {}
+
+    checks = {
+        "dom_nested_path": (
+            str(nested.get("state") or "").casefold() == "yes"
+            and depth >= 2 and nested_items > 0
+        ),
+        "same_session_touch_expansion": (
+            str(interaction.get("status") or "").casefold() == "verified"
+            and interaction.get("activation_method") == "playwright_touchscreen_tap"
+            and interaction.get("touch_activation_verified") is True
+            and interaction.get("nested_expansion_verified") is True
+            and bool(interaction.get("verified_nested_paths"))
+        ),
+        "independent_replicate_consistency": (
+            str(consistency.get("status") or "").casefold() == "consistent"
+            and independent_fingerprints >= 3
+        ),
+        "independent_evidence_channels": required_types.issubset(evidence_types)
+            and len(run_ids) >= 2 and len(evidence_refs) >= 3,
+        "human_impact_review": (
+            str(review.get("status") or "").casefold() == "confirmed"
+            and str(review.get("reviewer_type") or "").casefold() == "human"
+            and bool(issue_id) and len(impact) >= 40
+            and review.get("additional_navigation_effort_confirmed") is True
+        ),
+        "root_cause_deduplication": (
+            review.get("distinct_root_cause") is True
+            and review.get("not_viewport_scaling_only") is True
+            and review.get("not_same_as_touch_target_defect") is True
+            and str(dedup.get("status") or "").casefold() == "passed"
+            and bool(dedup.get("existing_layout_issue_id"))
+            and bool(dedup.get("nested_navigation_issue_id"))
+            and dedup.get("same_root_cause") is False
+        ),
+    }
+    confirmed = all(checks.values())
+    return {
+        "confirmed": confirmed,
+        "points": NESTED_MOBILE_NAVIGATION_POINTS if confirmed else 0,
+        "issue_id": issue_id or None,
+        "maximum_depth": depth,
+        "nested_menu_item_count": nested_items,
+        "evidence_refs": evidence_refs,
+        "checks": checks,
+        "reason": (
+            "All independent touch, OCR/DOM, human-impact, and root-cause checks passed."
+            if confirmed else "Nested-navigation deduction withheld; one or more independent evidence or deduplication checks failed."
+        ),
+        "deduplication": "At most one five-point contribution per issue_id; viewport scaling and touch-target sizing must be independently identified root causes.",
+    }
+
+
+def score_with_v25_nav5_contract(replicate: dict, audit: dict, normalize_and_score) -> dict:
+    """Apply the separately versioned five-point nested-navigation amendment over pinned v25."""
+    result = score_with_v25_contract(replicate, audit, normalize_and_score)
+    result["scoring_contract"] = NAVIGATION_AMENDMENT_VERSION
+    result["nested_mobile_navigation_points"] = 0
+    result["nested_mobile_navigation"] = assess_nested_mobile_navigation(audit)
+    if result.get("score") is None or not result.get("factor_points"):
+        return result
+
+    assessment = result["nested_mobile_navigation"]
+    if not assessment.get("confirmed"):
+        return result
+
+    factor_points = dict(result.get("factor_points") or {})
+    current_layout_points = int(factor_points.get("layout_mobile", 0) or 0)
+    addition = min(
+        NESTED_MOBILE_NAVIGATION_POINTS,
+        max(0, LAYOUT_MOBILE_FACTOR_CAP - current_layout_points),
+    )
+    if addition <= 0:
+        return result
+
+    base_score = int(result["score"])
+    base_verdict = str(result.get("verdict") or (
+        "high" if base_score >= 75 else "medium" if base_score >= 50 else "pass"
+    )).casefold()
+    factor_points["layout_mobile"] = current_layout_points + addition
+    score = min(100, base_score + addition)
+    score_verdict = "high" if score >= 75 else "medium" if score >= 50 else "pass"
+    rank = {"pass": 0, "medium": 1, "high": 2}
+    qualification_verdict = (
+        base_verdict if base_verdict in rank and rank[base_verdict] < rank[score_verdict]
+        else score_verdict
+    )
+    contributions = list(result.get("score_contributions") or [])
+    contributions.append({
+        "cue": "nested_mobile_navigation",
+        "source": "independent_touch_ocr_dom_human_review",
+        "severity": "moderate",
+        "state": "confirmed_defect",
+        "issue_id": assessment.get("issue_id"),
+        "evidence": "Independent mobile touch, panel OCR/DOM reconciliation, and human impact review confirm unnecessary nested navigation effort.",
+        "evidence_refs": assessment.get("evidence_refs"),
+        "points": addition,
+    })
+    result.update({
+        "score": score,
+        "verdict": qualification_verdict,
+        "score_verdict": score_verdict,
+        "qualification_verdict": qualification_verdict,
+        "promotion_review_required": qualification_verdict != score_verdict,
+        "factor_points": factor_points,
+        "score_contributions": contributions,
+        "nested_mobile_navigation_points": addition,
+        "base_v25_score": base_score,
+    })
+    result["v25_adjustments"] = dict(result.get("v25_adjustments") or {})
+    result["v25_adjustments"]["nested_mobile_navigation_points"] = addition
+    return result
