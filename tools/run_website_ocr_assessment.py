@@ -1053,9 +1053,7 @@ def main():
                             choice="not_visible"
                             note="Focused response did not provide the required named area and exact measurement for this modern-design cue."
                     if cue_id=="hero_business_relevance_mismatch" and choice=="no":
-                        captions=[str(item.get("caption") or "") for viewport in (hero_text_packet.get("images") or [])
-                                  for item in (viewport.get("captions_by_region") or [])]
-                        if not any(caption and caption.casefold() in note.casefold() for caption in captions):
+                        if not hero_imagery_evidence.has_quoted_caption_evidence(hero_text_packet,note):
                             choice="not_visible"
                             note="Focused response did not quote a specific available local hero caption to support the relevance decision."
                     cue_answers[cue_id]=choice
@@ -1347,6 +1345,8 @@ def main():
         "qualification_verdict":qualification_verdict,"promotion_review_required":bool(aggregate_scoring.get("promotion_review_required")),
         "nested_mobile_navigation":aggregate_scoring.get("nested_mobile_navigation") or {},
         "nested_mobile_navigation_points":aggregate_scoring.get("nested_mobile_navigation_points",0),
+        "nested_mobile_navigation_applied_points":aggregate_scoring.get("nested_mobile_navigation_applied_points",aggregate_scoring.get("nested_mobile_navigation_points",0)),
+        "nested_mobile_navigation_confirmed_points":aggregate_scoring.get("nested_mobile_navigation_confirmed_points",0),
         "mean_score":mean_score,
         "score_type":("fixed_factors_v25_nav5_with_critical_transport_override" if critical_transport_override.get("applied")
             else "fixed_factors_v25_nav5_scored_from_ocr_dom_evidence"),
@@ -1415,7 +1415,8 @@ def main():
         "- Image-model question agreement: **Not measurable; historical per-cue answers unavailable**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}",
         f"- Mobile nested navigation: **{(navigation_quality_evidence.get('mobile_nested_navigation') or {}).get('state','unknown')}** (max depth {(navigation_quality_evidence.get('mobile_nested_navigation') or {}).get('maximum_depth')})",
-        f"- Nested-navigation deduction: **{aggregate_scoring.get('nested_mobile_navigation_points',0)} points** within layout_mobile",
+        f"- Nested-navigation deduction applied to aggregate score: **{aggregate_scoring.get('nested_mobile_navigation_applied_points',aggregate_scoring.get('nested_mobile_navigation_points',0))} points** within layout_mobile",
+        f"- Nested-navigation review points confirmed: **{aggregate_scoring.get('nested_mobile_navigation_confirmed_points',0)} points** (confirmed evidence; not counted as applied when aggregate scoring is withheld)",
         f"- Nested-navigation review: **{(aggregate_scoring.get('nested_mobile_navigation') or {}).get('reason','not supplied')}**",
         f"- Evidence completeness: {quality_gate.get('evidence_completeness',{}).get('status','pending')}",
         f"- Required core factors: {quality_gate.get('evidence_completeness',{}).get('required_factor_count',len(REQUIRED_FACTORS))} required; {len(quality_gate.get('evidence_completeness',{}).get('assessed_required_factors',[]))} assessed; {len(quality_gate.get('evidence_completeness',{}).get('unresolved_factors',[]))} unresolved",
