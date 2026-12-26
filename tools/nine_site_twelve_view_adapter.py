@@ -1103,6 +1103,30 @@ async def capture_site(url: str, output: Path) -> dict:
     navigation_audit["ocr_dom_crosscheck"] = _crosscheck_mobile_navigation_ocr(
         navigation_audit, output, capture_fingerprint
     )
+    ocr_records = navigation_audit["ocr_dom_crosscheck"].get("screenshots") or []
+    for observation in navigation_audit.get("replicate_observations") or []:
+        replicate_id = observation.get("replicate_id")
+        replicate_states = [
+            state for state in navigation_audit.get("submenu_states") or []
+            if state.get("replicate_id") == replicate_id and state.get("status") == "expanded"
+        ]
+        reconciled_paths = []
+        for state in replicate_states:
+            ocr = next((record for record in ocr_records
+                        if record.get("replicate_id") == replicate_id
+                        and record.get("screenshot") == state.get("screenshot")
+                        and record.get("screenshot_directory") == state.get("screenshot_directory")), None)
+            if ocr and ocr.get("status") == "matching":
+                reconciled_paths.append({
+                    "label": state.get("label"),
+                    "parent_path": state.get("parent_path") or [],
+                    "depth": state.get("depth"),
+                    "controlled_panel_id": (state.get("controlled_panel") or {}).get("id"),
+                })
+        observation["verified_nested_paths"] = [
+            item for item in reconciled_paths if int(item.get("depth") or 0) >= 2
+        ]
+        observation["panel_ocr_reconciled"] = len(reconciled_paths) == len(replicate_states)
     (output / "mobile-navigation-interaction.json").write_text(
         json.dumps(navigation_audit,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
     phase1_profiles = [
