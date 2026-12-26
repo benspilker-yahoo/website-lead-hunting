@@ -83,7 +83,7 @@ def _summarize_viewport(inventory: list, viewport: dict) -> dict:
         "limits": "DOM inventory detects rendered and hidden menu descendants present in the document. Menus created only after interaction may be absent; CSS style cues are descriptive and do not independently establish a dated design."
     }
 
-def collect_navigation_quality_evidence(dom: dict, views: dict) -> dict:
+def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interaction: dict | None = None) -> dict:
     dom = dom or {}
     views = views or {}
     summaries = {}
@@ -102,6 +102,36 @@ def collect_navigation_quality_evidence(dom: dict, views: dict) -> dict:
     mobile = summaries["mobile"]
     desktop_ocr = _header_ocr(views.get("desktop_top") or {})
     mobile_ocr = _header_ocr(views.get("mobile_top") or {})
+    mobile_interaction = mobile_interaction if isinstance(mobile_interaction, dict) else {}
+    expanded_states = [x for x in (mobile_interaction.get("submenu_states") or [])
+                       if isinstance(x, dict) and x.get("status") == "expanded"]
+    nested_states = [x for x in expanded_states if int(x.get("depth") or 0) >= 2]
+    touch_method = mobile_interaction.get("activation_method") == "playwright_touchscreen_tap"
+    nested_interaction = {
+        "status": "verified" if nested_states and touch_method else
+                  "single_level_only" if expanded_states and touch_method else
+                  "inconclusive" if mobile_interaction else "not_available",
+        "activation_method": mobile_interaction.get("activation_method"),
+        "touch_activation_verified": bool(expanded_states and touch_method),
+        "nested_expansion_verified": bool(nested_states and touch_method),
+        "navigation_depth": mobile_interaction.get("navigation_depth"),
+        "expanded_disclosure_count": len(expanded_states),
+        "verified_nested_paths": [
+            {"label": x.get("label"), "depth": x.get("depth"),
+             "parent_path": x.get("parent_path") or [],
+             "visible_navigation_labels": (x.get("visible_navigation_labels") or [])[:40],
+             "screenshot": x.get("screenshot")}
+            for x in nested_states[:20]
+        ],
+        "ocr_dom_crosscheck": mobile_interaction.get("ocr_dom_crosscheck") or {},
+        "capture_fingerprint": mobile_interaction.get("capture_fingerprint"),
+        "capture_binding": mobile_interaction.get("capture_binding"),
+        "screenshots": (mobile_interaction.get("screenshots") or [])[:20],
+        "diagnostic_only": True,
+        "scoring_eligibility": "diagnostic_only",
+        "provider_prompt_inclusion": True,
+        "score_aggregation_inclusion": False,
+    }
     return {
         "schema_version": "navigation-quality-evidence-v1",
         "assessment_scope": "diagnostic_only_not_a_new_scored_factor",
@@ -110,6 +140,7 @@ def collect_navigation_quality_evidence(dom: dict, views: dict) -> dict:
             "state": mobile.get("has_nested_submenus", "unknown"),
             "maximum_depth": mobile.get("max_menu_depth"),
             "nested_menu_item_count": mobile.get("nested_menu_item_count", 0),
+            "interaction_verification": nested_interaction,
             "interpretation": (
                 "Nested mobile menu structure is present; assess depth, labeling, hierarchy, and visitor effort."
                 if mobile.get("has_nested_submenus") == "yes" else
@@ -121,5 +152,5 @@ def collect_navigation_quality_evidence(dom: dict, views: dict) -> dict:
         "ocr_crosscheck": {"desktop_header_navigation": desktop_ocr,
                            "mobile_header_navigation": mobile_ocr},
         "scoring_policy": "Navigation is diagnostic evidence mapped primarily to existing layout_mobile. A single clear submenu earns no deduction. A confirmed multi-level nested mobile menu that materially increases visitor effort is a distinct proposed nested_mobile_navigation defect with a 5-point additional deduction target within layout_mobile, additive to other independent mobile defects and subject to the existing factor cap. Require evidence of impact, not depth alone; do not double-count the same defect. Dated styling belongs to design_freshness only when multiple independent visual cues support it. This is proposed calibration guidance only until the pinned v25 scorer is explicitly updated and tested.",
-        "limits": "A single submenu is not automatically poor UX. Multiple levels, unclear category/destination hierarchy, excessive menu height/density, tiny controls, or difficult dismissal may create usability concerns. OCR confirms visible labels only; DOM establishes hierarchy and measured styles. Expansion is attempted only for an explicit aria-controls/aria-expanded navigation button and must be restored; untested or dynamically generated states remain unknown."
+        "limits": "A single submenu is not automatically poor UX. Multiple levels, unclear category/destination hierarchy, excessive menu height/density, tiny controls, or difficult dismissal may create usability concerns. OCR confirms visible labels only; DOM establishes hierarchy and measured styles. Touch-expanded states are accepted only when the same mobile capture session records Playwright touchscreen taps, a verified expansion transition, panel-specific screenshot/OCR reconciliation, and capture fingerprint binding. Failed, ambiguous, or untested states remain inconclusive."
     }
