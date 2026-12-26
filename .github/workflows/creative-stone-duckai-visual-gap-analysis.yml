@@ -1,0 +1,172 @@
+name: Creative Stone DuckAI visual gap analysis
+
+on:
+  workflow_dispatch:
+    inputs:
+      inspection_run_id:
+        description: "Completed read-only inspection run containing the aligned desktop/mobile screenshots"
+        required: true
+        default: "51887359242"
+        type: string
+      inspection_artifact_name:
+        description: "Source screenshot artifact"
+        required: true
+        default: "creative-stone-independent-visual-inspection-51887359242"
+        type: string
+  push:
+    branches: [duckai-chatgpt]
+    paths:
+      - .github/creative-stone-duckai-gap-analysis-trigger
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: creative-stone-duckai-gap-analysis-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  visual-gap-analysis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+      options: --user root
+    env:
+      SOURCE_RUN_ID: ${{ inputs.inspection_run_id || '51887359242' }}
+      SOURCE_ARTIFACT_NAME: ${{ inputs.inspection_artifact_name || 'creative-stone-independent-visual-inspection-51887359242' }}
+      OUTPUT_DIR: artifacts/creative-stone-duckai-gap-analysis
+    steps:
+      - name: Check out Yahoo test repository
+        uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+
+      - name: Download existing Creative Stone screenshot artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ inputs.inspection_artifact_name || 'creative-stone-independent-visual-inspection-51887359242' }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.inspection_run_id || '51887359242' }}
+          path: artifacts/source-inspection
+
+      - name: Install pinned browser dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m playwright install chromium
+
+      - name: Prepare actual desktop and mobile screenshot set
+        run: |
+          python tools/creative_stone_duckai_gap_analysis.py prepare \
+            --source-dir artifacts/source-inspection \
+            --audit-file audits/creative-stone-independent-review-2026-12-25.json \
+            --output-dir "$OUTPUT_DIR" \
+            --source-run-id "$SOURCE_RUN_ID" \
+            --source-artifact-name "$SOURCE_ARTIFACT_NAME"
+
+      - name: Send all 16 screenshots to Duck.ai and capture transport evidence
+        id: duckai
+        continue-on-error: true
+        shell: bash
+        run: |
+          mapfile -t images < <(find "$OUTPUT_DIR/images" -maxdepth 1 -type f -name '*.png' | sort)
+          if [[ "${#images[@]}" -ne 16 ]]; then
+            echo "Expected 16 desktop/mobile viewport and full-page screenshots; found ${#images[@]}." >&2
+            exit 1
+          fi
+          image_args=()
+          for image in "${images[@]}"; do image_args+=(--image-file "$image"); done
+          mkdir -p "$OUTPUT_DIR/duckai"
+          set +e
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+            python tools/duckai_file_playwright_anonymous_ci.py \
+              --stage-name "creative_stone_visual_gap_analysis_20261225" \
+              --input-file "$OUTPUT_DIR/prompt.txt" \
+              --instructions-file "$OUTPUT_DIR/instructions.txt" \
+              --context-file "$OUTPUT_DIR/candidate-context.json" \
+              --output-file "$OUTPUT_DIR/response.md" \
+              --metadata-output-file "$OUTPUT_DIR/metadata.json" \
+              --success-screenshot "$OUTPUT_DIR/duckai/duckai-response.png" \
+              --error-screenshot "$OUTPUT_DIR/duckai/duckai-error.png" \
+              --network-log \
+              --network-log-file "$OUTPUT_DIR/duckai/network.log" \
+              --user-data-dir "tmp/creative-stone-duckai-gap-analysis-profile" \
+              --no-response-followup \
+              --wait-seconds 180 \
+              --timeout-ms 240000 \
+              --post-response-wait-seconds 3 \
+              --response-settle-seconds 3 \
+              --max-settle-wait-seconds 45 \
+              --chunks 3 \
+              --chunk-mode rubric_then_evidence \
+              "${image_args[@]}" \
+              > "$OUTPUT_DIR/duckai/runner.log" 2>&1
+          rc=$?
+          echo "runner_exit_code=$rc" >> "$GITHUB_OUTPUT"
+          echo "Duck.ai runner exit code: $rc"
+          exit 0
+
+      - name: Build separate evaluator record and compare findings
+        if: always()
+        id: finalize
+        continue-on-error: true
+        run: |
+          if [[ -f "$OUTPUT_DIR/input-manifest.json" ]]; then
+            python tools/creative_stone_duckai_gap_analysis.py finalize \
+              --audit-file audits/creative-stone-independent-review-2026-12-25.json \
+              --output-dir "$OUTPUT_DIR" \
+              --record-file audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json
+          else
+            echo "Preparation did not complete; no evaluator record can be finalized."
+            exit 1
+          fi
+
+      - name: Commit separate DuckAI evaluator record
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Save Creative Stone DuckAI visual gap analysis"
+              git push origin HEAD:duckai-chatgpt
+            fi
+          else
+            echo "No evaluator record was produced; preserving diagnostics as a workflow artifact."
+          fi
+
+      - name: Upload DuckAI analysis and transport diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: creative-stone-duckai-visual-gap-analysis-${{ github.run_id }}
+          path: |
+            artifacts/creative-stone-duckai-gap-analysis/
+            audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Report transport and review status
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json ]]; then
+            python - <<'PY'
+            import json
+            from pathlib import Path
+            p=Path("audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json")
+            d=json.loads(p.read_text())
+            t=d.get("image_transport_verification",{})
+            r=d.get("duckai_review",{})
+            print("Record status:",d.get("status"))
+            print("UI-confirmed attachments:",t.get("ui_attachment_confirmed_count"),"/",t.get("expected_image_count"))
+            print("Transport-confirmed uploads:",t.get("successful_upload_transport_count"),"/",t.get("expected_image_count"))
+            print("Factor findings:",r.get("factor_count"),"/ 7")
+            print("Screenshot references:",len(r.get("screenshot_references",[])))
+            PY
+          else
+            echo "No evaluator record available."
+          fi
