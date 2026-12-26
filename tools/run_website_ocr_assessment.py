@@ -1399,7 +1399,7 @@ def main():
     factor_names=sorted({name for item in replicates for name in item["factors"]})
     lines=["# Website — reusable OCR/DOM/CV text-only assessment","",
         f"- Status: **{report['assessment_status']}**",
-        f"- Fixed-factors-v25 score: **{mean_score if mean_score is not None else 'unavailable'} / 100**",
+        f"- Fixed-factors-v25-nav5 score: **{mean_score if mean_score is not None else 'unavailable'} / 100**",
         f"- Numeric score band: **{score_verdict or 'unavailable'}**",
         f"- Qualification verdict: **{qualification_verdict or 'unavailable'}**",
         f"- Scoring method: **{report['score_type']}**",
