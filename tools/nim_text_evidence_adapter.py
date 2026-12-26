@@ -237,6 +237,46 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
           backgroundImage:x.s.backgroundImage.slice(0,300),backgroundSize:x.s.backgroundSize,box:box(x.e)}));
       const headings=[...document.querySelectorAll('h1,h2,h3,h4')].filter(visible).slice(0,100).map(e=>({
         tag:e.tagName,text:text(e),box:box(e),...style(e),parentStyle:e.parentElement?style(e.parentElement):{}}));
+      // Preserve the full navigation tree, including collapsed/hidden submenu descendants.
+      // This is structural evidence only; it does not assume that one submenu is poor UX.
+      let navigationRoots=[...document.querySelectorAll('nav,[role=navigation]')];
+      if(!navigationRoots.length){
+        navigationRoots=[...document.querySelectorAll('header')].filter(e=>e.querySelectorAll('a,button').length>=2);
+      }
+      navigationRoots=navigationRoots.filter((root,index,all)=>!all.some((other,j)=>j!==index&&other.contains(root))).slice(0,12);
+      const navigationInventory=navigationRoots.map(root=>{
+        const rootStyle=getComputedStyle(root),rootRect=root.getBoundingClientRect();
+        const menuItems=[...root.querySelectorAll('a,button,[role=menuitem]')].slice(0,160).map(el=>{
+          let depth=0,node=el.parentElement;
+          while(node&&node!==root){if(node.matches('ul,ol,[role=menu]'))depth++;node=node.parentElement;}
+          const st=getComputedStyle(el),r=el.getBoundingClientRect();
+          return {tag:el.tagName,role:el.getAttribute('role'),text:(el.innerText||el.getAttribute('aria-label')||'').trim().replace(/\\s+/g,' ').slice(0,120),
+            href:el.getAttribute('href')||'',menu_depth:depth,visible:visible(el),
+            aria_expanded:el.getAttribute('aria-expanded'),aria_haspopup:el.getAttribute('aria-haspopup'),
+            aria_controls:el.getAttribute('aria-controls'),box:{x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),width:Math.round(r.width),height:Math.round(r.height)},
+            font_size:st.fontSize,text_transform:st.textTransform,background:st.backgroundColor,
+            background_image:st.backgroundImage,border:st.border,border_radius:st.borderRadius,
+            box_shadow:st.boxShadow,image_child_count:el.querySelectorAll('img,svg').length};
+        });
+        const disclosureControls=[...root.querySelectorAll('button,[aria-expanded],[aria-haspopup],[aria-controls],summary')].slice(0,60).map(el=>({
+          tag:el.tagName,text:(el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,100),
+          aria_expanded:el.getAttribute('aria-expanded'),aria_haspopup:el.getAttribute('aria-haspopup'),
+          aria_controls:el.getAttribute('aria-controls'),visible:visible(el)}));
+        const styleSignals={
+          gradient_item_count:menuItems.filter(x=>/gradient\\(/i.test(x.background_image||'')).length,
+          image_control_count:menuItems.filter(x=>/url\\(/i.test(x.background_image||'')||x.image_child_count>0).length,
+          shadow_item_count:menuItems.filter(x=>x.box_shadow&&x.box_shadow!=='none').length,
+          beveled_border_count:menuItems.filter(x=>/outset|ridge|groove/i.test(x.border||'')).length,
+          all_caps_item_count:menuItems.filter(x=>String(x.text_transform||'').toLowerCase()==='uppercase'||(/[A-Z]{3,}/.test(x.text||''))).length,
+          full_width_item_count:menuItems.filter(x=>rootRect.width>0&&x.box.width>=rootRect.width*0.85).length
+        };
+        return {tag:root.tagName,label:root.getAttribute('aria-label')||root.getAttribute('aria-labelledby')||'',
+          visible:visible(root),bounds:{x:Math.round(rootRect.x+scrollX),y:Math.round(rootRect.y+scrollY),
+          width:Math.round(rootRect.width),height:Math.round(rootRect.height)},
+          style:{background:rootStyle.backgroundColor,background_image:rootStyle.backgroundImage,
+          border:rootStyle.border,border_radius:rootStyle.borderRadius,box_shadow:rootStyle.boxShadow},
+          items:menuItems,disclosure_controls:disclosureControls,style_signals:styleSignals};
+      });
       const navs=[...document.querySelectorAll('header nav,nav,[role=navigation]')].filter(visible).slice(0,20).map(e=>({
         text:text(e),box:box(e),...style(e),links:[...e.querySelectorAll('a,button')].filter(visible).slice(0,40).map(a=>({text:text(a),box:box(a),...style(a)}))}));
       const links=[...document.querySelectorAll('a,button,input,textarea,select')].filter(visible).slice(0,100).map(e=>({
@@ -288,7 +328,7 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
       }
       const footer=document.querySelector('footer');
       const footerText=footer&&visible(footer)?(footer.innerText||'').replace(/\s+/g,' ').slice(0,2400):'';
-      return {title:document.title,url:location.href,
+      return {navigation_inventory:navigationInventory,title:document.title,url:location.href,
         viewport:{width:innerWidth,height:innerHeight},
         layout_viewport:{width:innerWidth,height:innerHeight},
         visual_viewport:window.visualViewport?{
