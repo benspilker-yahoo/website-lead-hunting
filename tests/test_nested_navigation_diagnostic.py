@@ -71,8 +71,10 @@ class MobileLayoutClassificationTests(unittest.TestCase):
 
 
 class MainMenuActivationTests(unittest.TestCase):
-    def test_expansion_is_verified_by_aria(self):
-        self.assertEqual(classify_main_menu_attempt("u","u",[],[],"true",False)["status"],"opened")
+    def test_aria_expanded_alone_is_not_observable_menu_expansion(self):
+        self.assertEqual(classify_main_menu_attempt("u","u",[],[],"true",False)["status"],"not_verified")
+    def test_expansion_is_verified_by_visible_controlled_menu_panel(self):
+        self.assertEqual(classify_main_menu_attempt("u","u",[],[],None,True)["status"],"opened")
     def test_expansion_is_verified_by_new_navigation_labels(self):
         result=classify_main_menu_attempt("u","u",["Home"],["Home","Services"],None,False)
         self.assertEqual(result["newly_visible_labels"],["Services"])
