@@ -14,6 +14,8 @@ on:
       - tools/mobile_navigation_interaction_capture.py
       - tests/test_mobile_navigation_interaction_capture.py
       - tests/test_nested_mobile_navigation_scoring_amendment.py
+      - tests/test_nim_hero_imagery_evidence.py
+      - tools/nim_hero_imagery_evidence.py
       - tools/v25_scoring_adapter.py
       - tools/run_website_ocr_assessment.py
   workflow_dispatch:
@@ -95,6 +97,7 @@ jobs:
           python -m py_compile tools/navigation_quality_evidence.py
           python -m py_compile tools/nim_text_evidence_adapter.py
           python -m py_compile tools/v25_scoring_adapter.py
+          python -m py_compile tools/nim_hero_imagery_evidence.py
           python -m py_compile tools/run_website_ocr_assessment.py
           python -m pytest -q -ra \
             tests/test_navigation_quality_evidence.py \
@@ -104,4 +107,6 @@ jobs:
             tests/test_interaction_functional_audit.py \
             tests/test_visual_factor_scoring.py \
             tests/test_v25_scoring_adapter.py \
-            tests/test_nested_mobile_navigation_scoring_amendment.py
+            tests/test_nested_mobile_navigation_scoring_amendment.py \
+            tests/test_nim_hero_imagery_evidence.py \
+            tests/test_reusable_website_ocr_assessment.py
