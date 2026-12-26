@@ -385,7 +385,10 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             const handler=typeof el.onclick==='function'||el.hasAttribute('onclick')||
               [...el.attributes].some(a=>/^on(click|pointerup|touchend)$/i.test(a.name));
             const label=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
-            const legacyAnchor=tag==='A'&&(href.startsWith('#')||!!raw||handler)&&
+            const target=href.startsWith('#')?document.getElementById(href.slice(1)):null;
+            const hiddenTarget=!!target&&(target.hidden||getComputedStyle(target).display==='none'||
+              getComputedStyle(target).visibility==='hidden');
+            const legacyAnchor=tag==='A'&&(!!raw||handler||hiddenTarget)&&
               /menu|back|previous|return|more|submenu|services|portfolio|projects|about/i.test(label);
             return el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
               el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||
