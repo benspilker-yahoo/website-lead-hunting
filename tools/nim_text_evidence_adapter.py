@@ -377,7 +377,8 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
       };
       const selectorFor = (el,index) => {
         const id=el.id?('#'+String(el.id).slice(0,80)):'';
-        const cls=typeof el.className==='string'?'.'+el.className.trim().split(/\s+/).filter(Boolean).slice(0,2).join('.'):'';
+        const classes=typeof el.className==='string'?el.className.trim().split(/\s+/).filter(Boolean).slice(0,2).join('.'):'';
+        const cls=classes?'.'+classes:'';
         return el.tagName.toLowerCase()+id+cls+'@'+index;
       };
       const meta=document.querySelector('meta[name="viewport"]');
@@ -396,7 +397,7 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
       const touchObserved=(navigator.maxTouchPoints||0)>0;
       const touchMatches=profile.has_touch?touchObserved:true;
       const userAgentMatches=profile.form_factor!=='mobile'||/Android|iPhone|Mobile/i.test(navigator.userAgent);
-      const metadataValid=widthMatches&&visualWidthMatches&&metaMatches&&screenMatches&&touchMatches&&userAgentMatches;
+      const metadataValid=widthMatches&&visualWidthMatches&&metaMatches&&touchMatches&&userAgentMatches;
       const overflowPx=Math.max(0,document.documentElement.scrollWidth-innerWidth);
       const landmarks={};
       for(const [name,selector] of Object.entries({
