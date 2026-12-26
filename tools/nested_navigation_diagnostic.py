@@ -95,13 +95,13 @@ async def discover_main_menu_candidates(page) -> list[dict]:
         if(e.tagName==='IMG'||e.closest('a[href]')&&!e.closest('button,[role="button"]'))continue;
         const text=label(e),cls=String(e.className?.baseVal||e.className||'');
         if(e.querySelector('img')||/logo|brand|social|facebook|instagram/i.test([text,cls,e.id].join(' ')))continue;
-        const explicit=/menu|navigation|hamburger|nav[-_ ]?(toggle|trigger)|drawer/i.test([text,cls,e.id].join(' '));
+        const explicit=/menu|navigation|hamburger|nav[-_ ]?(toggle|trigger)|drawer/i.test([text,cls,e.id,e.getAttribute('aria-label')||'',e.getAttribute('aria-controls')||'',e.getAttribute('data-target')||'',e.getAttribute('data-bs-target')||''].join(' '));
         const semantic=e.hasAttribute('aria-expanded')||e.hasAttribute('aria-controls')||e.hasAttribute('aria-haspopup')||e.tagName==='SUMMARY'||e.getAttribute('role')==='button';
         const svg=e.tagName==='SVG'||!!e.querySelector('svg'),handler=typeof e.onclick==='function'||e.hasAttribute('onclick');
         const pointer=getComputedStyle(e).cursor==='pointer';
         const r=e.getBoundingClientRect(),compact=r.width<=100&&r.height<=100;
         // Generic desktop links and hover affordances cannot stand in for a mobile menu.
-        const mobileToggle=explicit||(semantic&&compact&&(e.hasAttribute('aria-expanded')||e.hasAttribute('aria-controls')||e.hasAttribute('aria-haspopup')));
+        const mobileToggle=explicit;
         if(!mobileToggle)continue;
         let score=explicit?100:90;
         if(!score)continue;
@@ -252,7 +252,7 @@ def classify_observation(before_url: str, after_url: str, before_root: str, afte
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v6","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v7","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
@@ -352,7 +352,7 @@ async def run(args) -> dict:
             if after["url"]!=before["url"]:
               report["main_menu"]["status"]="navigation_during_probe";report["status"]="main_menu_not_verified";return report
           except Exception as exc:
-            attempt.update({"status":"inconclusive","reason":"click_error:"+type(exc).__name__})
+            attempt.update({"status":"inconclusive","reason":"touch_tap_error:"+type(exc).__name__})
             report["main_menu"]["attempts"].append(attempt)
         # Desktop-style horizontal navigation is deliberately not accepted
         # as a substitute for responsive mobile-menu activation.
