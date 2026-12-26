@@ -82,7 +82,7 @@ def test_actual_adapter_rejects_repair_that_fails_original_evidence_predicate(mo
         return {"model": "test/nim-repair"}, json.dumps(altered)
 
     monkeypatch.setattr(adapter, "_post_text", fake_post_text)
-    monkeypatch.setattr(adapter, "CURRENT_API_KEY", "controlled-test-key")
+    monkeypatch.setattr(adapter, "CURRENT_API_KEY", "controlled-test-key", raising=False)
 
     with pytest.raises(ValueError, match="could not be recovered"):
         adapter._parse_json(original, evidence_schema)
