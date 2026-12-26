@@ -1020,13 +1020,16 @@ def compact_evidence_packet(packet: dict) -> dict:
             {key: video.get(key) for key in ("box", "width", "height", "hasSource")}
             for video in (snapshot.get("videos") or [])[:6] if isinstance(video, dict)]
         compact_dom[viewport] = item
+    capture_metadata = dict(packet.get("capture_metadata") or {})
+    # Keep capture provenance, but never project Phase 1 measurements into provider prompts.
+    capture_metadata.pop("phase1_layout_diagnostics", None)
     return {
         "evidence_mode": packet.get("evidence_mode"),
         "screenshots_sent_to_nim": False,
         "image_payloads_sent_to_nim": False,
         "candidate_id": packet.get("candidate_id"),
         "business_name": packet.get("business_name"),
-        "capture_metadata": packet.get("capture_metadata") or {},
+        "capture_metadata": capture_metadata,
         "views": compact_views,
         "browser_dom_ground_truth": compact_dom,
         "interpretation_rules": packet.get("interpretation_rules") or [],
