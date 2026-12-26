@@ -409,6 +409,40 @@ def _dom_evidence(url: str, captures: list[dict]) -> dict:
                   window.scrollTo(0,y); await new Promise(r=>setTimeout(r,80)); } window.scrollTo(0,0); }""")
                 page.wait_for_timeout(500)
                 snapshot = _dom_snapshot(page, {"width": width, "height": height})
+                # Safely inspect one explicit, reversible mobile/desktop navigation disclosure.
+                # Only a button inside a navigation/header with aria-expanded=false and
+                # aria-controls is eligible; links, forms, and ambiguous controls are untouched.
+                expansion_test={"status":"not_available","control":None,"restored":False}
+                toggle=page.locator(
+                    "nav button[aria-expanded='false'][aria-controls], "
+                    "[role='navigation'] button[aria-expanded='false'][aria-controls], "
+                    "header button[aria-expanded='false'][aria-controls]"
+                ).first
+                try:
+                    if toggle.count()>0 and toggle.is_visible() and toggle.is_enabled():
+                        expansion_test={"status":"attempted","control":(toggle.inner_text() or toggle.get_attribute("aria-label") or "")[:100],"restored":False}
+                        toggle.click(timeout=1800)
+                        page.wait_for_timeout(300)
+                        expanded_snapshot=_dom_snapshot(page, {"width": width, "height": height})
+                        snapshot["navigation_inventory_collapsed"]=snapshot.get("navigation_inventory") or []
+                        snapshot["navigation_inventory_expanded"]=expanded_snapshot.get("navigation_inventory") or []
+                        snapshot["navigation_inventory"]=snapshot["navigation_inventory_expanded"]
+                        expanded_toggle=page.locator(
+                            "nav button[aria-expanded='true'][aria-controls], "
+                            "[role='navigation'] button[aria-expanded='true'][aria-controls], "
+                            "header button[aria-expanded='true'][aria-controls]"
+                        ).first
+                        if expanded_toggle.count()>0 and expanded_toggle.is_visible():
+                            expanded_toggle.click(timeout=1800)
+                            page.wait_for_timeout(200)
+                            expansion_test["restored"]=True
+                            expansion_test["status"]="expanded_and_restored"
+                        else:
+                            expansion_test["status"]="expanded_restore_unconfirmed"
+                except Exception as exc:
+                    expansion_test["status"]="inconclusive"
+                    expansion_test["error_type"]=type(exc).__name__
+                snapshot["menu_expansion_test"]=expansion_test
                 snapshot["http_status"] = response.status if response else None
                 snapshot["emulation_profile"] = emulation_profile
                 result[viewport] = snapshot
