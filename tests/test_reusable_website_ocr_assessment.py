@@ -101,7 +101,9 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('nim_api_key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()', source)
         self.assertIn('for media_type,items,box_key in', source)
         self.assertIn('box=item.get(box_key) or {}', source)
-        self.assertIn('review.post_text_only(\n                    focused_prompt,max_tokens=4096', source)
+        self.assertIn('focused_prompt,max_tokens=4096', source)
+        self.assertIn('for focused_attempt in range(3):', source)
+        self.assertIn('"retry_errors":focused_errors', source)
         self.assertIn('review.request_nim(nim_api_key,None,None)', source)
         self.assertNotIn('for media_type,items,key in', source)
 
