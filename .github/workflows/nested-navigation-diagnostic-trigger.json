@@ -2,5 +2,5 @@
   "url": "https://www.creativestoneandwoodwork.com/",
   "max_candidates": 12,
   "max_depth": 4,
-  "request": "classify-mobile-layout-not-adapted-separately-from-nested-menu-v24"
+  "request": "measure-visual-viewport-navigation-clipping-v25"
 }
