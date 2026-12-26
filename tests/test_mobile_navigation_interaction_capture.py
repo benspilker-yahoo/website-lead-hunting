@@ -73,6 +73,9 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("tests/test_mobile_navigation_interaction_capture.py", workflow)
         source = (root / "tools/mobile_navigation_interaction_capture.py").read_text(encoding="utf-8")
         self.assertIn('"provider_prompt_inclusion": False', source)
+        self.assertIn('"activation_method": "playwright_touchscreen_tap"', source)
+        self.assertIn(".tap(timeout=", source)
+        self.assertNotIn(".click(timeout=", source)
         self.assertIn('"score_aggregation_inclusion": False', source)
         self.assertIn('"positive": [], "negative": [], "inconclusive": []', source)
 
