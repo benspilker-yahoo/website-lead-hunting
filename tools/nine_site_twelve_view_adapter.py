@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from statistics import mean
 
 from PIL import Image
+import pytesseract
 from playwright.async_api import async_playwright
 
 from nim_text_evidence_adapter import build_text_evidence, compact_evidence_packet
@@ -1044,6 +1045,9 @@ async def capture_site(url: str, output: Path) -> dict:
     navigation_audit["capture_fingerprint"] = capture_fingerprint
     navigation_audit["capture_binding"] = "Same mobile Playwright page/context as baseline mobile screenshots and Phase 1 diagnostics."
     navigation_audit["screenshot_directory"] = "mobile-navigation/"
+    navigation_audit["ocr_dom_crosscheck"] = _crosscheck_mobile_navigation_ocr(
+        navigation_audit, output, capture_fingerprint
+    )
     (output / "mobile-navigation-interaction.json").write_text(
         json.dumps(navigation_audit,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
     phase1_profiles = [
@@ -1082,6 +1086,120 @@ async def capture_site(url: str, output: Path) -> dict:
     (output / "capture-manifest.json").write_text(
         json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return manifest
+
+
+def _normalize_navigation_ocr_text(value: str) -> str:
+    import re
+    return " ".join(re.findall(r"[a-z0-9]+", str(value or "").lower()))
+
+
+def _crosscheck_mobile_navigation_ocr(navigation_audit: dict, output: Path,
+                                      capture_fingerprint: str) -> dict:
+    """OCR expanded-menu screenshots and cross-check visible labels against DOM evidence."""
+    states = navigation_audit.get("submenu_states") or []
+    screenshots = navigation_audit.get("screenshots") or []
+    by_name = {item.get("file"): item for item in screenshots if item.get("file")}
+    records = []
+    for state in states:
+        filename = state.get("screenshot")
+        if state.get("status") != "expanded" or not filename or filename not in by_name:
+            continue
+        path = output / "mobile-navigation" / filename
+        if not path.is_file():
+            records.append({"screenshot": filename, "status": "ocr_unavailable",
+                            "reason": "Expanded submenu screenshot file was not present."})
+            continue
+        try:
+            image = Image.open(path).convert("RGB")
+            data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT,
+                                             config="--psm 11")
+        except Exception as exc:
+            records.append({"screenshot": filename, "status": "ocr_unavailable",
+                            "reason": type(exc).__name__})
+            continue
+        lines = {}
+        words = []
+        for index, raw in enumerate(data.get("text") or []):
+            token = str(raw or "").strip()
+            try:
+                confidence = float(data.get("conf", [])[index])
+            except (ValueError, TypeError, IndexError):
+                confidence = -1.0
+            if not token or confidence < 0:
+                continue
+            key = (data.get("block_num", [0])[index], data.get("par_num", [0])[index],
+                   data.get("line_num", [0])[index])
+            lines.setdefault(key, []).append(token)
+            words.append({"text": token, "confidence": round(confidence, 1),
+                          "box_px": [int(data.get(k, [0])[index]) for k in
+                                     ("left", "top", "width", "height")]})
+        ocr_lines = [" ".join(parts) for _, parts in sorted(lines.items())]
+        ocr_text = " | ".join(ocr_lines)
+        normalized_ocr = _normalize_navigation_ocr_text(ocr_text)
+        dom_labels = list(dict.fromkeys(str(x).strip() for x in
+                         (state.get("visible_navigation_labels") or []) if str(x).strip()))
+        comparisons = []
+        matched_ocr = set()
+        for label in dom_labels:
+            normalized = _normalize_navigation_ocr_text(label)
+            tokens = set(normalized.split())
+            ocr_tokens = set(normalized_ocr.split())
+            overlap = len(tokens & ocr_tokens) / max(1, len(tokens))
+            matched = bool(normalized and (normalized in normalized_ocr or overlap >= 0.6))
+            comparisons.append({"label": label,
+                                "classification": "matching" if matched else "dom_only",
+                                "token_overlap": round(overlap, 3)})
+            if matched:
+                matched_ocr.add(normalized)
+        ocr_only = []
+        for line in ocr_lines:
+            normalized = _normalize_navigation_ocr_text(line)
+            if normalized and not any(normalized in label or label in normalized
+                                      for label in matched_ocr if label):
+                if not any(_normalize_navigation_ocr_text(label) in normalized
+                           for label in dom_labels if _normalize_navigation_ocr_text(label)):
+                    ocr_only.append(line)
+        matching_count = sum(x["classification"] == "matching" for x in comparisons)
+        dom_only_count = len(comparisons) - matching_count
+        status = ("matching" if matching_count and not dom_only_count and not ocr_only else
+                  "partial_match" if matching_count else
+                  "dom_only" if dom_only_count else
+                  "ocr_only" if ocr_only else "inconclusive")
+        records.append({
+            "screenshot": filename, "status": status, "depth": state.get("depth"),
+            "parent_path": state.get("parent_path") or [],
+            "dom_visible_labels": dom_labels, "ocr_lines": ocr_lines[:100],
+            "ocr_text": ocr_text[:5000], "ocr_words": words[:500],
+            "ocr_word_count": len(words),
+            "ocr_mean_confidence": round(sum(x["confidence"] for x in words) / len(words), 1)
+                if words else None,
+            "label_crosscheck": comparisons, "ocr_only_lines": ocr_only[:50],
+            "dom_only_label_count": dom_only_count,
+            "matching_label_count": matching_count,
+            "interpretation": (
+                "DOM supplies parent-child hierarchy and depth; OCR independently confirms visible text and its screen position. "
+                "OCR ordering/geometry is not treated as authoritative hierarchy."
+            ),
+        })
+    return {
+        "schema_version": "mobile-navigation-ocr-dom-crosscheck-v1",
+        "capture_fingerprint": capture_fingerprint,
+        "status": "observed" if records else "not_available",
+        "perspectives": {"ocr": "expanded submenu screenshots", "dom": "interactive disclosure inventory and visible labels"},
+        "crosscheck_status_counts": {
+            key: sum(1 for item in records if item.get("status") == key)
+            for key in ("matching", "partial_match", "ocr_only", "dom_only", "inconclusive", "ocr_unavailable")
+        },
+        "screenshots": records,
+        "hierarchy_source": "dom",
+        "scoring_eligibility": "diagnostic_only",
+        "limits": [
+            "OCR-only and DOM-only observations are retained separately; neither is silently promoted to a match.",
+            "OCR confirms rendered labels and approximate positions, not semantic parent-child relationships.",
+            "OCR failures and low-confidence text are inconclusive, not site defects.",
+            "This evidence is excluded from scoring and provider prompts."
+        ],
+    }
 
 
 def main() -> int:
