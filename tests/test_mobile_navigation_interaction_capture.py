@@ -52,6 +52,21 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(result["provider_prompt_inclusion"])
             self.assertFalse(result["score_aggregation_inclusion"])
 
+    def test_capture_is_integrated_and_fingerprint_bound_without_scoring(self):
+        root = Path(__file__).resolve().parents[1]
+        adapter = (root / "tools/nine_site_twelve_view_adapter.py").read_text(encoding="utf-8")
+        workflow = (root / ".github/workflows/website-ocr-assessment.yml").read_text(encoding="utf-8")
+        self.assertIn("capture_mobile_navigation_interaction(page, output / \"mobile-navigation\")", adapter)
+        self.assertIn("navigation_audit[\"capture_fingerprint\"] = capture_fingerprint", adapter)
+        self.assertIn("navigation_screenshots", adapter)
+        self.assertIn('"mobile_navigation_interaction":navigation_audit', adapter)
+        self.assertIn("tools/mobile_navigation_interaction_capture.py", workflow)
+        self.assertIn("tests/test_mobile_navigation_interaction_capture.py", workflow)
+        source = (root / "tools/mobile_navigation_interaction_capture.py").read_text(encoding="utf-8")
+        self.assertIn('"provider_prompt_inclusion": False', source)
+        self.assertIn('"score_aggregation_inclusion": False', source)
+        self.assertIn('"positive": [], "negative": [], "inconclusive": []', source)
+
     async def test_missing_toggle_is_inconclusive_not_a_defect(self):
         await self.page.set_content("<nav><a href='#home'>Home</a></nav>")
         with tempfile.TemporaryDirectory() as tmp:
