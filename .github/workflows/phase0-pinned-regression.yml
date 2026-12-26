@@ -15,6 +15,7 @@ on:
       - tests/test_mobile_navigation_interaction_capture.py
       - tests/test_nested_mobile_navigation_scoring_amendment.py
       - tests/test_nim_hero_imagery_evidence.py
+      - tests/test_reusable_website_ocr_assessment.py
       - tools/nim_hero_imagery_evidence.py
       - tools/v25_scoring_adapter.py
       - tools/run_website_ocr_assessment.py
