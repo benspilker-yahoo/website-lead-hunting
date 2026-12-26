@@ -98,5 +98,47 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((Path(tmp) / "mobile_navigation_collapsed.png").is_file())
 
 
+    async def test_discovers_custom_div_svg_menu_control_and_captures_panel(self):
+        await self.page.set_content("""
+        <header>
+          <div id="custom-menu-trigger" data-target="#custom-mobile-menu"
+               style="cursor:pointer;width:48px;height:48px">
+            <svg width="24" height="24" viewBox="0 0 24 24"><path d="M2 5h20M2 12h20M2 19h20"/></svg>
+          </div>
+        </header>
+        <div id="custom-mobile-menu" hidden>
+          <a href="#services">Services</a>
+          <button id="custom-submenu" aria-expanded="false">More services</button>
+        </div>
+        <script>
+          const trigger=document.querySelector('#custom-menu-trigger');
+          const panel=document.querySelector('#custom-mobile-menu');
+          trigger.addEventListener('click',()=>{panel.hidden=!panel.hidden;});
+        </script>
+        """)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = await capture_mobile_navigation_interaction(self.page, Path(tmp))
+            self.assertEqual(result["menu_control"]["tag"], "DIV")
+            self.assertTrue(result["menu_control"]["signals"]["hasHandler"])
+            self.assertEqual(result["status"], "completed")
+            self.assertIsNotNone(result["expanded_state"])
+            self.assertIn("mobile_navigation_expanded.png",
+                          {item["file"] for item in result["screenshots"]})
+            self.assertTrue(result["diagnostic_only"])
+            self.assertFalse(result["score_aggregation_inclusion"])
+
+    async def test_ambiguous_icon_only_noop_is_inconclusive_not_negative(self):
+        await self.page.set_content("""
+        <header><div id="decorative-icon" style="cursor:pointer;width:48px;height:48px">
+          <svg width="24" height="24" viewBox="0 0 24 24"><path d="M2 5h20M2 12h20M2 19h20"/></svg>
+        </div></header>
+        """)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = await capture_mobile_navigation_interaction(self.page, Path(tmp))
+            self.assertEqual(result["status"], "toggle_state_unverified")
+            self.assertTrue(result["outcomes"]["inconclusive"])
+            self.assertFalse(result["outcomes"]["negative"])
+
+
 if __name__ == "__main__":
     unittest.main()
