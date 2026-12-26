@@ -33,9 +33,17 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
             "ocr_dom_crosscheck":{"status":"reconciled"},
             "submenu_states":[
                 {"label":"Services","depth":1,"parent_path":[],"status":"expanded",
-                 "visible_navigation_labels":["Pavers","Retaining walls"]},
+                 "visible_navigation_labels":["Pavers","Retaining walls"],
+                 "controlled_panel":{"id":"services-panel","visible":True,
+                   "labels":["Pavers","Retaining walls"],"bounds":{"x":0,"y":100,"width":390,"height":300}},
+                 "expansion_evidence":{"url_unchanged":True,"aria_expanded_transition":True,
+                   "controlled_panel_visibility_transition":True,"page_wide_link_delta_used_as_proof":False}},
                 {"label":"Pavers","depth":2,"parent_path":["Services"],"status":"expanded",
-                 "visible_navigation_labels":["Pavers","Permeable Pavers","Porcelain Pavers"],
+                 "visible_navigation_labels":["Permeable Pavers","Porcelain Pavers"],
+                 "controlled_panel":{"id":"pavers-panel","visible":True,
+                   "labels":["Permeable Pavers","Porcelain Pavers"],"bounds":{"x":0,"y":140,"width":390,"height":200}},
+                 "expansion_evidence":{"url_unchanged":True,"aria_expanded_transition":True,
+                   "controlled_panel_visibility_transition":True,"page_wide_link_delta_used_as_proof":False},
                  "screenshot":"mobile_navigation_submenu_2_2_Pavers.png"}]}
         result=collect_navigation_quality_evidence({}, {}, interaction)
         verified=result["mobile_nested_navigation"]["interaction_verification"]
@@ -45,10 +53,49 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         self.assertEqual(verified["verified_nested_paths"][0]["parent_path"],["Services"])
         self.assertFalse(verified["score_aggregation_inclusion"])
         self.assertTrue(verified["provider_prompt_inclusion"])
+        self.assertEqual(verified["replicate_consistency"]["status"],"pending")
+        self.assertEqual(verified["verified_nested_paths"][0]["controlled_panel_id"],"pavers-panel")
 
     def test_click_only_or_unverified_navigation_does_not_become_touch_verified(self):
         interaction={"activation_method":"playwright_locator_click",
                      "submenu_states":[{"label":"Services","depth":2,"status":"expanded"}]}
+        result=collect_navigation_quality_evidence({}, {}, interaction)
+        verified=result["mobile_nested_navigation"]["interaction_verification"]
+        self.assertEqual(verified["status"],"inconclusive")
+        self.assertFalse(verified["nested_expansion_verified"])
+
+
+    def test_page_wide_link_delta_without_owned_panel_is_rejected(self):
+        interaction={"activation_method":"playwright_touchscreen_tap","submenu_states":[{
+            "label":"Services","depth":2,"parent_path":["Menu"],"status":"expanded",
+            "visible_navigation_labels":["New page link"]}]}
+        result=collect_navigation_quality_evidence({}, {}, interaction)
+        verified=result["mobile_nested_navigation"]["interaction_verification"]
+        self.assertEqual(verified["status"],"inconclusive")
+        self.assertFalse(verified["nested_expansion_verified"])
+        self.assertEqual(verified["rejected_unverified_expanded_state_count"],1)
+
+    def test_duplicate_verified_panel_observations_are_deduplicated(self):
+        panel={"id":"child-panel","visible":True,"labels":["Child A","Child B"]}
+        evidence={"url_unchanged":True,"aria_expanded_transition":True,
+                  "controlled_panel_visibility_transition":True,
+                  "page_wide_link_delta_used_as_proof":False}
+        item={"label":"Pavers","depth":2,"parent_path":["Services"],"status":"expanded",
+              "controlled_panel":panel,"expansion_evidence":evidence}
+        interaction={"activation_method":"playwright_touchscreen_tap",
+                     "submenu_states":[dict(item),dict(item)]}
+        result=collect_navigation_quality_evidence({}, {}, interaction)
+        verified=result["mobile_nested_navigation"]["interaction_verification"]
+        self.assertEqual(verified["expanded_disclosure_count"],1)
+        self.assertEqual(len(verified["verified_nested_paths"]),1)
+
+    def test_url_change_and_missing_panel_cannot_verify_expansion(self):
+        interaction={"activation_method":"playwright_touchscreen_tap","submenu_states":[{
+            "label":"Services","depth":2,"status":"expanded","controlled_panel":{
+                "id":"panel","visible":True,"labels":["Child"]},
+            "expansion_evidence":{"url_unchanged":False,"aria_expanded_transition":True,
+                "controlled_panel_visibility_transition":True,
+                "page_wide_link_delta_used_as_proof":False}}]}
         result=collect_navigation_quality_evidence({}, {}, interaction)
         verified=result["mobile_nested_navigation"]["interaction_verification"]
         self.assertEqual(verified["status"],"inconclusive")
