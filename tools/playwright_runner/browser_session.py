@@ -4,6 +4,7 @@ import json
 import re
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def first_visible_locator(page, selectors: list[str], timeout_ms: int):
@@ -225,33 +226,87 @@ def attach_image_files(page, image_paths: list[Path], timeout_ms: int = 15000,
                 file_inputs = page.locator("input[type='file']")
             if file_inputs.count() == 0:
                 raise RuntimeError("Duck.ai did not expose a file input for image attachments")
-            file_inputs.last.set_input_files([str(image_path)], timeout=timeout_ms)
 
-            deadline = time.time() + max(1, timeout_ms / 1000)
-            confirmed = None
-            expected_label = f"Open {image_path.name}"
-            while time.time() < deadline:
-                attachments = page.locator("[data-testid='image-root']")
+            # Record upload transport metadata without recording image bytes, request
+            # bodies, cookies, or query-string credentials. UI preview alone is not
+            # treated as proof that the server accepted the image.
+            transport = {}
+            def on_upload_request(request):
+                if request.method.upper() not in {"POST", "PUT", "PATCH"}:
+                    return
+                parsed = urlsplit(request.url)
                 try:
-                    for index in range(baseline_count, attachments.count()):
-                        item = attachments.nth(index)
-                        label = item.get_attribute("aria-label") or ""
-                        if label == expected_label and item.is_visible():
-                            confirmed = item
-                            break
+                    payload_bytes = len(request.post_data_buffer or b"")
                 except Exception:
-                    pass
-                if confirmed is not None:
-                    break
-                page.wait_for_timeout(250)
-            if confirmed is None:
-                raise RuntimeError(f"Duck.ai did not confirm attached image {image_path.name}")
+                    payload_bytes = None
+                transport[id(request)] = {
+                    "method": request.method.upper(),
+                    "host": parsed.hostname or "",
+                    "path": parsed.path,
+                    "resource_type": request.resource_type,
+                    "request_body_bytes": payload_bytes,
+                    "response_status": None,
+                    "finished": False,
+                    "failure": None,
+                }
+            def on_upload_response(response):
+                item = transport.get(id(response.request))
+                if item is not None:
+                    item["response_status"] = response.status
+            def on_upload_finished(request):
+                item = transport.get(id(request))
+                if item is not None:
+                    item["finished"] = True
+            def on_upload_failed(request):
+                item = transport.get(id(request))
+                if item is not None:
+                    item["failure"] = request.failure or "unknown"
+            page.on("request", on_upload_request)
+            page.on("response", on_upload_response)
+            page.on("requestfinished", on_upload_finished)
+            page.on("requestfailed", on_upload_failed)
+            try:
+                file_inputs.last.set_input_files([str(image_path)], timeout=timeout_ms)
+                deadline = time.time() + max(1, timeout_ms / 1000)
+                confirmed = None
+                expected_label = f"Open {image_path.name}"
+                while time.time() < deadline:
+                    attachments = page.locator("[data-testid='image-root']")
+                    try:
+                        for index in range(baseline_count, attachments.count()):
+                            item = attachments.nth(index)
+                            label = item.get_attribute("aria-label") or ""
+                            if label == expected_label and item.is_visible():
+                                confirmed = item
+                                break
+                    except Exception:
+                        pass
+                    if confirmed is not None:
+                        break
+                    page.wait_for_timeout(250)
+                if confirmed is None:
+                    raise RuntimeError(f"Duck.ai did not confirm attached image {image_path.name}")
+                page.wait_for_timeout(1000)
+            finally:
+                page.remove_listener("request", on_upload_request)
+                page.remove_listener("response", on_upload_response)
+                page.remove_listener("requestfinished", on_upload_finished)
+                page.remove_listener("requestfailed", on_upload_failed)
+            transport_events = list(transport.values())
+            transmitted = any(
+                item.get("finished") and item.get("response_status") is not None
+                and 200 <= item["response_status"] < 300
+                and (item.get("request_body_bytes") or 0) > 0
+                for item in transport_events
+            )
             uploaded.append({
                 "status": "uploaded",
                 "filename": image_path.name,
                 "uploaded_filename": image_path.name,
                 "bytes": image_path.stat().st_size,
                 "confirmation": "duckai-image-root",
+                "transport_status": "confirmed" if transmitted else "unverified",
+                "transport_requests": transport_events,
             })
             page.wait_for_timeout(300)
             continue
