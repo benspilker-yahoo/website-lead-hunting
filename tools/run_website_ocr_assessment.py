@@ -983,23 +983,51 @@ def main():
                 + "Return every listed cue exactly once. Do not return a score."
             )
             focused_result={"status":"failed","groups":focus_groups,"merged_cue_ids":[]}
-            try:
-                # Reuse the exact credential captured by install_text_only_nim for
-                # the successful primary requests; focused calls must not re-resolve it.
-                focused_payload,focused_text=review.post_text_only(
-                    focused_prompt,max_tokens=4096,
-                    request_kind="focused_required_factor_evidence")
-                focused_parsed=review.parse_json_object(
-                    focused_text,
-                    lambda obj:isinstance(obj.get("cue_answers"),dict) and isinstance(obj.get("cue_evidence"),dict))
-                focused_answers=focused_parsed.get("cue_answers") or {}
-                focused_evidence=focused_parsed.get("cue_evidence") or {}
+            focused_errors=[]
+            focused_payload=None
+            focused_answers={}
+            focused_evidence={}
+            # Model-format failures are not transport failures: _post_text already
+            # retries HTTP/network errors. Retry malformed or incomplete JSON here,
+            # using the same bounded text-only request and the same captured token.
+            for focused_attempt in range(3):
+                try:
+                    focused_payload,focused_text=review.post_text_only(
+                        focused_prompt,max_tokens=4096,
+                        request_kind="focused_required_factor_evidence")
+                    focused_parsed=review.parse_json_object(
+                        focused_text,
+                        lambda obj:isinstance(obj.get("cue_answers"),dict) and isinstance(obj.get("cue_evidence"),dict))
+                    attempt_answers=focused_parsed.get("cue_answers") or {}
+                    attempt_evidence=focused_parsed.get("cue_evidence") or {}
+                    valid_ids=[cue_id for cue_id in focus_ids
+                        if str(attempt_answers.get(cue_id) or "").strip().casefold().replace(" ","_")
+                            in {"yes","no","not_visible"}
+                        and str(attempt_evidence.get(cue_id) or "").strip()]
+                    if len(valid_ids)>len(focused_answers):
+                        focused_answers={cue_id:attempt_answers[cue_id] for cue_id in valid_ids}
+                        focused_evidence={cue_id:attempt_evidence[cue_id] for cue_id in valid_ids}
+                    if len(valid_ids)==len(focus_ids):
+                        focused_answers={cue_id:attempt_answers[cue_id] for cue_id in focus_ids}
+                        focused_evidence={cue_id:attempt_evidence[cue_id] for cue_id in focus_ids}
+                        break
+                    raise ValueError("Focused NIM response omitted valid cue answers/evidence for: "+
+                        ", ".join(cue_id for cue_id in focus_ids if cue_id not in valid_ids[:]))
+                except Exception as exc:
+                    error=type(exc).__name__+": "+str(exc)[:400]
+                    focused_errors.append(error)
+                    REQUEST_LOG.append({"request_number":"R"+str(current_replicate)+"-focused-"+str(focused_attempt+1),
+                        "request_kind":"focused_required_factor_evidence","replicate":current_replicate,
+                        "attempt":focused_attempt+1,"status":"retrying" if focused_attempt<2 else "failed",
+                        "returned_model":None,"image_payloads_sent":False,
+                        "content_type":"plain_text_string","error":error})
+            if focused_payload is not None and focused_answers:
                 merged=[]
                 for cue_id in focus_ids:
-                    choice=str(focused_answers.get(cue_id) or "").strip().casefold().replace(" ","_")
-                    note=str(focused_evidence.get(cue_id) or "").strip()
-                    if choice not in {"yes","no","not_visible"} or not note:
+                    if cue_id not in focused_answers:
                         continue
+                    choice=str(focused_answers[cue_id] or "").strip().casefold().replace(" ","_")
+                    note=str(focused_evidence.get(cue_id) or "").strip()
                     if cue_id in {
                         "modern_hierarchy_coherent","modern_typography_coherent",
                         "modern_component_system_consistent","modern_layout_responsive",
@@ -1022,19 +1050,18 @@ def main():
                 focused_result={"status":"completed" if len(merged)==len(focus_ids) else "partial",
                     "groups":focus_groups,"merged_cue_ids":merged,
                     "missing_cue_ids":[cue_id for cue_id in focus_ids if cue_id not in merged],
+                    "attempts":len(focused_errors)+1,"retry_errors":focused_errors,
                     "model":focused_model,"usage":focused_usage}
                 REQUEST_LOG.append({"request_number":"R"+str(current_replicate)+"-focused",
                     "request_kind":"focused_required_factor_evidence","replicate":current_replicate,
-                    "status":"success","returned_model":focused_model,"image_payloads_sent":False,
-                    "content_type":"plain_text_string","usage":focused_usage,
+                    "status":"success" if len(merged)==len(focus_ids) else "partial",
+                    "attempts":len(focused_errors)+1,"returned_model":focused_model,
+                    "image_payloads_sent":False,"content_type":"plain_text_string","usage":focused_usage,
                     "evidence_delivery_audit":dict(NIM_EVIDENCE_DELIVERY_AUDIT[-1]) if NIM_EVIDENCE_DELIVERY_AUDIT else None})
-            except Exception as exc:
+            else:
                 focused_result={"status":"failed","groups":focus_groups,"merged_cue_ids":[],
-                    "error":type(exc).__name__+": "+str(exc)[:400]}
-                REQUEST_LOG.append({"request_number":"R"+str(current_replicate)+"-focused",
-                    "request_kind":"focused_required_factor_evidence","replicate":current_replicate,
-                    "status":"failed","returned_model":None,"image_payloads_sent":False,
-                    "content_type":"plain_text_string","error":focused_result["error"]})
+                    "attempts":3,"retry_errors":focused_errors,
+                    "error":focused_errors[-1] if focused_errors else "Focused NIM response unavailable."}
             response["focused_factor_recheck"]=focused_result
 
         response["ocr_structural_checks"]=structural_checks
