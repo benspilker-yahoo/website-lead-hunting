@@ -47,8 +47,9 @@ Focused Phase 1 workflow: https://github.com/benspilker-yahoo/website-lead-hunti
 
 - Focused Phase 1 workflow completed successfully (both jobs green).
 
-- Current-branch five-suite regression: **59 passed**.
+- Current-branch capture-integration regression suite: **65 passed** (including the new capture fingerprint, per-replicate artifact, prompt-isolation, and aggregation-isolation tests).
 - Deterministic Playwright browser fixtures: **21 passed** (9 Phase 0 contracts + 12 Phase 1 contracts).
+- Latest integrated Phase 1 workflow: https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51902229182 — both jobs succeeded.
 - The pinned historical baseline remains **58 passed, 1 failed** because the old pinned test contains the previously documented stale `Do not add points` assertion. The historical commit was not rewritten; the current-branch assertion now checks the proposed-only guardrails. This expected historical mismatch is isolated from the focused Phase 1 workflow, which is green.
 - Python compilation of the pinned collector/scorer step passed.
 - The synthetic tests cover positive, negative, and inconclusive cases for breakpoint validity/overflow, the 360px and 430px mobile profiles, the 768px tablet-touch profile, pointer-obstructing versus harmless overlap, target sizing, hitbox geometry, spacing/collisions, custom-control inventory limits, and exclusion from the NIM prompt projection.
@@ -57,8 +58,8 @@ These are fixture results, not a new live-site assessment. Existing lead scores 
 
 ## 5. Non-regression checks
 
-- Active scorer blob remains `d4c6bc3e5d0969ff8ca5786eeb5820f128c71ea9`, matching the Phase 0 pinned baseline.
-- No files under the active scorer, NIM prompt, factor calibration, queue, or lead qualification logic were changed by Phase 1.
+- Active branch scorer blob remains `d4c6bc3e5d0969ff8ca5786eeb5820f128c71ea9`, matching the Phase 0 pinned baseline. The live OCR workflow separately checks out `fixed-factors-v25` evaluator commit `cfffb542507a760ae525ee70949b50b8bdbd96c9` (pinned scorer blob `e4e5b8baaaccd105e5c418bdad1c4f3201f08033`), the same evaluator commit recorded for the original Creative Stone 70/100 baseline.
+- No files under the active scorer, NIM prompt, factor calibration, queue, or lead qualification logic were changed by this integration. The pinned v25 contract remains seven factors (`hero_imagery`, `image_quality`, `design_freshness`, `readability`, `layout_mobile`, `broken_images`, `interactions`); general severity points remain 0/5/25/50, design-freshness points 0/5/50/60, and interaction technical points 0/1/5/10. Existing per-factor severity maxima, score cap of 100, existing transport/navigation floors and bonuses, and verdict thresholds (Pass below 50, Medium 50–74, High 75–100) remain unchanged.
 - Three independent assessment replicates remain unchanged. Multiple viewport profiles are evidence within one replicate, not extra replicates.
 - No screenshots or image bytes are sent to NIM.
 
