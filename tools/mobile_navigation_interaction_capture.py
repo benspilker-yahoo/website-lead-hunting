@@ -316,9 +316,40 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             for x in opened["items"]),default=0)
         result["navigation_depth"]=max(result["navigation_depth"] or 1,
             result["observed_dom_max_depth"] or 1)
-        # Escape is a safe, non-navigational dismissal check.
-        try:
-            await page.keyboard.press("Escape")
+        # Prefer an explicit close/dismiss control when exposed; otherwise test Escape.
+        close_controls=await page.evaluate("""() => [...document.querySelectorAll(
+          'button,[role="button"],a[role="button"]')].filter(el=>{
+            const r=el.getBoundingClientRect(),st=getComputedStyle(el);
+            const label=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
+            return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
+              st.display!=='none'&&st.visibility!=='hidden'&&
+              /^(close|dismiss|collapse)(\\b|\\s)/i.test(label);
+          }).map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'').trim()}))""")
+        if close_controls:
+            try:
+                close=page.get_by_role("button",name=close_controls[0]["label"],exact=True)
+                if await close.count()==1:
+                    await close.click(timeout=2000); await page.wait_for_timeout(180)
+                    after_close=await inventory()
+                    dismissed=len(after_close["visibleLinks"])<=len(before["visibleLinks"])
+                    result["close_behavior"]={"method":"explicit_control","label":close_controls[0]["label"],
+                        "status":"dismissed" if dismissed else "still_expanded",
+                        "visible_links_after":after_close["visibleLinks"]}
+                    if dismissed:
+                        record_outcome("positive","explicit_close_control","Visible close control returned the menu to its collapsed link state.")
+                    else:
+                        record_outcome("inconclusive","explicit_close_unverified","Close control click did not establish a collapsed state.")
+                else:
+                    result["close_behavior"]={"method":"explicit_control","status":"inconclusive",
+                        "reason":"Close control was not uniquely resolvable."}
+                    record_outcome("inconclusive","close_control_not_unique","Close control could not be uniquely resolved.")
+            except Exception as exc:
+                result["close_behavior"]={"method":"explicit_control","status":"inconclusive","error":type(exc).__name__}
+                record_outcome("inconclusive","close_control_failed","Explicit close control could not be verified.")
+        # Escape remains a fallback when there is no explicit close control.
+        if result["close_behavior"].get("status")=="not_tested":
+            try:
+                await page.keyboard.press("Escape")
             await page.wait_for_timeout(200)
             after_escape=await inventory()
             result["close_behavior"]={"method":"Escape",
@@ -332,7 +363,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     "Escape did not produce a reliable collapsed state.")
         except Exception as exc:
             result["close_behavior"]={"method":"Escape","status":"inconclusive","error":type(exc).__name__}
-            record_outcome("inconclusive","escape_probe_failed","Escape dismissal could not be verified.")
+                record_outcome("inconclusive","escape_probe_failed","Escape dismissal could not be verified.")
         result["status"]="completed" if all(
             x.get("status")=="expanded" for x in result["submenu_states"]) else "partial"
         if not result["submenu_states"]:
