@@ -21,19 +21,23 @@ def validate_viewport(actual: dict, expected: dict = EXPECTED_VIEWPORT) -> dict:
             "actual_layout": dict(actual), "matches": valid}
 
 def classify_mobile_layout(horizontal: dict, viewport: dict) -> dict:
-    """Separate a retained desktop horizontal nav from an unverified mobile menu."""
+    """Separate retained desktop navigation from an unverified mobile menu."""
     items = horizontal.get("items") or []
+    top_level = horizontal.get("top_level_items")
+    measured_items = top_level if top_level is not None else items
     root = horizontal.get("bounds") or {}
-    ys = [float(x.get("rect", {}).get("y", 0)) for x in items if x.get("rect")]
+    ys = [float(x.get("rect", {}).get("y", 0)) for x in measured_items if x.get("rect")]
     same_row = len(ys) >= 2 and max(ys) - min(ys) <= 60
     compact_header = float(root.get("height", 0) or 0) <= 180
-    enough_items = len(items) >= 2
+    enough_items = len(measured_items) >= 2
     viewport_clip = bool(horizontal.get("visual_viewport_clipped"))
     common = {
-        "visible_horizontal_items": len(items),
+        "visible_horizontal_items": len(measured_items),
+        "submenu_candidate_count": len(items),
         "container_overflowing": bool(horizontal.get("container_overflowing", horizontal.get("horizontally_overflowing"))),
         "visual_viewport_clipped": viewport_clip,
         "clipped_item_count": int(horizontal.get("clipped_item_count", 0) or 0),
+        "top_level_item_clipping": horizontal.get("top_level_item_clipping", []),
         "root_clipped_by_visual_viewport": horizontal.get("root_clipped_by_visual_viewport"),
     }
     if horizontal.get("root") and enough_items and same_row and compact_header:
