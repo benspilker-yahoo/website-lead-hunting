@@ -340,6 +340,8 @@ def main():
     p.add_argument("--location",default="",help="Optional location context.")
     p.add_argument("--reference-report",type=Path,default=None,
                    help="Successful image-based NIM report used as the question-level parity reference.")
+    p.add_argument("--navigation-review",type=Path,default=None,
+                   help="Optional independently reviewed nested-mobile-navigation evidence JSON.")
     args=p.parse_args()
     if args.replicates != 3: raise SystemExit("--replicates must be exactly 3; scored assessments require three independent baseline replicates.")
     from nine_site_twelve_view_adapter import safe_http_url, capture_site
@@ -361,7 +363,9 @@ def main():
     import nim_ocr_text_rubric_v1 as ocr_rubric
     import nim_text_evidence_adapter as adapter
     from visual_factor_scoring import ASSESSMENT_VERSION, normalize_and_score
-    from v25_scoring_adapter import score_with_v25_contract
+    from v25_scoring_adapter import (
+        NAVIGATION_AMENDMENT_VERSION, score_with_v25_nav5_contract,
+    )
     if ASSESSMENT_VERSION!="fixed-factors-v25": raise SystemExit("Unexpected scoring contract: "+ASSESSMENT_VERSION)
     nim_api_key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
     if not nim_api_key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
@@ -396,6 +400,15 @@ def main():
     derived_signals_navigation=navigation_quality_evidence
     if navigation_quality_evidence:
         audit["navigation_quality_evidence"]=navigation_quality_evidence
+    navigation_review = {}
+    if args.navigation_review:
+        review_path = args.navigation_review.resolve()
+        if not review_path.is_file():
+            raise SystemExit("Nested-navigation review file does not exist: " + str(review_path))
+        navigation_review = json.loads(review_path.read_text(encoding="utf-8"))
+        if not isinstance(navigation_review, dict):
+            raise SystemExit("Nested-navigation review must be a JSON object.")
+        audit["nested_mobile_navigation_assessment"] = navigation_review
     if set(packet.get("views") or {}) != set(VIEWS):
         raise RuntimeError("Twelve-view evidence coverage failed: "+json.dumps({"expected":list(VIEWS),"actual":sorted((packet.get("views") or {}).keys())}))
     packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name"),
@@ -1265,15 +1278,15 @@ def main():
     v25_audit["mobile_layout_overflow"] = v25_audit.get("mobile_layout_overflow") or derived_signals.get("mobile_layout_overflow") or {}
     replicate_scores=[]
     for item in replicates:
-        scoring=score_with_v25_contract(item,v25_audit,normalize_and_score)
+        scoring=score_with_v25_nav5_contract(item,v25_audit,normalize_and_score)
         scoring=apply_critical_transport_override(scoring,transport_health["classification"])
-        item["scoring"]={"method":"fixed-factors-v25","evidence_mode":"ocr_dom_cv_text_only",**scoring}
+        item["scoring"]={"method":NAVIGATION_AMENDMENT_VERSION,"evidence_mode":"ocr_dom_cv_text_only",**scoring}
         replicate_scores.append({"replicate":item["replicate"],**{
             key:value for key,value in scoring.items() if key!="v25_result"
         }})
     # Score the factor-level means with the pinned v25 contract. Raw replicate
     # diagnostics remain intact; no locally defined weights or point mappings.
-    aggregate_scoring=score_with_v25_contract(aggregate_record,v25_audit,normalize_and_score)
+    aggregate_scoring=score_with_v25_nav5_contract(aggregate_record,v25_audit,normalize_and_score)
     aggregate_scoring=apply_critical_transport_override(aggregate_scoring,transport_health["classification"])
     critical_transport_override=aggregate_scoring.get("critical_transport_override") or {"applied":False}
     whole_replicate_eligible=bool(quality_gate.get("evidence_completeness",{}).get("scoring_eligible"))
@@ -1282,10 +1295,11 @@ def main():
         aggregate_scoring["verdict"]=None
         aggregate_scoring["scoring_eligible"]=False
         aggregate_scoring["withheld_reason"]="Three complete independently eligible replicates are required; a fully valid additional replicate may replace an incomplete baseline attempt, but factor-wise fragments from an incomplete retry cannot fill a slot."
-    aggregate_record["scoring"]={"method":"fixed-factors-v25","evidence_mode":"ocr_dom_cv_text_only",**aggregate_scoring}
+    aggregate_record["scoring"]={"method":NAVIGATION_AMENDMENT_VERSION,"evidence_mode":"ocr_dom_cv_text_only",**aggregate_scoring}
     aggregate_score_row={key:value for key,value in aggregate_scoring.items() if key!="v25_result"}
     mean_score=aggregate_scoring.get("score")
-    score_verdict=("high" if mean_score>=75 else "medium" if mean_score>=50 else "pass") if mean_score is not None else None
+    score_verdict=aggregate_scoring.get("score_verdict") or (("high" if mean_score>=75 else "medium" if mean_score>=50 else "pass") if mean_score is not None else None)
+    qualification_verdict=aggregate_scoring.get("qualification_verdict") or aggregate_scoring.get("verdict") or score_verdict
     from nim_feature_parity import build_question_parity
     reference_report=json.loads(args.reference_report.read_text(encoding="utf-8")) if args.reference_report else None
     question_parity=build_question_parity({"replicates":replicates},original_visual_questions,
@@ -1304,7 +1318,8 @@ def main():
     report={
         "benchmark":"reusable-website-ocr-dom-cv-text-only-v1",
         "site":TARGET["business"],"location":TARGET["location"],"requested_url":requested_url,"capture_url":capture_url,"website":final_url,"capture_status":"loaded",
-        "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
+        "scoring_contract":NAVIGATION_AMENDMENT_VERSION,"pinned_base_scoring_contract":ASSESSMENT_VERSION,
+        "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
         "capture_fingerprint":phase1_layout_diagnostics.get("capture_fingerprint"),
         "phase1_layout_diagnostics":{
@@ -1324,13 +1339,21 @@ def main():
         "replicate_scores":replicate_scores,"aggregate_scoring":aggregate_score_row,
         "aggregate_factor_scores":aggregate_record.get("factor_means") or {},
         "replicate_quality_gate":quality_gate,
-        "score":mean_score,"verdict":score_verdict,"mean_score":mean_score,
-        "score_type":"fixed_factors_v25_with_critical_transport_override" if critical_transport_override.get("applied") else "fixed_factors_v25_scored_from_ocr_dom_evidence",
-        "score_method":{"version":"fixed-factors-v25",
-            "formula":"Ordered factor severity means are computed with the pinned v25 evaluator; no locally redefined weights or severity points.",
+        "score":mean_score,"verdict":qualification_verdict,"score_verdict":score_verdict,
+        "qualification_verdict":qualification_verdict,"promotion_review_required":bool(aggregate_scoring.get("promotion_review_required")),
+        "nested_mobile_navigation":aggregate_scoring.get("nested_mobile_navigation") or {},
+        "nested_mobile_navigation_points":aggregate_scoring.get("nested_mobile_navigation_points",0),
+        "mean_score":mean_score,
+        "score_type":("fixed_factors_v25_nav5_with_critical_transport_override" if critical_transport_override.get("applied")
+            else "fixed_factors_v25_nav5_scored_from_ocr_dom_evidence"),
+        "score_method":{"version":NAVIGATION_AMENDMENT_VERSION,
+            "formula":"Pinned v25 factor arithmetic plus one separately evidenced five-point nested-mobile-navigation deduction within layout_mobile; no new factor or changed severity weights.",
             "score_eligibility":"Three independently complete replicates are required. A fully valid additional replicate replaces an incomplete baseline attempt; partial retries remain diagnostic-only and cannot contribute factor-wise fragments. image_quality and interactions remain optional. Confirmed HTTP-only or TLS transport failure overrides normal factor eligibility and assigns an overall score of 100; normal factor diagnostics remain preserved.",
             "verdict_bands":{"pass":"0-49","medium":"50-74","high":"75-100"},
             "calibration_status":"provisional_until_paired_vision_reference_validation",
+            "nested_navigation_amendment":{"points":5,"factor":"layout_mobile",
+                "requires":"Touch-verified expansion, independent capture consistency, panel OCR/DOM reconciliation, human-confirmed visitor impact, and explicit root-cause deduplication.",
+                "review_supplied":bool(navigation_review)},
             "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9"},
         "assessment_status":"completed_scored" if mean_score is not None else "completed_unscored",
         "score_eligibility":{"eligible":mean_score is not None,
@@ -1372,7 +1395,8 @@ def main():
     lines=["# Website — reusable OCR/DOM/CV text-only assessment","",
         f"- Status: **{report['assessment_status']}**",
         f"- Fixed-factors-v25 score: **{mean_score if mean_score is not None else 'unavailable'} / 100**",
-        f"- Verdict: **{score_verdict or 'unavailable'}**",
+        f"- Numeric score band: **{score_verdict or 'unavailable'}**",
+        f"- Qualification verdict: **{qualification_verdict or 'unavailable'}**",
         f"- Scoring method: **{report['score_type']}**",
         "- Calibration status: **provisional; paired vision-reference validation is still required**",
         f"- Replicates: **{args.replicates} baseline + {len(replicates)-args.replicates} conditional retry**",f"- Model(s): {', '.join(returned_models) or 'not returned'}",
@@ -1386,7 +1410,8 @@ def main():
         "- Image-model question agreement: **Not measurable; historical per-cue answers unavailable**",
         f"- Uncertain factors: {', '.join(uncertain_factors) or 'none'}",
         f"- Mobile nested navigation: **{(navigation_quality_evidence.get('mobile_nested_navigation') or {}).get('state','unknown')}** (max depth {(navigation_quality_evidence.get('mobile_nested_navigation') or {}).get('maximum_depth')})",
-        "- Navigation diagnostics: **evidence-only; no new score factor or automatic deduction**",
+        f"- Nested-navigation deduction: **{aggregate_scoring.get('nested_mobile_navigation_points',0)} points** within layout_mobile",
+        f"- Nested-navigation review: **{(aggregate_scoring.get('nested_mobile_navigation') or {}).get('reason','not supplied')}**",
         f"- Evidence completeness: {quality_gate.get('evidence_completeness',{}).get('status','pending')}",
         f"- Required core factors: {quality_gate.get('evidence_completeness',{}).get('required_factor_count',len(REQUIRED_FACTORS))} required; {len(quality_gate.get('evidence_completeness',{}).get('assessed_required_factors',[]))} assessed; {len(quality_gate.get('evidence_completeness',{}).get('unresolved_factors',[]))} unresolved",
         f"- Optional factors: {len(quality_gate.get('evidence_completeness',{}).get('optional_assessed_factors',[]))} assessed; {len(quality_gate.get('evidence_completeness',{}).get('optional_unassessed_factors',[]))} unassessed; {len(quality_gate.get('evidence_completeness',{}).get('optional_not_applicable_factors',[]))} not applicable",
@@ -1397,7 +1422,7 @@ def main():
         item=first_factors.get(name,{})
         lines.append(f"| {name} | {item.get('state')} | {item.get('severity')} | {str(item.get('evidence') or '').replace('|','/')} |")
     (args.output.parent/"summary.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
-    print(json.dumps({"status":report["assessment_status"],"score":mean_score,"verdict":score_verdict,
+    print(json.dumps({"status":report["assessment_status"],"score":mean_score,"verdict":qualification_verdict,"score_verdict":score_verdict,
         "replicates_completed":len(replicates),"replicate_scores":replicate_scores,
         "uncertain_factors":uncertain_factors,"evidence_mode":"ocr_dom_cv_text_only",
         "image_payloads_sent_to_nim":False,"text_only_request_count":len(REQUEST_LOG),
