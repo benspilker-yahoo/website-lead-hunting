@@ -131,6 +131,8 @@ def test_creative_stone_historical_evidence_adds_five_layout_points_once():
     assert result["base_v25_score"] == 70
     assert result["factor_points"]["layout_mobile"] == 10
     assert result["nested_mobile_navigation_points"] == 5
+    assert result["nested_mobile_navigation_applied_points"] == 5
+    assert result["nested_mobile_navigation_confirmed_points"] == 5
     assert result["score_verdict"] == "high"
     # Do not silently promote a previously Medium lead across the threshold.
     assert result["qualification_verdict"] == "medium"
@@ -138,6 +140,25 @@ def test_creative_stone_historical_evidence_adds_five_layout_points_once():
     assert result["promotion_review_required"] is True
     assert sum(item.get("cue") == "nested_mobile_navigation"
                for item in result["score_contributions"]) == 1
+
+
+def test_confirmed_review_points_are_reported_when_score_is_withheld():
+    replicate = eligible_replicate()
+    replicate["factors"]["hero_imagery"] = {
+        "state": "uncertain", "severity": None, "evidence": "Hero evidence was not resolved."
+    }
+    replicate["evidence_coverage"] = {
+        "score_eligible": False, "blocked_factors": ["hero_imagery"]
+    }
+    result = score_with_v25_nav5_contract(
+        replicate, creative_stone_audit(),
+        lambda *_: (_ for _ in ()).throw(AssertionError("withheld replicate must not reach scorer"))
+    )
+    assert result["score"] is None
+    assert result["nested_mobile_navigation"]["confirmed"] is True
+    assert result["nested_mobile_navigation_confirmed_points"] == 5
+    assert result["nested_mobile_navigation_applied_points"] == 0
+    assert result["nested_mobile_navigation_points"] == 0
 
 
 def test_fresh_inconclusive_probe_without_historical_independent_review_does_not_score():
