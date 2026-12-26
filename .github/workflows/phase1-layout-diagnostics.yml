@@ -74,5 +74,5 @@ jobs:
           python -m pytest -q -ra \
             tests/test_phase0_browser_fixtures.py \
             tests/test_phase1_layout_diagnostics.py \
-            tests/test_dom_snapshot_browser_contract.py \\
+            tests/test_dom_snapshot_browser_contract.py \
             tests/test_mobile_navigation_interaction_capture.py
