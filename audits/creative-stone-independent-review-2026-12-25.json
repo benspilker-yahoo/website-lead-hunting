@@ -186,5 +186,146 @@
     "https://www.creativestoneandwoodwork.com/portfolio",
     "https://www.creativestoneandwoodwork.com/reviews",
     "https://www.creativestoneandwoodwork.com/free-estimate"
-  ]
+  ],
+  "responsive_visual_inspection": {
+    "status": "captured_preliminary_visual_measurements",
+    "run": {
+      "workflow": "Creative Stone independent visual inspection",
+      "run_id": 51886610648,
+      "run_url": "https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51886610648",
+      "conclusion": "success",
+      "artifact_id": 17887783195,
+      "artifact_url": "https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51886610648/artifacts/17887783195",
+      "artifact_name": "creative-stone-independent-visual-inspection-51886610648"
+    },
+    "capture_scope": {
+      "pages": [
+        "home",
+        "services",
+        "portfolio",
+        "estimate"
+      ],
+      "viewports": {
+        "desktop": {
+          "requested_css_px": "1440x1000",
+          "capture_status": "captured"
+        },
+        "tablet": {
+          "requested_css_px": "768x1024",
+          "capture_status": "captured"
+        },
+        "mobile": {
+          "requested_css_px": "390x844",
+          "capture_status": "captured"
+        }
+      },
+      "screenshots_per_page_viewport": 2,
+      "full_page_and_viewport_screenshots": true,
+      "form_submission": "not_performed",
+      "score_computed": false
+    },
+    "measured_findings": {
+      "desktop": {
+        "all_four_pages_http_200": true,
+        "document_width_px": 1440,
+        "horizontal_overflow_px": 0,
+        "interpretation": "No horizontal overflow at the requested 1440px desktop width in the four inspected pages."
+      },
+      "tablet": {
+        "all_four_pages_http_200": true,
+        "document_scroll_width_px": 1100,
+        "requested_viewport_width_px": 768,
+        "horizontal_overflow_px": 332,
+        "affected_pages": [
+          "home",
+          "services",
+          "portfolio",
+          "estimate"
+        ],
+        "interpretation": "All four pages exceed the 768px viewport by 332px. The screenshots visibly clip the right side of the navigation, hero heading, and estimate form."
+      },
+      "mobile": {
+        "all_four_pages_http_200": true,
+        "requested_viewport_px": "390x844",
+        "reported_layout_inner_width_px": 1160,
+        "reported_layout_inner_height_px": 2511,
+        "document_scroll_width_px": 1160,
+        "reported_document_horizontal_overflow_px": 0,
+        "interpretation": "The browser was asked for a 390px mobile viewport, but the page laid out at 1160 CSS px and was visually scaled down to fit the narrow screenshot. The zero overflow result is therefore misleading; mobile usability is not validated by that metric. A follow-up capture records visualViewport scale and viewport-meta content to distinguish viewport scaling from responsive layout."
+      },
+      "image_loading": {
+        "home": {
+          "loaded": 26,
+          "total": 26
+        },
+        "services": {
+          "loaded": 9,
+          "total": 9
+        },
+        "portfolio": {
+          "loaded": 36,
+          "total": 36
+        },
+        "estimate": {
+          "loaded": 7,
+          "total": 7
+        },
+        "interpretation": "All visible image elements on the four inspected pages loaded in this capture."
+      },
+      "portfolio": {
+        "gallery_layout": "Three-column desktop gallery with paginated project photos.",
+        "project_thumbnail_dimensions_px": "300x225",
+        "observations": [
+          "The gallery contains varied outdoor living, patio, fireplace, paver, pergola, and kitchen project photographs.",
+          "The photographs are relevant to the services and provide concrete examples of completed work.",
+          "Thumbnail resolution is modest but adequate for the displayed 300x225 gallery slots; enlarged/lightbox image quality was not separately verified."
+        ],
+        "assessment": "Positive portfolio substance and image relevance; presentation and thumbnail resolution are dated/modest."
+      },
+      "estimate_form": {
+        "main_form_field_count": 21,
+        "main_form_required_field_count": 5,
+        "main_form_visible_fields_below_44px_height": 20,
+        "main_form_typical_input_height_px": 38,
+        "footer_contact_form_field_count": 7,
+        "footer_contact_form_required_field_count": 4,
+        "form_submission": "Not submitted.",
+        "observations": [
+          "The main estimate form gathers useful project qualification information, including contact details, project location, project type, product interest, timeframe, quantity, and observations.",
+          "The main form is extensive and organized into Personal Info and Project Info sections.",
+          "The visible controls are generally 38px tall on desktop, below a 44px touch-target benchmark.",
+          "The mobile screenshot scales the desktop form down substantially, making fields and labels visually small.",
+          "The form includes an image CAPTCHA; its accessibility and successful completion were not tested."
+        ],
+        "assessment": "Strong information-gathering design, but mobile usability and touch target sizing are meaningful weaknesses."
+      }
+    },
+    "cross_reference_to_run_89_interaction_audits": {
+      "desktop_and_mobile_viewports_tested": "1440x900 and 390x844",
+      "visible_controls": 63,
+      "focusable_controls": 63,
+      "unnamed_focusable_controls": 12,
+      "small_focusable_targets": 44,
+      "empty_or_javascript_links": 16,
+      "same_origin_route_get_probes": "All tested primary routes returned HTTP 200.",
+      "keyboard_focus_indicator": "Focus traversal occurred, but sampled controls had no visible outline or box-shadow indicator.",
+      "forms_submitted": false,
+      "interpretation": "Navigation destinations are reachable, but keyboard focus visibility, target sizing, and mobile scaling remain weaknesses."
+    },
+    "factor_reconciliation": {
+      "design_freshness": "Visual screenshots confirm dated branding, navigation, typography, and section presentation. Portfolio imagery is a genuine strength and should be represented separately from overall visual modernity.",
+      "readability": "The desktop page is readable at full width, but the mobile-scaled screenshot makes text and form labels very small. This is stronger evidence of a responsive legibility issue than the prior text-only review captured.",
+      "layout_mobile": "The 332px tablet overflow and 1160px mobile layout width indicate a material evidence gap. Run 89's 5-point mobile deduction should be reviewed against this evidence, but no score is changed in this record.",
+      "hero_imagery": "The outdoor-living photographs are relevant and visually compelling; retain the positive hero finding while noting older slideshow treatment and overlay typography.",
+      "broken_images": "All 78 image elements across the four inspected pages loaded (26+9+36+7); this is a separate successful technical dimension.",
+      "image_quality": "Portfolio quality/relevance is a strength; 300x225 thumbnails and repeated visual subjects constrain perceived variety and detail.",
+      "interactions": "The estimate form is functionally rich in structure, but touch target sizes, CAPTCHA accessibility, keyboard focus indicators, and actual submission behavior remain concerns."
+    },
+    "limitations": [
+      "The browser run did not submit forms or send customer data.",
+      "The mobile layout-width anomaly requires confirmation using visualViewport scale and viewport-meta content from the follow-up run.",
+      "The browser inspection did not open every portfolio lightbox image or submit a real estimate.",
+      "These observations are independent evidence, not a replacement score or a basis to alter v25."
+    ]
+  }
 }
