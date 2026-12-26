@@ -57,7 +57,7 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
         adapter = (root / "tools/nine_site_twelve_view_adapter.py").read_text(encoding="utf-8")
         workflow = (root / ".github/workflows/website-ocr-assessment.yml").read_text(encoding="utf-8")
         self.assertIn("capture_mobile_navigation_interaction(", adapter)
-        self.assertIn("page, output / \\"mobile-navigation\\"", adapter)
+        self.assertIn('page, output / "mobile-navigation"', adapter)
         self.assertIn("navigation_audit[\"capture_fingerprint\"] = capture_fingerprint", adapter)
         self.assertIn("navigation_screenshots", adapter)
         self.assertIn('"mobile_navigation_interaction":navigation_audit', adapter)
