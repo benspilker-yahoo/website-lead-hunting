@@ -432,7 +432,6 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
             "activation_method":"hover_only_supporting_desktop_evidence",
             "mobile_evidence_credit":False,"screenshots":[]}
     try:
-        services=page.locator("a.has_child").filter(has=page.locator("xpath=.")) 
         await page.evaluate("""() => {
           for(const a of document.querySelectorAll('a.has_child')){
             if((a.textContent||'').trim().toLowerCase()==='services')
