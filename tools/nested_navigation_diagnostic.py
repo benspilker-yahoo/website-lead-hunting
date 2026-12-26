@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fast, scoring-independent mobile nested-navigation diagnostic."""
+"""Scoring-independent mobile nested-navigation diagnostic."""
 from __future__ import annotations
 import argparse, asyncio, json, re
 from pathlib import Path
@@ -8,31 +8,45 @@ from PIL import Image
 import pytesseract
 from pytesseract import Output
 
+EXPECTED_VIEWPORT = {"width": 390, "height": 844}
+
 def normalize(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (value or "").lower()).strip()
 
+def validate_viewport(actual: dict, expected: dict = EXPECTED_VIEWPORT) -> dict:
+    matches = actual.get("width") == expected["width"] and actual.get("height") == expected["height"]
+    return {"status": "verified" if matches else "mismatch", "expected": dict(expected),
+            "actual": dict(actual), "matches": matches}
+
+def classify_main_menu_attempt(before_url: str, after_url: str, before_labels: list[str],
+                               after_labels: list[str], aria_expanded: str | None,
+                               controlled_panel_visible: bool) -> dict:
+    if before_url != after_url:
+        return {"status": "rejected_navigation", "reason": "URL changed during menu-control test."}
+    added = sorted(set(after_labels) - set(before_labels))
+    if aria_expanded in {"true", "1"} or controlled_panel_visible or added:
+        return {"status": "opened", "newly_visible_labels": added,
+                "aria_expanded": aria_expanded, "controlled_panel_visible": controlled_panel_visible}
+    return {"status": "not_verified", "reason": "No observable menu expansion evidence."}
+
 def ocr_menu_region(image_path: Path, bounds: dict) -> dict:
-    """OCR only the clipped navigation root, never the whole viewport."""
     image = Image.open(image_path)
     left=max(0,int(bounds["x"])); top=max(0,int(bounds["y"]))
-    right=min(image.width,int(bounds["x"]+bounds["width"]))
-    bottom=min(image.height,int(bounds["y"]+bounds["height"]))
+    right=min(image.width,int(bounds["x"]+bounds["width"])); bottom=min(image.height,int(bounds["y"]+bounds["height"]))
     if right<=left or bottom<=top:
         return {"status":"no_menu_region","text":"","words":[],"mean_confidence":None}
-    crop=image.crop((left,top,right,bottom))
-    data=pytesseract.image_to_data(crop,output_type=Output.DICT)
+    data=pytesseract.image_to_data(image.crop((left,top,right,bottom)),output_type=Output.DICT)
     words=[]
     for i,raw in enumerate(data["text"]):
         word=(raw or "").strip()
         try: confidence=float(data["conf"][i])
         except (TypeError,ValueError): confidence=-1
         if word and confidence>=0:
-            words.append({"text":word,"confidence":round(confidence,1),
-              "box":{"x":int(data["left"][i]),"y":int(data["top"][i]),
-                     "width":int(data["width"][i]),"height":int(data["height"][i])}})
-    return {"status":"observed" if words else "no_text_detected","text":" ".join(x["text"] for x in words)[:3000],
-      "words":words[:250],"crop_bounds":{"x":left,"y":top,"width":right-left,"height":bottom-top},
-      "mean_confidence":round(sum(x["confidence"] for x in words)/len(words),1) if words else None}
+            words.append({"text":word,"confidence":round(confidence,1)})
+    return {"status":"observed" if words else "no_text_detected",
+        "text":" ".join(x["text"] for x in words)[:3000],"words":words[:250],
+        "crop_bounds":{"x":left,"y":top,"width":right-left,"height":bottom-top},
+        "mean_confidence":round(sum(x["confidence"] for x in words)/len(words),1) if words else None}
 
 def compare_ocr_dom(ocr: dict, labels: list[str]) -> dict:
     tokens={normalize(x["text"]) for x in ocr.get("words",[]) if normalize(x["text"])}
@@ -43,187 +57,209 @@ def compare_ocr_dom(ocr: dict, labels: list[str]) -> dict:
         else: dom_only.append(label)
     matched={normalize(t) for label in matches for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9'&-]*",label)}
     return {"status":"compared" if tokens or labels else "inconclusive",
-      "matching_dom_labels":matches,"dom_only_labels":dom_only,
-      "ocr_only_tokens":sorted(tokens-matched)[:100],"matched_label_count":len(matches),"dom_only_count":len(dom_only)}
+        "matching_dom_labels":matches,"dom_only_labels":dom_only,
+        "ocr_only_tokens":sorted(tokens-matched)[:100],"matched_label_count":len(matches),"dom_only_count":len(dom_only)}
 
-async def nav_snapshot(page) -> dict:
+async def page_snapshot(page) -> dict:
     return await page.evaluate("""() => {
-      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);
-        return r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight&&
-          s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden;};
-      const roots=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis);
-      const root=roots.sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];
-      if(!root)return {url:location.href,root:null,labels:[],bounds:null};
+      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>1&&r.height>1&&
+        r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&
+        s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden;};
       const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,140);
-      const labels=[...root.querySelectorAll('a[href],[role="menuitem"],button')].filter(vis).map(label).filter(Boolean);
-      const r=root.getBoundingClientRect();
-      return {url:location.href,root:root.tagName+'#'+(root.id||'')+'.'+String(root.className||'').slice(0,100),
-        labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height}};
-    }""")
-
-async def discover_candidates(page) -> list[dict]:
-    return await page.evaluate("""() => {
-      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);
-        return r.width>2&&r.height>2&&r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight&&
-          s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
       const roots=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis);
       const root=roots.sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];
-      if(!root)return [];
-      const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,120);
-      const out=[];
-      for(const el of root.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[aria-haspopup],[onclick],li,a[href^="#"]')){
-        if(!vis(el)||el.hasAttribute('data-navdiag-probe'))continue;
-        const href=el.getAttribute('href')||'';
-        const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||href;
-        let panel=null,relation='';
-        const id=raw.trim().replace(/^#/,'');
-        if(id) {panel=document.getElementById(id);if(panel)relation='explicit_target';}
-        if(!panel&&el.tagName==='LI'){
-          panel=[...el.children].find(x=>x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
-          if(panel)relation='owned_child_list';
-        }
-        if(!panel&&el.parentElement){
-          panel=[...el.parentElement.children].find(x=>x!==el&&x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
-          if(panel)relation='sibling_child_list';
-        }
-        if(!panel)continue;
-        const text=label(el);
-        if(!text||/^(back|previous|return|close|dismiss|menu)$/i.test(text))continue;
-        if(el.tagName==='A'&&!href.startsWith('#')&&!el.hasAttribute('aria-controls'))continue;
-        const probe='navdiag-'+out.length+'-'+Math.round(el.getBoundingClientRect().x)+'-'+Math.round(el.getBoundingClientRect().y);
-        el.setAttribute('data-navdiag-probe',probe);
-        const r=el.getBoundingClientRect();
-        out.push({probe,label:text,relation,panel_id:panel.id||'',panel_tag:panel.tagName,
-          panel_class:String(panel.className||'').slice(0,100),
-          panel_key:panel.id?'id:'+panel.id:'rel:'+relation+':'+label(el),
-          panel_visible:vis(panel),bounds:{x:r.x,y:r.y,width:r.width,height:r.height}});
-      }
-      return out;
+      const links=[...document.querySelectorAll('a[href],[role="menuitem"],[role="link"]')].filter(vis).map(label).filter(Boolean);
+      const bounds=root?(()=>{const r=root.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})():null;
+      const panelLabels=root?[...root.querySelectorAll('a[href],[role="menuitem"],button')].filter(vis).map(label).filter(Boolean):[];
+      return {url:location.href,root:root?(root.tagName+'#'+(root.id||'')+'.'+String(root.className||'').slice(0,100)):null,
+        labels:[...new Set(panelLabels)],visible_links:[...new Set(links)],bounds};
     }""")
+
+async def discover_main_menu_candidates(page) -> list[dict]:
+    return await page.evaluate("""() => {
+      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>3&&r.height>3&&
+        r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&
+        s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled&&s.pointerEvents!=='none';};
+      const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||e.getAttribute('data-testid')||'').replace(/\\s+/g,' ').trim().slice(0,100);
+      const header=e=>e.closest('header,[role="banner"],nav,[role="navigation"]')||e.getBoundingClientRect().top<Math.min(180,innerHeight*.3);
+      const pool=[...document.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[aria-haspopup],summary,[onclick]')];
+      for(const e of document.querySelectorAll('header *,[role="banner"] *,nav *,[role="navigation"] *'))
+        if(e.querySelector('svg')||getComputedStyle(e).cursor==='pointer')pool.push(e);
+      const seen=new Set(),out=[];
+      for(const e of pool){
+        if(seen.has(e)||!vis(e)||!header(e))continue;seen.add(e);
+        if(e.tagName==='IMG'||e.closest('a[href]')&&!e.closest('button,[role="button"]'))continue;
+        const text=label(e),cls=String(e.className?.baseVal||e.className||'');
+        if(e.querySelector('img')||/logo|brand|social|facebook|instagram/i.test([text,cls,e.id].join(' ')))continue;
+        const explicit=/menu|navigation|hamburger|nav[-_ ]?(toggle|trigger)|drawer/i.test([text,cls,e.id].join(' '));
+        const semantic=e.hasAttribute('aria-expanded')||e.hasAttribute('aria-controls')||e.hasAttribute('aria-haspopup')||e.tagName==='SUMMARY'||e.getAttribute('role')==='button';
+        const svg=e.tagName==='SVG'||!!e.querySelector('svg'),handler=typeof e.onclick==='function'||e.hasAttribute('onclick');
+        const pointer=getComputedStyle(e).cursor==='pointer';
+        const r=e.getBoundingClientRect(),compact=r.width<=100&&r.height<=100;
+        let score=explicit?100:semantic?85:handler?65:(svg&&pointer&&compact)?55:0;
+        if(!score)continue;
+        const probe='mainmenu-'+out.length+'-'+Math.round(r.x)+'-'+Math.round(r.y);e.setAttribute('data-mainmenu-probe',probe);
+        out.push({probe,label:text||'[icon control]',tag:e.tagName,score,signals:{explicit,semantic,svg,handler,pointer},
+          controls:e.getAttribute('aria-controls')||e.getAttribute('data-target')||e.getAttribute('data-bs-target')||'',
+          aria_expanded:e.getAttribute('aria-expanded'),rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}});
+      }
+      return out.sort((a,b)=>b.score-a.score||a.rect.y-b.rect.y||b.rect.x-a.rect.x).slice(0,12);
+    }""")
+
+async def controlled_panel_visible(page, candidate: dict) -> bool:
+    raw=(candidate.get("controls") or "").strip()
+    if not raw:return False
+    return await page.evaluate("""raw=>{
+      const id=raw.replace(/^#/,'').replace(/^.*#/,''),el=document.getElementById(id);
+      if(!el)return false;const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+      return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!el.hidden;
+    }""",raw)
 
 async def panel_snapshot(page, probe: str) -> dict:
     return await page.evaluate("""probe=>{
-      const el=document.querySelector('[data-navdiag-probe="'+CSS.escape(probe)+'"]');
-      if(!el)return {exists:false};
-      const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
-        el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||el.getAttribute('href')||'';
-      const id=raw.trim().replace(/^#/,'');
-      let panel=id?document.getElementById(id):null;
+      const el=document.querySelector('[data-navdiag-probe="'+CSS.escape(probe)+'"]');if(!el)return {related:false,visible:false,labels:[]};
+      const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||el.getAttribute('href')||'';
+      const id=raw.trim().replace(/^#/,'');let panel=id?document.getElementById(id):null;
       if(!panel&&el.tagName==='LI')panel=[...el.children].find(x=>x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
       if(!panel&&el.parentElement)panel=[...el.parentElement.children].find(x=>x!==el&&x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
-      if(!panel)return {exists:true,related:false,visible:false,labels:[]};
-      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);
-        return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&
-          Number(s.opacity||1)>0&&!e.hidden&&e.getAttribute('aria-hidden')!=='true';};
-      const labels=[...panel.querySelectorAll('a[href],[role="menuitem"],button,li')].filter(vis)
-        .map(e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim()).filter(Boolean);
-      const r=panel.getBoundingClientRect();
-      return {exists:true,related:true,visible:vis(panel),labels:[...new Set(labels)],
-        bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panel.id?'id:'+panel.id:
-          panel.tagName+':'+(panel.className?.baseVal||panel.className||'')};
+      if(!panel)return {related:false,visible:false,labels:[]};
+      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&e.getAttribute('aria-hidden')!=='true';};
+      const labels=[...panel.querySelectorAll('a[href],[role="menuitem"],button,li')].filter(vis).map(e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim()).filter(Boolean);
+      const r=panel.getBoundingClientRect();return {related:true,visible:vis(panel),labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panel.id?'id:'+panel.id:panel.tagName+':'+String(panel.className||'')};
     }""",probe)
 
 def classify_observation(before_url: str, after_url: str, before_root: str, after_root: str,
                          before_panel: dict, after_panel: dict, seen_panels: set[str]) -> dict:
-    if after_url != before_url:
-        return {"status":"rejected_navigation","reason":"URL changed after click; treated as ordinary navigation."}
-    if after_root != before_root:
-        return {"status":"inconclusive","reason":"Navigation root changed; cannot attribute expansion."}
-    if not after_panel.get("related"):
-        return {"status":"inconclusive","reason":"Clicked control no longer resolves to its associated panel."}
+    if after_url != before_url:return {"status":"rejected_navigation","reason":"URL changed after click; treated as ordinary navigation."}
+    if after_root != before_root:return {"status":"inconclusive","reason":"Navigation root changed; cannot attribute expansion."}
+    if not after_panel.get("related"):return {"status":"inconclusive","reason":"Clicked control no longer resolves to its associated panel."}
     newly_visible=sorted(set(after_panel.get("labels",[]))-set(before_panel.get("labels",[])))
     if not before_panel.get("visible") and after_panel.get("visible") and newly_visible:
         key=after_panel.get("key") or ""
-        if key in seen_panels:
-            return {"status":"duplicate_panel_observation","reason":"This controlled submenu panel was already recorded."}
-        seen_panels.add(key)
-        return {"status":"expanded","newly_visible_panel_labels":newly_visible}
+        if key in seen_panels:return {"status":"duplicate_panel_observation","reason":"This controlled submenu panel was already recorded."}
+        seen_panels.add(key);return {"status":"expanded","newly_visible_panel_labels":newly_visible}
     return {"status":"inconclusive","reason":"No newly visible labels inside the associated submenu panel."}
-
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v2","diagnostic_only":True,
-      "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,
-      "score_aggregation_inclusion":False,"url":args.url,"submenu_states":[],"candidate_inventory":[],
-      "status":"inconclusive","limits":["Destination URL changes are rejected as ordinary navigation.",
-      "Expansion requires a verified control-to-panel relationship and newly visible labels inside that panel.",
-      "OCR is cropped to the navigation root or controlled panel.","Repeated observations of the same panel are deduplicated."]}
+    report={"schema_version":"nested-navigation-diagnostic-v3","diagnostic_only":True,
+      "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
+      "url":args.url,"submenu_states":[],"candidate_inventory":[],"status":"inconclusive",
+      "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
+      "main_menu":{"status":"not_attempted","candidate_inventory":[],"attempts":[]},"limits":[
+      "The diagnostic stops if the actual browser viewport is not 390 x 844.",
+      "Main-menu activation must be verified before submenu discovery begins.",
+      "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",
+      "OCR is cropped to the verified navigation panel; repeated panel observations are deduplicated."]}
     async with async_playwright() as p:
       browser=await p.chromium.launch()
-      context=await browser.new_context(viewport={"width":390,"height":844},device_scale_factor=1,is_mobile=True,has_touch=True)
+      context=await browser.new_context(viewport=EXPECTED_VIEWPORT,device_scale_factor=1,is_mobile=True,has_touch=True)
       page=await context.new_page()
       try:
+        await page.set_viewport_size(EXPECTED_VIEWPORT)
         await page.goto(args.url,wait_until="domcontentloaded",timeout=args.navigation_timeout*1000)
-        await page.wait_for_timeout(1000)
-        report["base_capture"]=await __import__("mobile_navigation_interaction_capture").capture_mobile_navigation_interaction(page,outdir/"base-capture")
-        control=report["base_capture"].get("menu_control") or {}
-        probe=next((c.get("probeId") for c in control.get("candidate_inventory",[]) if c.get("probeId")),None)
-        if not probe: report["status"]="main_menu_not_opened";return report
-        main=page.locator('[data-chatgpt-nav-probe='+json.dumps(probe)+']')
-        if await main.count()!=1: report["status"]="main_menu_control_unavailable";return report
-        snap=await nav_snapshot(page)
-        if not snap.get("labels") and await main.get_attribute("aria-expanded") not in {"true","1"}:
-          await main.click(timeout=2500);await page.wait_for_timeout(250)
+        await page.set_viewport_size(EXPECTED_VIEWPORT)
+        await page.wait_for_timeout(700)
+        configured=page.viewport_size
+        actual=await page.evaluate("() => ({width:innerWidth,height:innerHeight})")
+        report["viewport"]={"expected":EXPECTED_VIEWPORT,"configured":configured,"actual":actual,
+                            "verification":validate_viewport(actual)}
+        if not report["viewport"]["verification"]["matches"]:
+          report["status"]="viewport_mismatch";return report
+        await page.evaluate("() => window.scrollTo({top:0,left:0,behavior:'instant'})")
+        before=await page_snapshot(page)
+        await page.screenshot(path=str(outdir/"mobile_navigation_collapsed.png"),full_page=False,animations="disabled")
+        candidates=await discover_main_menu_candidates(page)
+        report["main_menu"]["candidate_inventory"]=[{k:v for k,v in c.items() if k!="probe"} for c in candidates]
+        for c in candidates:
+          locator=page.locator('[data-mainmenu-probe='+json.dumps(c["probe"])+']')
+          if await locator.count()!=1:continue
+          attempt={"label":c["label"],"tag":c["tag"],"score":c["score"],"signals":c["signals"]}
+          try:
+            await locator.click(timeout=2200);await page.wait_for_timeout(350)
+            after=await page_snapshot(page)
+            aria=await locator.get_attribute("aria-expanded")
+            panel=await controlled_panel_visible(page,c)
+            decision=classify_main_menu_attempt(before["url"],after["url"],before["visible_links"],after["visible_links"],aria,panel)
+            attempt.update(decision);report["main_menu"]["attempts"].append(attempt)
+            if decision["status"]=="opened":
+              report["main_menu"].update({"status":"verified_open","selected_control":attempt,
+                "expanded_labels":after["visible_links"],"navigation_root":after["root"]})
+              break
+            # Only retry another candidate when the URL is unchanged and the page still resembles baseline.
+            if after["url"]!=before["url"]:
+              report["main_menu"]["status"]="navigation_during_probe";report["status"]="main_menu_not_verified";return report
+          except Exception as exc:
+            attempt.update({"status":"inconclusive","reason":"click_error:"+type(exc).__name__})
+            report["main_menu"]["attempts"].append(attempt)
+        if report["main_menu"]["status"]!="verified_open":
+          report["main_menu"]["status"]="not_verified";report["status"]="main_menu_not_verified";return report
+        await page.screenshot(path=str(outdir/"mobile_navigation_expanded.png"),full_page=False,animations="disabled")
+        opened=await page_snapshot(page)
+        if not opened["root"]:
+          report["main_menu"]["status"]="opened_but_navigation_root_missing";report["status"]="main_menu_not_verified";return report
         tested=0;seen_panels=set();seen_controls=set()
         async def inspect(depth:int,parent_path:list[str]):
           nonlocal tested
           if depth>args.max_depth or tested>=args.max_candidates:return
-          candidates=await discover_candidates(page)
+          candidates=await page.evaluate("""() => {
+            const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>2&&r.height>2&&r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
+            const root=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis).sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];if(!root)return [];
+            const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,120),out=[];
+            for(const el of root.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[aria-haspopup],[onclick],li,a[href^="#"]')){
+              if(!vis(el)||el.hasAttribute('data-navdiag-probe'))continue;
+              const href=el.getAttribute('href')||'',raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||href;
+              let panel=raw?document.getElementById(raw.trim().replace(/^#/,'')):null,relation=panel?'explicit_target':'';
+              if(!panel&&el.tagName==='LI'){panel=[...el.children].find(x=>x.matches('ul,ol,[role="group"],[role="menu"]'))||null;if(panel)relation='owned_child_list';}
+              if(!panel&&el.parentElement){panel=[...el.parentElement.children].find(x=>x!==el&&x.matches('ul,ol,[role="group"],[role="menu"]'))||null;if(panel)relation='sibling_child_list';}
+              if(!panel)continue;const text=label(el);if(!text||/^(back|previous|return|close|dismiss|menu)$/i.test(text))continue;
+              if(el.tagName==='A'&&!href.startsWith('#')&&!el.hasAttribute('aria-controls'))continue;
+              const probe='navdiag-'+out.length+'-'+Math.round(el.getBoundingClientRect().x)+'-'+Math.round(el.getBoundingClientRect().y);el.setAttribute('data-navdiag-probe',probe);
+              out.push({probe,label:text,relation,panel_key:panel.id?'id:'+panel.id:'rel:'+relation+':'+text});
+            }return out;
+          }""")
           for c in candidates:
             if tested>=args.max_candidates:return
-            control_key=(c["probe"],c["label"])
-            if control_key in seen_controls:continue
-            seen_controls.add(control_key);tested+=1
-            before=await nav_snapshot(page)
-            panel_before=await panel_snapshot(page,c["probe"])
+            if (c["probe"],c["label"]) in seen_controls:continue
+            seen_controls.add((c["probe"],c["label"]));tested+=1
+            before_nav=await page_snapshot(page);pb=await panel_snapshot(page,c["probe"])
             loc=page.locator('[data-navdiag-probe='+json.dumps(c["probe"])+']')
-            state={"label":c["label"],"depth":depth,"parent_path":parent_path,
-              "panel_key":c["panel_key"],"control_relation":c["relation"]}
+            state={"label":c["label"],"depth":depth,"parent_path":parent_path,"panel_key":c["panel_key"],"control_relation":c["relation"]}
             try:
               await loc.click(timeout=2200);await page.wait_for_timeout(250)
-              after=await nav_snapshot(page);panel_after=await panel_snapshot(page,c["probe"])
-              decision=classify_observation(before.get("url"),after.get("url"),before.get("root"),
-                after.get("root"),panel_before,panel_after,seen_panels)
+              after_nav=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"])
+              decision=classify_observation(before_nav["url"],after_nav["url"],before_nav["root"],after_nav["root"],pb,pa,seen_panels)
               state.update(decision)
               if decision["status"]=="expanded":
-                safe=re.sub(r"[^a-zA-Z0-9_-]+","_",c["label"])[:30] or "submenu"
-                shot=outdir/f"submenu_{depth}_{tested}_{safe}.png"
+                shot=outdir/f"submenu_{depth}_{tested}_{re.sub(r'[^a-zA-Z0-9_-]+','_',c['label'])[:30] or 'submenu'}.png"
                 await page.screenshot(path=str(shot),full_page=False,animations="disabled")
-                bounds=panel_after.get("bounds") or after.get("bounds")
-                ocr=ocr_menu_region(shot,bounds)
-                state.update(panel_visible_labels=panel_after["labels"],screenshot=shot.name,ocr=ocr,
-                  ocr_dom_comparison=compare_ocr_dom(ocr,panel_after["labels"]))
+                ocr=ocr_menu_region(shot,pa["bounds"])
+                state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,ocr=ocr,ocr_dom_comparison=compare_ocr_dom(ocr,pa["labels"]))
                 await inspect(depth+1,parent_path+[c["label"]])
-            except Exception as exc:
-              state.update(status="inconclusive",reason="interaction_error:"+type(exc).__name__)
+            except Exception as exc:state.update(status="inconclusive",reason="interaction_error:"+type(exc).__name__)
             report["submenu_states"].append(state)
-            # Restore only a verified, same-URL disclosure state.
             try:
-              now=await nav_snapshot(page)
-              if now.get("url")==before.get("url") and state.get("status")=="expanded":
+              now=await page_snapshot(page)
+              if now["url"]==before_nav["url"] and state.get("status")=="expanded":
                 await loc.click(timeout=1800);await page.wait_for_timeout(120)
-            except Exception: pass
+            except Exception:pass
         await inspect(1,[])
         expanded=sum(x.get("status")=="expanded" for x in report["submenu_states"])
         uncertain=sum(x.get("status")=="inconclusive" for x in report["submenu_states"])
         rejected=sum(x.get("status")=="rejected_navigation" for x in report["submenu_states"])
-        report["summary"]={"candidates_tested":tested,"expanded_panels":expanded,
-          "inconclusive_candidates":uncertain,"ordinary_navigation_rejected":rejected,
-          "duplicate_panel_observations":sum(x.get("status")=="duplicate_panel_observation" for x in report["submenu_states"]),
+        report["summary"]={"candidates_tested":tested,"expanded_panels":expanded,"inconclusive_candidates":uncertain,
+          "ordinary_navigation_rejected":rejected,"duplicate_panel_observations":sum(x.get("status")=="duplicate_panel_observation" for x in report["submenu_states"]),
           "ocr_states":sum(bool(x.get("ocr")) for x in report["submenu_states"])}
         report["status"]="completed" if expanded and not uncertain else "partial" if expanded or uncertain or rejected else "no_submenu_verified"
         return report
-      finally: await context.close();await browser.close()
+      finally:await context.close();await browser.close()
 
 def main():
-    parser=argparse.ArgumentParser()
-    parser.add_argument("--url",required=True);parser.add_argument("--output-dir",default="nested-navigation-artifacts")
-    parser.add_argument("--max-candidates",type=int,default=12);parser.add_argument("--max-depth",type=int,default=4)
-    parser.add_argument("--navigation-timeout",type=int,default=35)
+    parser=argparse.ArgumentParser();parser.add_argument("--url",required=True);parser.add_argument("--output-dir",default="nested-navigation-artifacts")
+    parser.add_argument("--max-candidates",type=int,default=12);parser.add_argument("--max-depth",type=int,default=4);parser.add_argument("--navigation-timeout",type=int,default=35)
     args=parser.parse_args()
     if not args.url.startswith(("https://","http://")):parser.error("--url must be HTTP(S)")
-    report=asyncio.run(run(args))
-    out=Path(args.output_dir)/"nested-navigation-diagnostic.json";out.write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
-    print(json.dumps({"status":report["status"],"summary":report.get("summary"),"report":str(out)}))
+    report=asyncio.run(run(args));out=Path(args.output_dir)/"nested-navigation-diagnostic.json"
+    out.write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
+    print(json.dumps({"status":report["status"],"viewport":report.get("viewport"),"main_menu":report.get("main_menu",{}).get("status"),"summary":report.get("summary"),"report":str(out)}))
 if __name__=="__main__":main()
