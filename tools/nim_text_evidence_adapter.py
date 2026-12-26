@@ -1021,8 +1021,17 @@ def compact_evidence_packet(packet: dict) -> dict:
             for video in (snapshot.get("videos") or [])[:6] if isinstance(video, dict)]
         compact_dom[viewport] = item
     capture_metadata = dict(packet.get("capture_metadata") or {})
-    # Keep capture provenance, but never project Phase 1 measurements into provider prompts.
+    # Keep capture provenance, but strip Phase 1 measurements at every manifest
+    # location: the top-level diagnostic object and the per-device capture metrics.
     capture_metadata.pop("phase1_layout_diagnostics", None)
+    for device in ("desktop", "mobile"):
+        device_record = capture_metadata.get(device)
+        if isinstance(device_record, dict):
+            device_record = dict(device_record)
+            metrics = dict(device_record.get("metrics") or {})
+            metrics.pop("phase1_layout_diagnostics", None)
+            device_record["metrics"] = metrics
+            capture_metadata[device] = device_record
     return {
         "evidence_mode": packet.get("evidence_mode"),
         "screenshots_sent_to_nim": False,
