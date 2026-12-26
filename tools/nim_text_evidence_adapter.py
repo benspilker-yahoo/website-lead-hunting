@@ -956,8 +956,9 @@ def _cue_prompt() -> str:
         "NAVIGATION QUALITY DIAGNOSTIC: use navigation_quality_evidence and browser_dom_ground_truth.navigation_inventory. " 
         "Report mobile nested-navigation state, maximum depth, nested item count, disclosure clarity, visible menu-area ratio, link density, and OCR-confirmed labels. " 
         "One clearly labeled submenu is not automatically a defect. Multiple nested levels, confusing category-versus-destination hierarchy, large full-screen lists, poor active/expanded states, or difficult dismissal may support a navigation usability concern. " 
+        "When multiple levels are present AND evidence shows meaningful visitor effort or impaired destination discovery, identify a distinct nested_mobile_navigation defect under layout_mobile and report a proposed additional 5-point deduction contribution. Do not assign 5 points for depth alone. The contribution is additive to other independent layout_mobile defects, subject to the existing factor cap, and must not duplicate the same underlying issue. " 
         "Assess dated-looking navigation only from combinations of independent measured cues (for example gradient surfaces plus bevel/shadow/image-based controls and repetitive full-width rows); color, uppercase text, a single shadow, or minimal styling alone is not proof of age. " 
-        "Keep these findings diagnostic; do not invent a new factor, points, or deductions. Map supported concerns only to existing rubric cues and avoid double-counting the same defect. " 
+        "Keep the 5-point rule explicitly marked as proposed calibration guidance, not an active v25 production scoring instruction. Do not change the factor severity or production score arithmetic solely from this diagnostic until the pinned scorer contract is updated and tested. " 
         "The cue inventory is: " + json.dumps(questions, ensure_ascii=False) +
         "\nSupplemental required objects: project_timing={top_examples:none|one|multiple|unclear,"
         "mid_new_gallery:yes|no|unclear,substantial_content_precedes:yes|no|unclear,evidence:string}; "
