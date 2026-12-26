@@ -35,6 +35,24 @@ def enable_network_logging(page, log_file: Path, enabled: bool = True) -> None:
         url = request.url
         if is_interesting(url):
             append(f"REQ {request.method} {url}")
+        if "/duckchat/v1/chat" in url and request.method.upper() == "POST":
+            try:
+                payload = request.post_data_buffer or b""
+            except Exception:
+                payload = b""
+            append(f"CHAT_REQUEST_BODY_BYTES {len(payload)}")
+            try:
+                decoded = payload.decode("utf-8", errors="replace").lower()
+                markers = {
+                    "image": decoded.count("image"),
+                    "attachment": decoded.count("attachment"),
+                    "file_id": decoded.count("file_id"),
+                    "fileid": decoded.count("fileid"),
+                    "data_image": decoded.count("data:image"),
+                }
+                append("CHAT_REQUEST_ATTACHMENT_MARKERS " + json.dumps(markers, sort_keys=True))
+            except Exception:
+                pass
 
     def on_response(response):
         url = response.url
