@@ -360,6 +360,227 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         }
     return snapshot
 
+
+def _phase1_layout_measurements(page, profile: dict) -> dict:
+    """Collect diagnostic-only responsive, occlusion, clipping, and touch geometry."""
+    raw = page.evaluate(r"""(profile) => {
+      const round = n => Math.round(Number(n || 0) * 100) / 100;
+      const rect = el => {
+        const r = el.getBoundingClientRect();
+        return {x:round(r.left),y:round(r.top),right:round(r.right),bottom:round(r.bottom),
+          width:round(r.width),height:round(r.height)};
+      };
+      const visible = el => {
+        const s=getComputedStyle(el),r=el.getBoundingClientRect();
+        return r.width>0.5&&r.height>0.5&&s.display!=='none'&&s.visibility!=='hidden'&&
+          Number(s.opacity||1)>0.01&&!el.hidden&&el.getAttribute('aria-hidden')!=='true';
+      };
+      const selectorFor = (el,index) => {
+        const id=el.id?('#'+String(el.id).slice(0,80)):'';
+        const cls=typeof el.className==='string'?'.'+el.className.trim().split(/\s+/).filter(Boolean).slice(0,2).join('.'):'';
+        return el.tagName.toLowerCase()+id+cls+'@'+index;
+      };
+      const meta=document.querySelector('meta[name="viewport"]');
+      const vv=window.visualViewport;
+      const expected=profile.expected_viewport||{};
+      const viewportMetaPresent=!!meta;
+      const expectedWidth=Number(expected.width||0), expectedHeight=Number(expected.height||0);
+      const layoutWidth=document.documentElement.clientWidth;
+      const widthMatches=expectedWidth>0&&Math.abs(innerWidth-expectedWidth)<=1&&Math.abs(layoutWidth-expectedWidth)<=1;
+      const visualWidthMatches=!vv||Math.abs(vv.width-expectedWidth)<=1.5;
+      const requiresMeta=profile.form_factor==='mobile'||profile.form_factor==='tablet';
+      const metaMatches=!requiresMeta||viewportMetaPresent;
+      const touchObserved=(navigator.maxTouchPoints||0)>0;
+      const touchMatches=profile.has_touch?touchObserved:true;
+      const metadataValid=widthMatches&&visualWidthMatches&&metaMatches&&touchMatches;
+      const overflowPx=Math.max(0,document.documentElement.scrollWidth-innerWidth);
+      const landmarks={};
+      for(const [name,selector] of Object.entries({
+        header:'header,[role="banner"]',navigation:'nav,[role="navigation"]',
+        main:'main,[role="main"]',firstHeading:'h1',firstSection:'main section,body>section,section'
+      })){
+        const el=[...document.querySelectorAll(selector)].find(visible);
+        if(el)landmarks[name]={tag:el.tagName.toLowerCase(),text:(el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,100),box:rect(el),display:getComputedStyle(el).display};
+      }
+      const controlsSelector=[
+        'a[href]','area[href]','button','input:not([type="hidden"])','select','textarea','summary',
+        'label[for]','[role="button"]','[role="link"]','[role="menuitem"]','[role="tab"]',
+        '[role="checkbox"]','[role="radio"]','[role="switch"]','[role="option"]',
+        '[tabindex]:not([tabindex="-1"])','[onclick]','[contenteditable="true"]'
+      ].join(',');
+      const candidateSet=new Set(document.querySelectorAll(controlsSelector));
+      // Include non-semantic pointer-cursor elements as candidates; listener-only
+      // custom controls without semantics/cursor/inline handlers remain unobservable.
+      for(const el of document.querySelectorAll('body *')){
+        if(getComputedStyle(el).cursor==='pointer')candidateSet.add(el);
+      }
+      const allCandidates=[...candidateSet];
+      const candidateRecords=allCandidates.map((el,index)=>{
+        const r=rect(el),s=getComputedStyle(el);
+        const isVisible=visible(el);
+        const disabled=!!el.disabled||el.getAttribute('aria-disabled')==='true';
+        const eligible=isVisible&&!disabled&&r.width>0&&r.height>0;
+        const role=el.getAttribute('role')||'';
+        const label=(el.getAttribute('aria-label')||el.innerText||el.value||'').trim().replace(/\s+/g,' ').slice(0,120);
+        return {el,index,id:selectorFor(el,index),tag:el.tagName.toLowerCase(),role,label,
+          sourceSignals:{nativeInteractive:/^(A|AREA|BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(el.tagName),
+            explicitRole:!!role,tabindex:el.hasAttribute('tabindex'),inlineHandler:el.hasAttribute('onclick'),
+            pointerCursor:s.cursor==='pointer',associatedLabel:el.tagName==='LABEL'},
+          visible:isVisible,disabled,eligible,box:r,position:s.position,zIndex:s.zIndex,
+          minDimension:round(Math.min(r.width,r.height)),area:round(r.width*r.height)};
+      });
+      const active=candidateRecords.filter(x=>x.eligible);
+      const recordByElement=new Map(candidateRecords.map(x=>[x.el,x]));
+      const targetRecords=active.map(item=>{
+        const el=item.el,r=el.getBoundingClientRect();
+        const points=[[r.left+r.width/2,r.top+r.height/2],
+          [r.left+Math.min(2,r.width/4),r.top+Math.min(2,r.height/4)],
+          [r.right-Math.min(2,r.width/4),r.top+Math.min(2,r.height/4)],
+          [r.left+Math.min(2,r.width/4),r.bottom-Math.min(2,r.height/4)],
+          [r.right-Math.min(2,r.width/4),r.bottom-Math.min(2,r.height/4)]];
+        const hits=points.map(([x,y])=>{
+          if(x<0||y<0||x>=innerWidth||y>=innerHeight)return {inViewport:false,reachable:false,top:null};
+          const top=document.elementFromPoint(x,y);
+          return {inViewport:true,reachable:!!top&&(top===el||el.contains(top)),
+            top:top?top.tagName.toLowerCase()+(top.id?'#'+top.id:''):null};
+        });
+        let node=el.parentElement,clipAncestors=[];
+        while(node&&node!==document.documentElement){
+          const st=getComputedStyle(node),clipX=/hidden|clip|auto|scroll/.test(st.overflowX),
+            clipY=/hidden|clip|auto|scroll/.test(st.overflowY);
+          if(clipX||clipY){
+            const a=node.getBoundingClientRect();
+            const left=clipX?Math.max(r.left,a.left):r.left,right=clipX?Math.min(r.right,a.right):r.right;
+            const top=clipY?Math.max(r.top,a.top):r.top,bottom=clipY?Math.min(r.bottom,a.bottom):r.bottom;
+            const visibleArea=Math.max(0,right-left)*Math.max(0,bottom-top);
+            const totalArea=Math.max(1,r.width*r.height);
+            if(visibleArea<totalArea)clipAncestors.push({tag:node.tagName.toLowerCase(),id:node.id||'',
+              overflowX:st.overflowX,overflowY:st.overflowY,visibleAreaRatio:round(visibleArea/totalArea)});
+          }
+          node=node.parentElement;
+        }
+        return {id:item.id,tag:item.tag,role:item.role,label:item.label,box:item.box,
+          minDimension:item.minDimension,meets44pxDiagnosticSize:item.box.width>=44&&item.box.height>=44,
+          centerHitReachable:hits[0].reachable,hitSamples:hits,
+          clippedByAncestors:clipAncestors,position:item.position,zIndex:item.zIndex};
+      });
+      const pairs=[],closePairs=[];
+      let collisionCount=0,closePairCount=0;
+      for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++){
+        const a=active[i],b=active[j];
+        if(a.el.contains(b.el)||b.el.contains(a.el))continue;
+        const xOverlap=Math.max(0,Math.min(a.box.right,b.box.right)-Math.max(a.box.x,b.box.x));
+        const yOverlap=Math.max(0,Math.min(a.box.bottom,b.box.bottom)-Math.max(a.box.y,b.box.y));
+        const intersection=xOverlap*yOverlap;
+        const dx=Math.max(0,Math.max(a.box.x,b.box.x)-Math.min(a.box.right,b.box.right));
+        const dy=Math.max(0,Math.max(a.box.y,b.box.y)-Math.min(a.box.bottom,b.box.bottom));
+        const gap=round(Math.hypot(dx,dy));
+        const item={a:a.id,b:b.id,intersectionArea:round(intersection),edgeGapPx:gap,
+          overlapRatio:round(intersection/Math.max(1,Math.min(a.area,b.area)))};
+        if(intersection>0){collisionCount++;if(pairs.length<100)pairs.push(item);}
+        else if(gap<8){closePairCount++;if(closePairs.length<100)closePairs.push(item);}
+      }
+      const clipped=targetRecords.filter(x=>x.clippedByAncestors.length);
+      const blocked=targetRecords.filter(x=>x.centerHitReachable===false);
+      const overflowElements=[...document.querySelectorAll('body *')].filter(visible).map(el=>({el,box:rect(el)}))
+        .filter(x=>x.box.x < -1||x.box.right>innerWidth+1).slice(0,50)
+        .map(x=>({tag:x.el.tagName.toLowerCase(),id:x.el.id||'',className:(typeof x.el.className==='string'?x.el.className:'').slice(0,100),box:x.box}));
+      const mobilePattern={visibleNavCount:[...document.querySelectorAll('nav,[role="navigation"]')].filter(visible).length,
+        visibleMenuButtonCount:[...document.querySelectorAll('button,[role="button"]')].filter(visible).filter(el=>/menu|navigation/i.test((el.innerText||'')+' '+(el.getAttribute('aria-label')||''))).length,
+        visibleHeadingCount:[...document.querySelectorAll('h1,h2,h3')].filter(visible).length,
+        visiblePrimaryActionCount:[...document.querySelectorAll('a[href],button')].filter(visible).filter(el=>/contact|quote|estimate|book|call|get started/i.test((el.innerText||'')+' '+(el.getAttribute('aria-label')||''))).length};
+      return {
+        profile:{name:profile.name,form_factor:profile.form_factor,expected_viewport:expected,
+          actual:{innerWidth,innerHeight,layoutClientWidth:layoutWidth,layoutClientHeight:document.documentElement.clientHeight,
+            visualViewportWidth:vv?round(vv.width):null,visualViewportHeight:vv?round(vv.height):null,
+            devicePixelRatio,screenWidth:screen.width,screenHeight:screen.height,
+            maxTouchPoints:navigator.maxTouchPoints||0,userAgent:navigator.userAgent}},
+        viewport_metadata:{present:viewportMetaPresent,content:meta?meta.content:null,requiresMeta,
+          widthMatches,visualWidthMatches,metaMatches,touchObserved,touchMatches,valid:metadataValid},
+        measurement_status:metadataValid?'observed':'unassessable',
+        breakpoint:{documentScrollWidth:document.documentElement.scrollWidth,
+          horizontalOverflowPx:round(overflowPx),hasHorizontalOverflow:overflowPx>1,
+          documentScrollHeight:document.documentElement.scrollHeight,landmarks,mobilePattern,overflowElements},
+        overlap_clipping:{status:metadataValid?'observed':'unassessable',
+          interactiveTargetCount:active.length,targetToTargetOverlapPairCount:collisionCount,
+          targetToTargetClosePairCountUnder8px:closePairCount,centerHitBlockedTargetCount:blocked.length,
+          clippedTargetCount:clipped.length,blockedTargets:targetRecords.filter(x=>!x.centerHitReachable).slice(0,100),
+          clippedTargets:clipped.slice(0,100),overlapPairs:pairs,closePairs},
+        touch_targets:{status:metadataValid?'observed':'unassessable',
+          candidateCount:allCandidates.length,visibleEnabledTargetCount:active.length,
+          hiddenOrZeroGeometryCount:candidateRecords.filter(x=>!x.visible).length,
+          disabledTargetCount:candidateRecords.filter(x=>x.visible&&x.disabled).length,
+          undersizedTargetCount:targetRecords.filter(x=>!x.meets44pxDiagnosticSize).length,
+          targets:targetRecords,inventoryCoverageNote:'Includes native controls, common interactive ARIA roles, tabindex, inline onclick, associated labels, and visible pointer-cursor elements. Listener-only custom controls without semantic attributes, tabindex, inline handlers, or pointer cursor cannot be reliably enumerated; inventory completeness is therefore not guaranteed.'}
+      };
+    }""", profile)
+    return {
+        "diagnostic_only": True,
+        "scoring_eligibility": "diagnostic_only",
+        "source": "existing_playwright_dom_collector",
+        **raw,
+    }
+
+
+def _phase1_profile_snapshot(browser, url: str, profile: dict) -> dict:
+    """Capture one intermediate CSS viewport using explicit emulation metadata."""
+    name = profile["name"]
+    expected = profile["expected_viewport"]
+    if profile["form_factor"] == "mobile":
+        options = mobile_context_options(browser.version, ignore_https_errors=False)
+        options["viewport"] = dict(expected)
+        options["screen"] = dict(expected)
+        metadata = mobile_emulation_metadata(browser.version)
+        metadata.update({"viewport": dict(expected), "screen": dict(expected)})
+    else:
+        options = {"viewport": dict(expected), "screen": dict(expected),
+                   "device_scale_factor": 1, "is_mobile": False, "has_touch": True,
+                   "ignore_https_errors": False}
+        metadata = {"device": "tablet CSS viewport with touch emulation",
+                    "viewport": dict(expected), "screen": dict(expected),
+                    "device_scale_factor": 1, "mobile_form_factor": False,
+                    "touch_emulation": True, "forced_viewport_meta": False}
+    context = browser.new_context(**options)
+    page = context.new_page()
+    from nine_site_twelve_view_adapter import safe_http_url
+    def guard_request(route):
+        request_url = route.request.url
+        if request_url.startswith(("http://", "https://")):
+            try:
+                safe_http_url(request_url)
+                route.continue_()
+            except Exception:
+                route.abort("blockedbyclient")
+        else:
+            route.continue_()
+    page.route("**/*", guard_request)
+    page.set_default_navigation_timeout(45000)
+    try:
+        response = page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        page.wait_for_timeout(900)
+        page.evaluate("() => document.fonts && document.fonts.ready")
+        measured = _phase1_layout_measurements(page, {
+            "name": name, "form_factor": profile["form_factor"],
+            "expected_viewport": expected,
+            "has_touch": bool(options.get("has_touch")),
+        })
+        measured["profile"]["emulation"] = metadata
+        measured["http_status"] = response.status if response else None
+        measured["independent_verification"] = "pending"
+        return measured
+    except Exception as exc:
+        return {"diagnostic_only": True, "scoring_eligibility": "diagnostic_only",
+                "source": "existing_playwright_dom_collector",
+                "profile": {"name": name, "form_factor": profile["form_factor"],
+                            "expected_viewport": expected, "emulation": metadata},
+                "measurement_status": "inconclusive",
+                "failure_type": type(exc).__name__,
+                "independent_verification": "pending"}
+    finally:
+        page.close()
+        context.close()
+
+
 def _dom_evidence(url: str, captures: list[dict]) -> dict:
     result = {}
     targets = {"desktop": (1440, 1000), "mobile": (390, 844)}
@@ -445,10 +666,31 @@ def _dom_evidence(url: str, captures: list[dict]) -> dict:
                 snapshot["menu_expansion_test"]=expansion_test
                 snapshot["http_status"] = response.status if response else None
                 snapshot["emulation_profile"] = emulation_profile
+                snapshot["phase1_layout_measurements"] = _phase1_layout_measurements(page, {
+                    "name": "baseline_" + viewport,
+                    "form_factor": "mobile" if viewport == "mobile" else "desktop",
+                    "expected_viewport": {"width": width, "height": height},
+                    "has_touch": bool(context_options.get("has_touch", False)),
+                })
+                snapshot["phase1_layout_measurements"]["profile"]["emulation"] = emulation_profile
+                snapshot["phase1_layout_measurements"]["http_status"] = snapshot["http_status"]
+                snapshot["phase1_layout_measurements"]["independent_verification"] = "pending"
                 result[viewport] = snapshot
             finally:
                 page.close()
                 context.close()
+        intermediate_profiles = [
+            {"name": "mobile_narrow_360", "form_factor": "mobile",
+             "expected_viewport": {"width": 360, "height": 800}},
+            {"name": "mobile_wide_430", "form_factor": "mobile",
+             "expected_viewport": {"width": 430, "height": 932}},
+            {"name": "tablet_touch_768", "form_factor": "tablet",
+             "expected_viewport": {"width": 768, "height": 1024}},
+        ]
+        phase1_profiles = []
+        for profile in intermediate_profiles:
+            phase1_profiles.append(_phase1_profile_snapshot(browser, url, profile))
+        result["mobile"]["phase1_intermediate_profiles"] = phase1_profiles
         browser.close()
     return result
 
@@ -619,6 +861,20 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         "screenshots_sent_to_nim": False,
         "views": per_view,
         "browser_dom_ground_truth": dom,
+        "phase1_layout_diagnostics": {
+            "status": "observed" if all(
+                isinstance((dom.get(key) or {}).get("phase1_layout_measurements"), dict)
+                for key in ("desktop", "mobile")
+            ) else "inconclusive",
+            "diagnostic_only": True,
+            "scoring_eligibility": "diagnostic_only",
+            "profiles": [
+                (dom.get("desktop") or {}).get("phase1_layout_measurements") or {},
+                (dom.get("mobile") or {}).get("phase1_layout_measurements") or {},
+                *(((dom.get("mobile") or {}).get("phase1_intermediate_profiles")) or []),
+            ],
+            "interpretation": "Raw responsive, overlap/clipping, and touch-target measurements only. No NIM interpretation or scoring contribution.",
+        },
         "navigation_quality_evidence": navigation_quality_evidence,
         "interpretation_rules": [
             "Navigation evidence includes full DOM menu hierarchy (including hidden descendants), nested depth, disclosure semantics, menu geometry, computed styling cues, and header/navigation OCR. Treat style cues as descriptive, not proof of a dated design.",
