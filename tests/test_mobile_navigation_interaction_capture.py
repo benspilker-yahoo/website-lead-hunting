@@ -168,5 +168,62 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(result["outcomes"]["negative"])
 
 
+    async def test_collapsing_disclosure_is_not_reported_as_expanded(self):
+        await self.page.set_content("""
+        <header><button id="menu-toggle" aria-label="Menu" aria-controls="mobile-menu"
+          aria-expanded="false">☰</button></header>
+        <nav id="mobile-menu" hidden>
+          <a href="#home">Home</a>
+          <button id="services-toggle" aria-controls="services-panel">Services</button>
+          <div id="services-panel"><a href="#detail">Detail</a></div>
+        </nav>
+        <script>
+          const menu=document.querySelector('#mobile-menu');
+          document.querySelector('#menu-toggle').addEventListener('click',()=>{
+            menu.hidden=!menu.hidden;
+            document.querySelector('#menu-toggle').setAttribute('aria-expanded',String(!menu.hidden));
+          });
+          document.querySelector('#services-toggle').addEventListener('click',()=>{
+            document.querySelector('#services-panel').hidden=true;
+          });
+        </script>
+        """)
+        with tempfile.TemporaryDirectory() as tmp:
+            result=await capture_mobile_navigation_interaction(self.page,Path(tmp))
+        self.assertFalse(any(x.get("label")=="Services" and x.get("status")=="expanded"
+                             for x in result["submenu_states"]))
+        self.assertTrue(any(x.get("label")=="Services" and x.get("status")=="inconclusive"
+                            for x in result["submenu_states"]))
+        self.assertTrue(any(x["code"]=="submenu_expansion_not_verified"
+                            for x in result["outcomes"]["inconclusive"]))
+        self.assertFalse(result["outcomes"]["negative"])
+
+    async def test_back_control_is_not_treated_as_a_submenu_disclosure(self):
+        await self.page.set_content("""
+        <header><button id="menu-toggle" aria-label="Menu" aria-controls="mobile-menu"
+          aria-expanded="false">☰</button></header>
+        <nav id="mobile-menu" hidden>
+          <button id="back-control" aria-controls="mobile-menu" aria-expanded="false">Back</button>
+          <a href="#home">Home</a>
+        </nav>
+        <script>
+          const menu=document.querySelector('#mobile-menu');
+          document.querySelector('#menu-toggle').addEventListener('click',()=>{
+            menu.hidden=!menu.hidden;
+            document.querySelector('#menu-toggle').setAttribute('aria-expanded',String(!menu.hidden));
+          });
+          document.querySelector('#back-control').addEventListener('click',()=>{
+            menu.hidden=true;
+          });
+        </script>
+        """)
+        with tempfile.TemporaryDirectory() as tmp:
+            result=await capture_mobile_navigation_interaction(self.page,Path(tmp))
+        self.assertFalse(any(x.get("label","").lower()=="back" for x in result["submenu_states"]))
+        self.assertFalse(any(x.get("label","").lower()=="menu" for x in result["submenu_states"]))
+        self.assertTrue(result["diagnostic_only"])
+        self.assertFalse(result["outcomes"]["negative"])
+
+
 if __name__ == "__main__":
     unittest.main()
