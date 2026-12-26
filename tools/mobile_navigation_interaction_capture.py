@@ -83,6 +83,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
         result["screenshots"].append({
             "state": name.removesuffix(".png"),
             "file": name,
+            "directory": output_dir.name,
             "sha256": digest,
             "bytes": path.stat().st_size,
         })
@@ -341,7 +342,9 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     "visible_item_count":len(panel_after["labels"]),
                     "controlled_panel":panel_after,
                     "touch_target_geometry":target_geometry,
-                    "screenshot":filename,"aria_expanded":expanded,
+                    "screenshot":filename,"screenshot_directory":output_dir.name,
+                    "replicate_id":result.get("replicate_id"),
+                    "aria_expanded":expanded,
                     "panel_visible":panel_after["visible"],
                     "expansion_evidence":{"url_unchanged":url_unchanged,
                         "aria_expanded_transition":aria_transition,
@@ -351,7 +354,8 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                 result["disclosure_behavior"].append({"label":item.get("label"),
                     "parent_path":parent_labels,"aria_expanded_after_click":expanded,
                     "panel_visible":panel_after["visible"],"controlled_panel_id":panel_after["id"],
-                    "result":"expanded"})
+                    "screenshot":filename,"screenshot_directory":output_dir.name,
+                    "replicate_id":result.get("replicate_id"),"result":"expanded"})
                 # Record an explicit back control when the menu exposes one.
                 backs=await page.evaluate("""() => [...document.querySelectorAll(
                   'button,[role="button"],a[role="button"]')].filter(el=>{
