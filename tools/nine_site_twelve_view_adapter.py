@@ -1038,7 +1038,7 @@ async def capture_site(url: str, output: Path) -> dict:
         "scoring_boundary":"Excluded from provider prompts and all scoring/aggregation inputs.",
     }
     (output / "phase1-layout-diagnostics.json").write_text(
-        json.dumps(phase1,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+        json.dumps(phase1,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "captured_at": datetime.now(timezone.utc).isoformat(),
@@ -1054,7 +1054,7 @@ async def capture_site(url: str, output: Path) -> dict:
         "views": captures,
     }
     (output / "capture-manifest.json").write_text(
-        json.dumps(manifest,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+        json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return manifest
 
 
