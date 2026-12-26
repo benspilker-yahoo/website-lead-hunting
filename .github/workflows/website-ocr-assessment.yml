@@ -152,6 +152,9 @@ jobs:
           if [ -n "$NAVIGATION_REVIEW_PATH" ]; then
             ARGS+=(--navigation-review "$NAVIGATION_REVIEW_PATH")
           fi
+          if [ "$REPLICATE_COUNT" = "1" ]; then
+            ARGS+=(--diagnostic-only)
+          fi
           python tools/run_website_ocr_assessment.py "${ARGS[@]}"
       - name: Build evidence-gap matrix and non-activating interaction audit
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
