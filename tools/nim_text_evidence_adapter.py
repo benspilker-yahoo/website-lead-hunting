@@ -381,7 +381,7 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
         const cls=classes?'.'+classes:'';
         return el.tagName.toLowerCase()+id+cls+'@'+index;
       };
-      const meta=document.querySelector('meta[name="viewport"]');
+      const meta=document.head?document.head.querySelector('meta[name="viewport"]'):null;
       const vv=window.visualViewport;
       const expected=profile.expected_viewport||{};
       const viewportMetaPresent=!!meta;
