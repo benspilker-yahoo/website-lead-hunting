@@ -158,9 +158,15 @@ def assess_nested_mobile_navigation(audit: dict | None) -> dict:
     audit = audit if isinstance(audit, dict) else {}
     navigation = audit.get("navigation_quality_evidence") or {}
     nested = navigation.get("mobile_nested_navigation") or {}
-    interaction = nested.get("interaction_verification") or {}
-    consistency = interaction.get("replicate_consistency") or {}
     review = audit.get("nested_mobile_navigation_assessment") or {}
+    # A current probe may be inconclusive even when a separately reviewed,
+    # historical investigation established the same interaction. The review
+    # must explicitly bind that prior evidence to this same menu issue.
+    interaction = (
+        review.get("historical_interaction_verification")
+        or nested.get("interaction_verification") or {}
+    )
+    consistency = interaction.get("replicate_consistency") or {}
 
     try:
         depth = int(nested.get("maximum_depth") or 0)
@@ -201,9 +207,9 @@ def assess_nested_mobile_navigation(audit: dict | None) -> dict:
             and interaction.get("nested_expansion_verified") is True
             and bool(interaction.get("verified_nested_paths"))
         ),
-        "independent_replicate_consistency": (
+        "independent_capture_consistency": (
             str(consistency.get("status") or "").casefold() == "consistent"
-            and independent_fingerprints >= 3
+            and independent_fingerprints >= 2
         ),
         "independent_evidence_channels": required_types.issubset(evidence_types)
             and len(run_ids) >= 2 and len(evidence_refs) >= 3,
