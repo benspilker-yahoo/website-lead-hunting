@@ -1,6 +1,6 @@
 import unittest
 from nested_navigation_diagnostic import (
-    compare_ocr_dom, classify_observation, reconcile_panel_evidence, validate_viewport, classify_main_menu_attempt, validate_panel_capture_stability, visible_capture_bounds,
+    compare_ocr_dom, classify_observation, reconcile_panel_evidence, validate_viewport, classify_main_menu_attempt, validate_panel_capture_stability, visible_capture_bounds, classify_mobile_layout,
 )
 
 class ViewportCompatibilityTests(unittest.TestCase):
@@ -17,6 +17,27 @@ class ViewportCompatibilityTests(unittest.TestCase):
         result=validate_viewport({"width":0,"height":None})
         self.assertFalse(result["matches"])
         self.assertEqual(result["status"],"unavailable")
+
+class MobileLayoutClassificationTests(unittest.TestCase):
+    def test_desktop_horizontal_navigation_is_classified_separately(self):
+        result=classify_mobile_layout({"root":"NAV.primary","bounds":{"x":0,"y":0,"width":1100,"height":70},
+            "scroll_width":1100,"client_width":390,"horizontally_overflowing":True,
+            "items":[{"rect":{"y":20}},{"rect":{"y":22}},{"rect":{"y":19}}]},
+            {"width":390,"height":844})
+        self.assertEqual(result["status"],"mobile_layout_not_adapted")
+        self.assertTrue(result["horizontally_overflowing"])
+
+    def test_no_toggle_without_horizontal_evidence_stays_unverified(self):
+        result=classify_mobile_layout({"root":None,"bounds":None,"items":[]},
+            {"width":390,"height":844})
+        self.assertEqual(result["status"],"mobile_layout_unverified")
+
+    def test_multiline_navigation_is_not_misclassified_as_desktop_single_row(self):
+        result=classify_mobile_layout({"root":"NAV.primary","bounds":{"height":220},
+            "items":[{"rect":{"y":10}},{"rect":{"y":100}}]},
+            {"width":390,"height":844})
+        self.assertEqual(result["status"],"mobile_layout_unverified")
+
 
 class MainMenuActivationTests(unittest.TestCase):
     def test_expansion_is_verified_by_aria(self):
