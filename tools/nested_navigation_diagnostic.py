@@ -187,7 +187,8 @@ async def run(args) -> dict:
       "Navigation visibility is evaluated against the actual visual viewport, not assumptions about document or layout dimensions.",
       "The site's original viewport declaration is recorded, then normalized only in the isolated browser when necessary.",
       "Main-menu activation must be verified before submenu discovery begins.",
-      "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",\n      "After the parent menu is verified, nested list triggers are hovered in place; ordinary anchor destinations are never clicked.",
+      "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",
+      "After the parent menu is verified, nested list triggers are hovered in place; ordinary anchor destinations are never clicked.",
       "OCR is cropped to the verified navigation panel; repeated panel observations are deduplicated."]}
     async with async_playwright() as p:
       browser=await p.chromium.launch()
