@@ -156,7 +156,10 @@ async def run(args) -> dict:
         if await main.count()!=1:
           report["status"]="main_menu_control_unavailable"
           return report
-        await main.click(timeout=3000);await page.wait_for_timeout(300)
+        expanded_attr=await main.get_attribute("aria-expanded")
+        current_state=await visible_menu_snapshot(page)
+        if expanded_attr not in {"true","1"} and not current_state["links"]:
+          await main.click(timeout=3000);await page.wait_for_timeout(300)
         seen=set();tested=0
         async def walk(path:list[str],depth:int):
           nonlocal tested
