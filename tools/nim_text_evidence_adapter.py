@@ -430,7 +430,6 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
           minDimension:round(Math.min(r.width,r.height)),area:round(r.width*r.height)};
       });
       const active=candidateRecords.filter(x=>x.eligible);
-      const recordByElement=new Map(candidateRecords.map(x=>[x.el,x]));
       const targetRecords=active.map(item=>{
         const el=item.el,r=el.getBoundingClientRect();
         const points=[[r.left+r.width/2,r.top+r.height/2],
@@ -533,7 +532,7 @@ def _phase1_profile_snapshot(browser, url: str, profile: dict) -> dict:
         metadata = mobile_emulation_metadata(browser.version)
         metadata.update({"viewport": dict(expected), "screen": dict(expected)})
     else:
-        options = {"viewport": dict(expected), "screen": dict(expected),
+        options = {"viewport": dict(expected),
                    "device_scale_factor": 1, "is_mobile": False, "has_touch": True,
                    "ignore_https_errors": False}
         metadata = {"device": "tablet CSS viewport with touch emulation",
@@ -558,7 +557,7 @@ def _phase1_profile_snapshot(browser, url: str, profile: dict) -> dict:
     try:
         response = page.goto(url, wait_until="domcontentloaded", timeout=45000)
         page.wait_for_timeout(900)
-        page.evaluate("() => document.fonts && document.fonts.ready")
+        page.evaluate("async () => { if (document.fonts) await document.fonts.ready; return true; }")
         measured = _phase1_layout_measurements(page, {
             "name": name, "form_factor": profile["form_factor"],
             "expected_viewport": expected,
@@ -862,10 +861,17 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         "views": per_view,
         "browser_dom_ground_truth": dom,
         "phase1_layout_diagnostics": {
-            "status": "observed" if all(
-                isinstance((dom.get(key) or {}).get("phase1_layout_measurements"), dict)
-                for key in ("desktop", "mobile")
-            ) else "inconclusive",
+            "status": (
+                "observed" if all(x.get("measurement_status") == "observed" for x in [
+                    (dom.get("desktop") or {}).get("phase1_layout_measurements") or {},
+                    (dom.get("mobile") or {}).get("phase1_layout_measurements") or {},
+                    *(((dom.get("mobile") or {}).get("phase1_intermediate_profiles")) or []),
+                ]) else "partial" if any(x.get("measurement_status") == "observed" for x in [
+                    (dom.get("desktop") or {}).get("phase1_layout_measurements") or {},
+                    (dom.get("mobile") or {}).get("phase1_layout_measurements") or {},
+                    *(((dom.get("mobile") or {}).get("phase1_intermediate_profiles")) or []),
+                ]) else "inconclusive"
+            ),
             "diagnostic_only": True,
             "scoring_eligibility": "diagnostic_only",
             "profiles": [
