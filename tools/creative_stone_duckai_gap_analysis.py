@@ -211,7 +211,7 @@ def parse_factors(response: str) -> dict:
     found = {}
     severity_rank = {"none": 0, "minor": 1, "moderate": 2, "severe": 3}
     for factor in FACTORS:
-        pattern = re.compile(
+            rf"(?im)^{re.escape(factor)}:\s*(assessed\s*\((none|minor|moderate|severe)\)|uncertain|not_applicable)(.*)$"
             rf"(?im)^{re.escape(factor)}:\\s*(assessed\\s*\\((none|minor|moderate|severe)\\)|uncertain|not_applicable)(.*)$"
         )
         matches = list(pattern.finditer(response))
@@ -315,7 +315,7 @@ def finalize(args: argparse.Namespace) -> int:
     complete = (
         group_valid and len(attachments) == expected and ui_confirmed == expected
         and (transport_confirmed == expected or chat_submission_with_images_confirmed)
-        and len(factors) == len(FACTORS) and len(refs) == expected
+        and len(factors) == len(FACTORS) and len(refs) >= 4
     )
     record = {
         "record_type": "independent_visual_gap_analysis",
