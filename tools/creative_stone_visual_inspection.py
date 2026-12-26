@@ -21,7 +21,7 @@ VIEWPORTS = {
 def context_options(browser, viewport):
     """Match the reusable assessment's exact Android mobile profile."""
     if viewport.get("is_mobile"):
-        match = re.search(r"\\b(\\d+)\\.\\d+\\.\\d+\\.\\d+\\b", browser.version)
+        match = re.search(r"\b(\d+)\.\d+\.\d+\.\d+\b", browser.version)
         if not match:
             raise RuntimeError(f"Could not determine Chromium major version from {browser.version!r}")
         major = match.group(1)
