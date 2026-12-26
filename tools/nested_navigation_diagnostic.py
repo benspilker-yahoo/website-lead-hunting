@@ -425,9 +425,157 @@ def classify_observation(before_url: str, after_url: str, before_root: str, afte
         seen_panels.add(key);return {"status":"expanded","newly_visible_panel_labels":newly_visible}
     return {"status":"inconclusive","reason":"No newly visible labels inside the associated submenu panel."}
 
+async def inspect_desktop_pavers(page, outdir: Path) -> dict:
+    """Inspect the desktop SERVICES > PAVERS panels without treating them as mobile evidence."""
+    result={"status":"inconclusive","viewport":{"width":1280,"height":900},
+            "parent_control":"SERVICES","nested_control":"PAVERS",
+            "activation_method":"hover_only_supporting_desktop_evidence",
+            "mobile_evidence_credit":False,"screenshots":[]}
+    try:
+        services=page.locator("a.has_child").filter(has=page.locator("xpath=.")) 
+        await page.evaluate("""() => {
+          for(const a of document.querySelectorAll('a.has_child')){
+            if((a.textContent||'').trim().toLowerCase()==='services')
+              a.setAttribute('data-run32-services','true');
+          }
+        }""")
+        services=page.locator('a[data-run32-services="true"]')
+        if await services.count()!=1:
+            result.update(status="services_control_not_unique",services_control_count=await services.count())
+            return result
+        services_info=await services.evaluate("""a=>{
+          const li=a.closest('li'),panel=li&&[...li.children].find(x=>x!==a&&x.matches('ul,ol'));
+          const r=a.getBoundingClientRect();
+          return {href:a.getAttribute('href'),tag:a.tagName,
+            control_bounds:{x:r.x,y:r.y,width:r.width,height:r.height},
+            panel_exists:!!panel,panel_tag:panel?.tagName||null,
+            panel_initial_display:panel?getComputedStyle(panel).display:null,
+            panel_initial_visibility:panel?getComputedStyle(panel).visibility:null};
+        }""")
+        result["services_control"]=services_info
+        if not services_info["panel_exists"]:
+            result.update(status="services_child_panel_missing")
+            return result
+        await services.hover(timeout=2500)
+        await page.wait_for_timeout(450)
+        parent=await services.evaluate("""a=>{
+          const li=a.closest('li'),panel=li&&[...li.children].find(x=>x!==a&&x.matches('ul,ol'));
+          if(!panel)return {exists:false,visible:false,labels:[]};
+          const s=getComputedStyle(panel),r=panel.getBoundingClientRect();
+          const visible=r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0;
+          const labels=[...panel.querySelectorAll(':scope > li')].filter(li=>{
+            const q=getComputedStyle(li),b=li.getBoundingClientRect();
+            return b.width>1&&b.height>1&&q.display!=='none'&&q.visibility!=='hidden'&&Number(q.opacity||1)>0;
+          }).map(li=>(li.querySelector(':scope > a,:scope > button')?.innerText||li.innerText||'').replace(/\\s+/g,' ').trim()).filter(Boolean);
+          return {exists:true,visible,display:s.display,visibility:s.visibility,
+            bounds:{x:r.x,y:r.y,width:r.width,height:r.height},labels,
+            control_href:a.getAttribute('href'),control_text:a.innerText.trim()};
+        }""")
+        result["services_panel"]=parent
+        if not parent.get("visible"):
+            result.update(status="services_panel_not_revealed")
+            return result
+        await page.evaluate("""() => {
+          const a=document.querySelector('a[data-run32-services="true"]');
+          const panel=a?.closest('li')&&[...a.closest('li').children].find(x=>x!==a&&x.matches('ul,ol'));
+          if(panel)panel.setAttribute('data-run32-services-panel','true');
+        }""")
+        parent_loc=page.locator('[data-run32-services-panel="true"]')
+        pbox=await parent_loc.bounding_box()
+        if pbox:
+            pv=await page.evaluate("""() => ({x:visualViewport?.offsetLeft||0,y:visualViewport?.offsetTop||0,
+              width:visualViewport?.width||innerWidth,height:visualViewport?.height||innerHeight})""")
+            cap=visible_capture_bounds(pbox,pv)
+            if cap:
+                shot=outdir/"desktop_services_dropdown.png"
+                await page.screenshot(path=str(shot),clip=cap,full_page=False,animations="disabled")
+                result["screenshots"].append(shot.name)
+        await page.evaluate("""() => {
+          const panel=document.querySelector('[data-run32-services-panel="true"]');
+          if(!panel)return;
+          for(const a of panel.querySelectorAll('a.has_child')){
+            if((a.textContent||'').trim().toLowerCase()==='pavers')
+              a.setAttribute('data-run32-pavers','true');
+          }
+        }""")
+        pavers=page.locator('[data-run32-services-panel="true"] a[data-run32-pavers="true"]')
+        result["pavers_control_count"]=await pavers.count()
+        if await pavers.count()!=1:
+            result.update(status="nested_pavers_control_not_unique")
+            return result
+        pavers_info=await pavers.evaluate("""a=>{
+          const li=a.closest('li'),panel=li&&[...li.children].find(x=>x!==a&&x.matches('ul,ol'));
+          const r=a.getBoundingClientRect();
+          return {tag:a.tagName,href:a.getAttribute('href'),text:a.innerText.trim(),
+            control_bounds:{x:r.x,y:r.y,width:r.width,height:r.height},
+            panel_exists:!!panel,panel_tag:panel?.tagName||null,
+            panel_initial_display:panel?getComputedStyle(panel).display:null,
+            panel_initial_visibility:panel?getComputedStyle(panel).visibility:null,
+            parent_panel_identity:panel?.parentElement===li};
+        }""")
+        result["pavers_control"]=pavers_info
+        if not pavers_info["panel_exists"] or not pavers_info["parent_panel_identity"]:
+            result.update(status="pavers_owned_child_panel_not_found")
+            return result
+        await pavers.hover(timeout=2500)
+        await page.wait_for_timeout(450)
+        child=await pavers.evaluate("""a=>{
+          const li=a.closest('li'),panel=li&&[...li.children].find(x=>x!==a&&x.matches('ul,ol'));
+          if(!panel)return {exists:false,visible:false,labels:[]};
+          const s=getComputedStyle(panel),r=panel.getBoundingClientRect();
+          const visible=r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0;
+          const labels=[...panel.querySelectorAll(':scope > li')].filter(li=>{
+            const q=getComputedStyle(li),b=li.getBoundingClientRect();
+            return b.width>1&&b.height>1&&q.display!=='none'&&q.visibility!=='hidden'&&Number(q.opacity||1)>0;
+          }).map(li=>(li.querySelector(':scope > a,:scope > button')?.innerText||li.innerText||'').replace(/\\s+/g,' ').trim()).filter(Boolean);
+          return {exists:true,visible,display:s.display,visibility:s.visibility,
+            bounds:{x:r.x,y:r.y,width:r.width,height:r.height},labels,
+            owner_text:a.innerText.trim(),owner_href:a.getAttribute('href'),
+            direct_child_of_owner:panel.parentElement===li};
+        }""")
+        result["pavers_child_panel"]=child
+        if not child.get("visible"):
+            result.update(status="pavers_child_panel_not_revealed")
+            return result
+        await page.evaluate("""() => {
+          const a=document.querySelector('[data-run32-pavers="true"]');
+          const li=a?.closest('li'),panel=li&&[...li.children].find(x=>x!==a&&x.matches('ul,ol'));
+          if(panel)panel.setAttribute('data-run32-pavers-panel','true');
+        }""")
+        child_loc=page.locator('[data-run32-pavers-panel="true"]')
+        cbox=await child_loc.bounding_box()
+        pv=await page.evaluate("""() => ({x:visualViewport?.offsetLeft||0,y:visualViewport?.offsetTop||0,
+          width:visualViewport?.width||innerWidth,height:visualViewport?.height||innerHeight})""")
+        cap=visible_capture_bounds(cbox,pv) if cbox else None
+        if not cap:
+            result.update(status="pavers_child_panel_outside_viewport")
+            return result
+        shot=outdir/"desktop_services_pavers_child_panel.png"
+        await page.screenshot(path=str(shot),clip=cap,full_page=False,animations="disabled")
+        with Image.open(shot) as im: dims=im.size
+        ocr=ocr_menu_region(shot,{"x":0,"y":0,"width":dims[0],"height":dims[1]})
+        comparison=compare_ocr_dom(ocr,child.get("labels",[]))
+        parent_comparison=compare_ocr_dom(ocr,parent.get("labels",[]))
+        child_matches=comparison["matching_dom_labels"]
+        parent_matches=parent_comparison["matching_dom_labels"]
+        distinctive=[x for x in child_matches if normalize(x) not in {normalize(p) for p in parent.get("labels",[])}]
+        reconciled=len(distinctive)>=2 and len(parent_matches)<len(distinctive)
+        result["screenshots"].append(shot.name)
+        result["pavers_panel_evidence"]={"capture_bounds":cap,"screenshot_dimensions":{"width":dims[0],"height":dims[1]},
+            "ocr":ocr,"child_dom_comparison":comparison,"services_parent_dom_comparison":parent_comparison,
+            "distinctive_child_labels":distinctive,"reconciled":reconciled,
+            "identity":{"pavers_control_owns_child_panel":child.get("direct_child_of_owner",False),
+              "panel_is_direct_child_of_pavers_li":pavers_info.get("parent_panel_identity",False)}}
+        result["status"]="desktop_nested_pavers_verified" if reconciled and child.get("direct_child_of_owner") else "desktop_nested_pavers_observed_but_reconciliation_inconclusive"
+        return result
+    except Exception as exc:
+        result.update(status="inconclusive",error_type=type(exc).__name__)
+        return result
+
+
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v10","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v11","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
@@ -544,6 +692,23 @@ async def run(args) -> dict:
           report["summary"]={"candidates_tested":0,"expanded_panels":0,"inconclusive_candidates":0,
             "ordinary_navigation_rejected":0,"duplicate_panel_observations":0,"ocr_states":0,
             "mobile_menu_verified":False,"dom_expansions_verified":0}
+          # The mobile test is complete (no genuine touch menu was found).
+          # Independently inspect desktop hover behavior; this evidence is
+          # explicitly excluded from all mobile verification conclusions.
+          desktop_context=await browser.new_context(viewport={"width":1280,"height":900},
+            device_scale_factor=1,is_mobile=False,has_touch=False)
+          desktop_page=await desktop_context.new_page()
+          try:
+            await desktop_page.goto(args.url,wait_until="domcontentloaded",timeout=args.navigation_timeout*1000)
+            await desktop_page.wait_for_timeout(700)
+            report["desktop_nested_navigation"]=await inspect_desktop_pavers(desktop_page,outdir)
+          finally:
+            await desktop_context.close()
+          report["mobile_interaction_evidence"].update({
+            "main_menu_touch_activation":"not_verified",
+            "nested_touch_activation":"blocked_no_verified_mobile_parent_menu",
+            "mobile_menu_verified":False,
+            "desktop_evidence_used_as_mobile_proof":False})
           return report
         report["mobile_interaction_evidence"]["mobile_menu_verified"]=True
         await page.screenshot(path=str(outdir/"mobile_navigation_expanded.png"),full_page=False,animations="disabled")
