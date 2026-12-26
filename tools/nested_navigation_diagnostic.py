@@ -580,9 +580,125 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
         return result
 
 
+async def inspect_mobile_services_touch(page, outdir: Path) -> dict:
+    """Tap the visible SERVICES destination control without allowing navigation."""
+    result={"status":"inconclusive","control":"SERVICES","activation_method":"playwright_touchscreen_tap",
+            "navigation_prevented":True,"mobile_evidence_credit":True,"nested_pavers":None}
+    try:
+        await page.wait_for_timeout(250)
+        info=await page.evaluate("""() => {
+          const norm=s=>(s||'').replace(/\\s+/g,' ').trim().toLowerCase();
+          const candidates=[...document.querySelectorAll('a[href]')].filter(a=>{
+            let p='';try{p=new URL(a.href,location.href).pathname.replace(/\\/$/,'');}catch(_){}
+            const r=a.getBoundingClientRect(),s=getComputedStyle(a),v=visualViewport;
+            const x=v?.offsetLeft||0,y=v?.offsetTop||0,w=v?.width||innerWidth,h=v?.height||innerHeight;
+            const visible=r.width>1&&r.height>1&&r.right>x&&r.left<x+w&&r.bottom>y&&r.top<y+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0;
+            return p==='/services'&&norm(a.innerText||a.textContent)==='services'&&visible;
+          });
+          if(candidates.length!==1)return {count:candidates.length};
+          const a=candidates[0],li=a.closest('li'),panel=li&&[...li.children].find(e=>e!==a&&e.matches('ul,ol'));
+          const r=a.getBoundingClientRect(),v=visualViewport;
+          return {count:1,href:a.getAttribute('href'),text:(a.innerText||a.textContent||'').trim(),
+            bounds:{x:r.x,y:r.y,width:r.width,height:r.height},
+            visual_viewport:{offsetLeft:v?.offsetLeft||0,offsetTop:v?.offsetTop||0,width:v?.width||innerWidth,height:v?.height||innerHeight,scale:v?.scale||1},
+            layout_viewport:{width:innerWidth,height:innerHeight},device_pixel_ratio:devicePixelRatio,
+            visual_center:{x:((r.x+r.width/2)-(v?.offsetLeft||0))*(v?.scale||1),y:((r.y+r.height/2)-(v?.offsetTop||0))*(v?.scale||1)},
+            panel_exists:!!panel,panel_initial_display:panel?getComputedStyle(panel).display:null,
+            panel_initial_visibility:panel?getComputedStyle(panel).visibility:null};
+        }""")
+        result["discovery"]=info
+        if info.get("count")!=1:
+            result.update(status="services_control_not_unique_or_not_visible")
+            return result
+        await page.evaluate("""() => {
+          const a=[...document.querySelectorAll('a[href]')].find(a=>{
+            let p='';try{p=new URL(a.href,location.href).pathname.replace(/\\/$/,'');}catch(_){}
+            return p==='/services'&&(a.innerText||a.textContent||'').replace(/\\s+/g,' ').trim().toLowerCase()==='services';
+          });
+          if(!a)return;
+          window.__navdiagServicesTouchEvents=[];
+          for(const type of ['touchstart','touchend','pointerdown','pointerup','click'])
+            a.addEventListener(type,e=>{
+              window.__navdiagServicesTouchEvents.push({type,defaultPrevented:e.defaultPrevented,
+                target:e.target?.tagName||null,clientX:e.clientX??null,clientY:e.clientY??null});
+              if(type==='click')e.preventDefault();
+            },{capture:true});
+          a.setAttribute('data-run35-services','true');
+        }""")
+        locator=page.locator('a[data-run35-services="true"]')
+        await locator.tap(timeout=3000)
+        await page.wait_for_timeout(500)
+        state=await page.evaluate("""() => {
+          const a=document.querySelector('a[data-run35-services="true"]'),li=a?.closest('li');
+          const p=li&&[...li.children].find(e=>e!==a&&e.matches('ul,ol'));
+          const visible=e=>{if(!e)return false;const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+            return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0;};
+          const labels=p?[...p.querySelectorAll(':scope > li')].filter(visible).map(x=>
+            (x.querySelector(':scope > a,:scope > button')?.innerText||x.innerText||'').replace(/\\s+/g,' ').trim()).filter(Boolean):[];
+          return {url:location.href,panel_exists:!!p,panel_visible:visible(p),
+            panel_display:p?getComputedStyle(p).display:null,panel_visibility:p?getComputedStyle(p).visibility:null,
+            panel_bounds:p?(()=>{const r=p.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})():null,
+            labels,touch_events:window.__navdiagServicesTouchEvents||[]};
+        }""")
+        result["after_services_touch"]=state
+        if state["url"]!=info.get("url",state["url"]):
+            result.update(status="navigation_occurred_unexpectedly")
+            return result
+        if not state["panel_visible"]:
+            result.update(status="services_touch_did_not_reveal_panel",
+                          reason="The SERVICES anchor received the touch probe, but its owned child panel did not become visible.")
+            return result
+        await page.screenshot(path=str(outdir/"mobile_services_panel_open.png"),full_page=False,animations="disabled")
+        result["services_panel_screenshot"]="mobile_services_panel_open.png"
+        result["status"]="services_mobile_touch_opened"
+        # Inspect and touch the exact nested PAVERS control only while its
+        # SERVICES-owned panel is visibly open. Never tap destination anchors.
+        pinfo=await page.evaluate("""() => {
+          const a=document.querySelector('a[data-run35-services="true"]'),li=a?.closest('li');
+          const panel=li&&[...li.children].find(e=>e!==a&&e.matches('ul,ol'));
+          if(!panel)return {count:0};
+          const xs=[...panel.querySelectorAll('a[href]')].filter(x=>
+            (x.innerText||x.textContent||'').replace(/\\s+/g,' ').trim().toLowerCase()==='pavers'&&
+            (x.getAttribute('href')||'').trim().toLowerCase()==='javascript:;');
+          if(xs.length!==1)return {count:xs.length};
+          const x=xs[0],owner=x.closest('li'),child=owner&&[...owner.children].find(e=>e!==x&&e.matches('ul,ol'));
+          x.setAttribute('data-run35-pavers','true');
+          return {count:1,text:(x.innerText||x.textContent||'').trim(),href:x.getAttribute('href'),
+            bounds:(()=>{const r=x.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})(),
+            child_exists:!!child,child_initial_display:child?getComputedStyle(child).display:null};
+        }""")
+        result["pavers_discovery"]=pinfo
+        if pinfo.get("count")!=1:
+            result["nested_pavers"]={"status":"pavers_control_not_unique"}
+            return result
+        await page.locator('a[data-run35-pavers="true"]').tap(timeout=2500)
+        await page.wait_for_timeout(450)
+        child=await page.evaluate("""() => {
+          const a=document.querySelector('a[data-run35-pavers="true"]'),li=a?.closest('li');
+          const p=li&&[...li.children].find(e=>e!==a&&e.matches('ul,ol'));
+          const visible=e=>{if(!e)return false;const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+            return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0;};
+          const labels=p?[...p.querySelectorAll(':scope > li')].filter(x=>visible(x)).map(x=>
+            (x.querySelector(':scope > a,:scope > button')?.innerText||x.innerText||'').replace(/\\s+/g,' ').trim()).filter(Boolean):[];
+          return {url:location.href,panel_exists:!!p,panel_visible:visible(p),
+            panel_display:p?getComputedStyle(p).display:null,
+            bounds:p?(()=>{const r=p.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})():null,
+            labels,direct_child_of_pavers_li:!!p&&p.parentElement===li};
+        }""")
+        result["nested_pavers"]={"status":"mobile_nested_pavers_touch_opened" if child["panel_visible"] else "pavers_touch_did_not_reveal_child_panel",**child}
+        if child["panel_visible"]:
+            await page.screenshot(path=str(outdir/"mobile_services_pavers_child_panel.png"),full_page=False,animations="disabled")
+            result["nested_pavers"]["screenshot"]="mobile_services_pavers_child_panel.png"
+            result["status"]="mobile_nested_pavers_touch_opened"
+        return result
+    except Exception as exc:
+        result.update(status="touch_probe_inconclusive",error_type=type(exc).__name__)
+        return result
+
+
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v12","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v13","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
@@ -634,12 +750,10 @@ async def run(args) -> dict:
         await page.set_viewport_size(device_viewport)
         await page.wait_for_function("() => !!document.querySelector('meta[name=viewport]')",timeout=3000)
         await page.wait_for_timeout(250)
-        # The target page explicitly sets width=1160. Preserve that original
-        # declaration as evidence, then override it only in this isolated page
-        # so Chromium evaluates the responsive layout at the emulated device width.
+        # Preserve the site's native viewport declaration for this focused
+        # touch test. Do not normalize it: the scaled 390px visual viewport and
+        # wide layout viewport are the behavior being measured.
         native_meta=await page.locator('meta[name="viewport"]').get_attribute("content")
-        await page.locator('meta[name="viewport"]').evaluate(
-          "(el) => { el.setAttribute('content','width=device-width, initial-scale=1'); }")
         await page.wait_for_timeout(700)
         configured=page.viewport_size
         metrics=await page.evaluate("""(nativeContent) => ({
@@ -655,6 +769,14 @@ async def run(args) -> dict:
           "device_visual_viewport":metrics["visual"],"native_before_normalization":metrics["original"],
           "viewport_meta":metrics["meta"],"verification":validate_viewport(actual,device_viewport)}
         await page.evaluate("() => window.scrollTo({top:0,left:0,behavior:'instant'})")
+        report["mobile_services_touch_test"]=await inspect_mobile_services_touch(page,outdir)
+        report["mobile_interaction_evidence"].update({
+          "main_menu_touch_activation":"verified" if report["mobile_services_touch_test"]["status"] in ("services_mobile_touch_opened","mobile_nested_pavers_touch_opened") else "not_verified",
+          "nested_touch_activation":"verified" if report["mobile_services_touch_test"].get("nested_pavers",{}).get("status")=="mobile_nested_pavers_touch_opened" else "not_verified",
+          "mobile_menu_verified":report["mobile_services_touch_test"]["status"] in ("services_mobile_touch_opened","mobile_nested_pavers_touch_opened"),
+          "desktop_evidence_used_as_mobile_proof":False})
+        report["status"]=report["mobile_services_touch_test"]["status"]
+        return report
         before=await page_snapshot(page)
         report["header_structure"]=await inspect_header_interactive_structure(page)
         await page.screenshot(path=str(outdir/"mobile_navigation_collapsed.png"),full_page=False,animations="disabled")
