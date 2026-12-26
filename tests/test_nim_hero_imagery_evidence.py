@@ -64,6 +64,33 @@ class HeroEvidenceTests(unittest.TestCase):
             self.assertAlmostEqual(mobile["area_percent"], 31.8, delta=1.0)
             self.assertIn((390, 268), calls)
 
+    def test_focused_relevance_requires_exact_caption_from_canonical_collector_schema(self):
+        packet = {
+            "images": [
+                {"viewport": "desktop", "captions": [
+                    {"region": "whole", "caption": "a pool with a stone patio and stonework", "status": "complete"},
+                    {"region": "left_panel", "caption": "a stone patio beside a pool", "status": "complete"},
+                ]},
+                {"viewport": "mobile", "captions": [
+                    {"region": "whole", "caption": "an outdoor pool with a stone patio", "status": "complete"},
+                ]},
+            ]
+        }
+        self.assertTrue(evidence.has_quoted_caption_evidence(
+            packet, 'The caption "a pool with a stone patio and stonework" matches the hardscape contractor services.'
+        ))
+        self.assertTrue(evidence.has_quoted_caption_evidence(
+            packet, "an outdoor pool with a stone patio is relevant to this stonework contractor"
+        ))
+        self.assertFalse(evidence.has_quoted_caption_evidence(
+            packet, "The images look relevant to the business."
+        ))
+        # Older evidence packets remain readable during transition.
+        self.assertTrue(evidence.has_quoted_caption_evidence(
+            {"images": [{"captions_by_region": [{"caption": "a stone patio"}]}]},
+            "The caption a stone patio is relevant."
+        ))
+
     def test_landscape_hero_uses_overlapping_panel_captions(self):
         image = Image.new("RGB", (1440, 797), "white")
         regions = evidence._caption_regions(image)
