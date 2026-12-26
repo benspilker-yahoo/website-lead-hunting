@@ -1,0 +1,190 @@
+{
+  "record_type": "independent_evaluator_assessment",
+  "schema_version": "1.0",
+  "assessment_id": "creative-stone-2026-12-25-independent-review-01",
+  "subject": {
+    "business": "S.M.B. Creative Carpentry / Creative Stone and Woodwork",
+    "url": "https://www.creativestoneandwoodwork.com/",
+    "business_location": "Noblesville, Indiana, USA"
+  },
+  "assessment_metadata": {
+    "assessment_date": "2026-12-25",
+    "evaluator": "ChatGPT independent reviewer",
+    "independence": "Separate qualitative review; did not consume the automated factor scores when forming page-level observations.",
+    "method": "Review of live page content and page structure across homepage, About Us, Services, Portfolio, Reviews, and Free Estimate. This was a browser text/structure inspection, not a pixel-level screenshot review.",
+    "status": "preliminary_partial",
+    "limitations": [
+      "No independent pixel-level desktop screenshot rendering was available in this review environment.",
+      "No independent mobile viewport rendering or device emulation was available; mobile geometry, overflow, responsive navigation, and touch-target dimensions remain unverified.",
+      "No form submission was performed.",
+      "Business-history, warranty, workmanship, and customer-satisfaction statements are treated as site claims, not independently verified facts.",
+      "Image originality and ownership were not verified."
+    ]
+  },
+  "score_handling": {
+    "numeric_score": null,
+    "verdict": null,
+    "reason": "This qualitative record is not a scored assessment and must not be converted directly into points or used to target a desired threshold.",
+    "automated_run_reference": {
+      "run_number": 89,
+      "run_url": "https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51876889553",
+      "assessment_status": "completed_scored",
+      "fixed_factors_v25_score": 70,
+      "verdict": "Medium",
+      "handling": "Reference only. Do not modify or overwrite the original report, score, evidence, or historical records."
+    }
+  },
+  "independent_observations": {
+    "design_freshness": {
+      "finding": "negative",
+      "confidence": "moderate",
+      "observations": [
+        "The site uses a conventional multi-level navigation with a large service taxonomy.",
+        "The homepage repeats company and service descriptions across sections.",
+        "Page content relies on traditional text-and-image section patterns rather than a strongly differentiated contemporary visual system.",
+        "The portfolio is presented as a large image gallery with pagination and minimal descriptive project-level context in the extracted page structure."
+      ],
+      "counterevidence_or_context": [
+        "The information architecture exposes a broad and relevant service catalogue.",
+        "The page structure is understandable and conventional rather than demonstrably broken."
+      ],
+      "unverified": [
+        "Actual typography, spacing, color system, visual hierarchy, animation, and image composition require pixel-level inspection."
+      ]
+    },
+    "readability": {
+      "finding": "mixed",
+      "confidence": "moderate",
+      "observations": [
+        "Core services, business location, service areas, phone number, and estimate path are discoverable.",
+        "Some page copy is repetitive and promotional, with generic phrasing that reduces information efficiency.",
+        "The Free Estimate page separates personal information and project information into identifiable groups."
+      ],
+      "unverified": [
+        "Text/background contrast ratios.",
+        "Rendered font sizes, line lengths, line heights, and mobile legibility.",
+        "Keyboard focus visibility and screen-reader labeling."
+      ]
+    },
+    "layout_mobile": {
+      "finding": "unverified",
+      "confidence": "none",
+      "observations": [
+        "The extracted page content includes a Mobile Version footer link, but this does not establish responsive behavior or mobile usability."
+      ],
+      "required_follow_up": [
+        "Capture homepage, services, portfolio, and estimate page at 390x844 CSS px and 768x1024 CSS px.",
+        "Record actual viewport and document dimensions.",
+        "Measure horizontal overflow, responsive navigation behavior, content order, image scaling, form-field sizing, and interactive target dimensions.",
+        "Verify sticky/fixed elements and footer behavior."
+      ]
+    },
+    "hero_imagery": {
+      "finding": "positive_preliminary",
+      "confidence": "low",
+      "observations": [
+        "The homepage identifies an outdoor-living image relevant to the company's hardscaping and outdoor construction services.",
+        "The subject matter is aligned with the service offering and can communicate the intended customer outcome."
+      ],
+      "unverified": [
+        "Pixel-level image sharpness, crop quality, responsive focal point, and loading behavior.",
+        "Whether the image depicts the company's own work or is licensed/stock imagery."
+      ]
+    },
+    "broken_images": {
+      "finding": "no_new_failure_evidence",
+      "confidence": "low",
+      "observations": [
+        "The reviewed page structures expose image elements and descriptive image labels; this text inspection cannot establish successful image downloads."
+      ],
+      "cross_reference": "Run 89 reported 53 visible image elements loaded and no failed visible image elements in each selected replicate.",
+      "handling": "Retain the automated run's network/image evidence; this independent review does not replace it."
+    },
+    "image_quality": {
+      "finding": "promising_but_unverified",
+      "confidence": "low",
+      "observations": [
+        "The Portfolio page describes a substantial collection of hardscape projects and provides paginated image-gallery navigation."
+      ],
+      "unverified": [
+        "Portfolio image sharpness, consistency, composition, repetition, authenticity, and mobile crops.",
+        "Whether images are individually captioned or provide sufficient project context in the rendered gallery."
+      ]
+    },
+    "interactions": {
+      "finding": "positive_structure_with_functionality_unverified",
+      "confidence": "low",
+      "observations": [
+        "The Free Estimate page provides a project-oriented form with personal information and project information sections.",
+        "Fields include project city/state, project type, product interest, timeframe, quantity, and referral source.",
+        "Phone contact and a contact path are visible."
+      ],
+      "risks_or_gaps": [
+        "The estimate form uses an image CAPTCHA, which may add friction and accessibility barriers.",
+        "Actual validation, submission success, error handling, keyboard operation, and confirmation behavior were not tested."
+      ]
+    }
+  },
+  "page_coverage": [
+    {
+      "page": "Home",
+      "url": "https://www.creativestoneandwoodwork.com/",
+      "reviewed": true,
+      "notes": "Service taxonomy, primary outdoor-living image label, company introduction, service sections, portfolio entry point, service areas, and footer contact form."
+    },
+    {
+      "page": "About Us",
+      "url": "https://www.creativestoneandwoodwork.com/about-us",
+      "reviewed": true,
+      "notes": "Company history claim dating to 1990, service list, materials and workmanship claims, service areas."
+    },
+    {
+      "page": "Services",
+      "url": "https://www.creativestoneandwoodwork.com/services",
+      "reviewed": true,
+      "notes": "Service descriptions for pavers, retaining walls, outdoor kitchens, shade structures, natural stone and brick, fencing, and woodwork."
+    },
+    {
+      "page": "Portfolio",
+      "url": "https://www.creativestoneandwoodwork.com/portfolio",
+      "reviewed": true,
+      "notes": "Gallery introduction and paginated image-gallery structure; image pixels not independently reviewed."
+    },
+    {
+      "page": "Reviews",
+      "url": "https://www.creativestoneandwoodwork.com/reviews",
+      "reviewed": true,
+      "notes": "Reviews page contains introductory trust/service copy and a navigation path; review content itself was not exposed in the extracted page text."
+    },
+    {
+      "page": "Free Estimate",
+      "url": "https://www.creativestoneandwoodwork.com/free-estimate",
+      "reviewed": true,
+      "notes": "Project qualification form and image CAPTCHA."
+    }
+  ],
+  "factor_reconciliation_guidance": {
+    "design_freshness": "Independent review supports investigating the current negative finding; it does not establish the precise 60-point deduction.",
+    "readability": "Preserve current contrast measurements separately from this review's content-clarity observations.",
+    "layout_mobile": "Do not fill or change this factor using this record; mobile inspection is explicitly pending.",
+    "hero_imagery": "Record relevance as positive qualitative evidence, but do not infer image-quality or originality scores.",
+    "broken_images": "Keep run 89's image-load evidence as the source of truth unless a separate network inspection contradicts it.",
+    "image_quality": "Potential positive signal from portfolio depth, but actual image quality remains unassessed.",
+    "interactions": "Potential positive signal from form depth and contact visibility; actual functionality remains untested."
+  },
+  "next_actions": [
+    "Perform pixel-level desktop inspection at a recorded viewport for the homepage, services, portfolio, and estimate form.",
+    "Perform mobile inspection at 390x844 and tablet inspection at 768x1024, recording actual CSS viewport and document geometry.",
+    "Inspect representative portfolio images and homepage hero for quality, crop, repetition, and authenticity signals.",
+    "Test estimate-form keyboard access, validation, CAPTCHA accessibility, submission, and confirmation without sending a real lead.",
+    "Compare independent observations with run 89 factor evidence and record disagreements without altering v25 weights, thresholds, or historical scores."
+  ],
+  "source_pages": [
+    "https://www.creativestoneandwoodwork.com/",
+    "https://www.creativestoneandwoodwork.com/about-us",
+    "https://www.creativestoneandwoodwork.com/services",
+    "https://www.creativestoneandwoodwork.com/portfolio",
+    "https://www.creativestoneandwoodwork.com/reviews",
+    "https://www.creativestoneandwoodwork.com/free-estimate"
+  ]
+}
