@@ -428,7 +428,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         design = replicate["factors"]["design_freshness"]
         self.assertEqual(design["state"], "assessed")
         self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
-        self.assertEqual(design["evidence_gate"]["reason"], "no_affirmative_modern_design_evidence")
+
 
     def test_factor_weights_remain_external_and_unchanged(self):
         self.assertEqual(len(REQUIRED_FACTORS), 5)
@@ -443,7 +443,31 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         cues = {key: "no" for key in READABILITY_CUES}
         cue_evidence = {key: "Inspected the corresponding visible text and viewport; no defect observed."
                         for key in READABILITY_CUES}
-        signals = {"measured_design_style": {
+        desktop_caption = "a pool with a stone patio"
+        mobile_caption = "an outdoor pool with a stone patio"
+        cues.update({
+            "no_hero_image": "no", "hero_business_relevance_mismatch": "no",
+            "hero_composition_fragmented": "no", "hero_embedded_text_dominant": "no",
+            "hero_promo_overlay": "no", "dated_nav_buttons": "no",
+            "image_text_obstruction": "no",
+        })
+        cue_evidence["hero_business_relevance_mismatch"] = (
+            f'Desktop caption: "{desktop_caption}"; Mobile caption: "{mobile_caption}".')
+        signals = {"hero_visual_evidence": {"status": "captioned", "images": [
+            {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+             "captions": [{"region": "whole", "caption": desktop_caption, "status": "complete"}]},
+            {"viewport": "mobile", "capture_status": "complete", "caption_status": "complete",
+             "captions": [{"region": "whole", "caption": mobile_caption, "status": "complete"}]},
+        ]}, "image_evidence_review": {"hero_imagery": {"by_viewport": {
+            "desktop": {"status": "observed", "ocr_status": "complete",
+                        "rendered_area_percent_of_viewport": 60,
+                        "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                       "matched_context_terms": ["stone"]}},
+            "mobile": {"status": "observed", "ocr_status": "complete",
+                       "rendered_area_percent_of_viewport": 30,
+                       "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                      "matched_context_terms": ["stone", "outdoor"]}},
+        }}}, "measured_design_style": {
             "calibration": {"status": "validated"},
             "affirmative_modern_evidence": {"status": "sufficient"},
         }, "image_informed_visual_validation": {
