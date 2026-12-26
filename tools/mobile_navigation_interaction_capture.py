@@ -350,19 +350,19 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
         if result["close_behavior"].get("status")=="not_tested":
             try:
                 await page.keyboard.press("Escape")
-            await page.wait_for_timeout(200)
-            after_escape=await inventory()
-            result["close_behavior"]={"method":"Escape",
-                "status":"dismissed" if len(after_escape["visibleLinks"])<=len(before["visibleLinks"])
-                else "still_expanded",
-                "visible_links_after":after_escape["visibleLinks"]}
-            if result["close_behavior"]["status"]=="dismissed":
-                record_outcome("positive","escape_dismissal","Escape returned the menu to its collapsed link state.")
-            else:
-                record_outcome("inconclusive","escape_dismissal_unverified",
-                    "Escape did not produce a reliable collapsed state.")
-        except Exception as exc:
-            result["close_behavior"]={"method":"Escape","status":"inconclusive","error":type(exc).__name__}
+                await page.wait_for_timeout(200)
+                after_escape=await inventory()
+                result["close_behavior"]={"method":"Escape",
+                    "status":"dismissed" if len(after_escape["visibleLinks"])<=len(before["visibleLinks"])
+                    else "still_expanded",
+                    "visible_links_after":after_escape["visibleLinks"]}
+                if result["close_behavior"]["status"]=="dismissed":
+                    record_outcome("positive","escape_dismissal","Escape returned the menu to its collapsed link state.")
+                else:
+                    record_outcome("inconclusive","escape_dismissal_unverified",
+                        "Escape did not produce a reliable collapsed state.")
+            except Exception as exc:
+                result["close_behavior"]={"method":"Escape","status":"inconclusive","error":type(exc).__name__}
                 record_outcome("inconclusive","escape_probe_failed","Escape dismissal could not be verified.")
         result["status"]="completed" if all(
             x.get("status")=="expanded" for x in result["submenu_states"]) else "partial"
