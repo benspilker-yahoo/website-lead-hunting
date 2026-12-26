@@ -23,6 +23,7 @@ from playwright.async_api import async_playwright
 from nim_text_evidence_adapter import build_text_evidence, compact_evidence_packet
 from mobile_emulation import mobile_context_options, mobile_emulation_metadata, mobile_viewport_geometry
 from phase1_capture_diagnostics import collect_phase1_layout_diagnostics, collect_intermediate_profiles
+from mobile_navigation_interaction_capture import capture_mobile_navigation_interaction
 
 VIEWS = (
     "desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
@@ -866,6 +867,8 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
       })
     })""")
     metrics["phase1_layout_diagnostics"] = phase1_measurements
+    if viewport_name == "mobile":
+        metrics["mobile_navigation_interaction"] = await capture_mobile_navigation_interaction(page, output / "mobile-navigation")
     metrics["layout_stability"] = layout_stability
     metrics["embedded_layout_readiness"] = embedded_layout
     metrics["viewport_geometry"] = viewport_geometry
@@ -1018,9 +1021,17 @@ async def capture_site(url: str, output: Path) -> dict:
     inventory = {item["view"] for item in captures}
     if inventory != set(VIEWS):
         raise RuntimeError(f"Capture inventory mismatch: {sorted(inventory)}")
+    navigation_audit = mobile["metrics"].get("mobile_navigation_interaction") or {}
+    navigation_screenshots = navigation_audit.get("screenshots") or []
+    fingerprint_records = ([{"file":item["file"],"sha256":item.get("sha256")} for item in captures] +
+        [{"file":item["file"],"sha256":item.get("sha256")} for item in navigation_screenshots])
     capture_fingerprint = hashlib.sha256(json.dumps(
-        [{"file":item["file"],"sha256":item.get("sha256")} for item in captures],
-        sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()
+        fingerprint_records, sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()
+    navigation_audit["capture_fingerprint"] = capture_fingerprint
+    navigation_audit["capture_binding"] = "Same mobile Playwright page/context as baseline mobile screenshots and Phase 1 diagnostics."
+    navigation_audit["screenshot_directory"] = "mobile-navigation/"
+    (output / "mobile-navigation-interaction.json").write_text(
+        json.dumps(navigation_audit,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
     phase1_profiles = [
         desktop["metrics"]["phase1_layout_diagnostics"],
         mobile["metrics"]["phase1_layout_diagnostics"],
@@ -1046,6 +1057,7 @@ async def capture_site(url: str, output: Path) -> dict:
         "final_url": mobile["metrics"]["url"],
         "capture_fingerprint":capture_fingerprint,
         "phase1_layout_diagnostics":phase1,
+        "mobile_navigation_interaction":navigation_audit,
         "desktop": desktop, "mobile": mobile,
         "capture_profiles": {"desktop": desktop["emulation_profile"],
                              "mobile": mobile["emulation_profile"]},
