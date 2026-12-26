@@ -440,7 +440,10 @@ def send_prompt(page, composer, prompt_text: str, provider: str = "ChatGPT") -> 
 
         send_selectors = [
             "[data-testid='duckai-chat-input'] button[aria-label='Ask']",
+            "[data-testid='duckai-chat-input'] button[aria-label='Send']",
             "button[aria-label='Ask']",
+            "button[aria-label='Send']",
+            "button[aria-label*='Send']",
         ]
     else:
         set_composer_text(composer, prompt_text)
