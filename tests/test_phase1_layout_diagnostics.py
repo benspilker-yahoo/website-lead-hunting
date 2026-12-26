@@ -3,6 +3,7 @@
 All cases use synthetic local HTML. Findings remain diagnostic-only and are not
 passed into NIM or the active scorer.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -39,7 +40,7 @@ def test_phase1_breakpoint_positive_overflow_is_measured_at_valid_mobile_width()
     with sync_playwright() as p:
         browser = p.chromium.launch()
         context, page, result = _measure(browser, html, 390, 844)
-        assert result["measurement_status"] == "observed", result["viewport_metadata"]
+        assert result["measurement_status"] == "observed", json.dumps(result["viewport_metadata"], sort_keys=True)
         assert result["viewport_metadata"]["valid"] is True
         assert result["breakpoint"]["hasHorizontalOverflow"] is True
         assert result["breakpoint"]["horizontalOverflowPx"] >= 500
