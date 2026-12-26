@@ -1212,14 +1212,18 @@ def _crosscheck_mobile_navigation_ocr(navigation_audit: dict, output: Path,
                     "status": "ocr_unavailable",
                     "reason": "Control-owned panel bounds or viewport metadata are unavailable."})
                 continue
-            scale_x = image.width / viewport_width
-            scale_y = image.height / viewport_height
-            left = max(0, int(round(float(bounds.get("x") or 0) * scale_x)))
-            top = max(0, int(round(float(bounds.get("y") or 0) * scale_y)))
+            visual = viewport.get("visual_viewport") or {}
+            visual_scale = float(visual.get("scale") or 0)
+            if visual_scale <= 0:
+                visual_scale = min(image.width / viewport_width, image.height / viewport_height)
+            offset_left = float(visual.get("offsetLeft") or 0)
+            offset_top = float(visual.get("offsetTop") or 0)
+            left = max(0, int(round((float(bounds.get("x") or 0) - offset_left) * visual_scale)))
+            top = max(0, int(round((float(bounds.get("y") or 0) - offset_top) * visual_scale)))
             right = min(image.width, int(round((float(bounds.get("x") or 0) +
-                                                float(bounds.get("width") or 0)) * scale_x)))
+                                                float(bounds.get("width") or 0) - offset_left) * visual_scale)))
             bottom = min(image.height, int(round((float(bounds.get("y") or 0) +
-                                                  float(bounds.get("height") or 0)) * scale_y)))
+                                                  float(bounds.get("height") or 0) - offset_top) * visual_scale)))
             if right <= left or bottom <= top:
                 records.append({"screenshot": filename, "screenshot_directory": directory,
                     "status": "ocr_unavailable",
