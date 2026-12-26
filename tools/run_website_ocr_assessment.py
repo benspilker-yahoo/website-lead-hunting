@@ -671,6 +671,12 @@ def main():
         cue_answers=response.setdefault("cue_answers",{})
         cue_evidence=response.setdefault("cue_evidence",{})
         hero_text_packet=derived_signals.get("hero_visual_evidence") or {}
+        if hero_text_packet.get("status")=="captioned":
+            initial_hero_choice=str(cue_answers.get("hero_business_relevance_mismatch","")).strip().casefold()
+            initial_hero_note=str(cue_evidence.get("hero_business_relevance_mismatch") or "")
+            if initial_hero_choice in {"yes","no"} and not hero_imagery_evidence.has_quoted_caption_evidence(hero_text_packet,initial_hero_note):
+                cue_answers["hero_business_relevance_mismatch"]="not_visible"
+                cue_evidence["hero_business_relevance_mismatch"]="The initial response did not quote a specific available local hero caption; relevance remains unverified pending focused evidence clarification."
         if hero_text_packet.get("status")=="no_hero_media_detected":
             cue_answers["no_hero_image"]="yes"
             cue_evidence["no_hero_image"]="Local desktop/mobile first-viewport scan found no prominent rendered image or CSS-background hero media."
@@ -1052,7 +1058,7 @@ def main():
                         if not ("Area:" in note and "Measurement:" in note and any(ch.isdigit() for ch in note)):
                             choice="not_visible"
                             note="Focused response did not provide the required named area and exact measurement for this modern-design cue."
-                    if cue_id=="hero_business_relevance_mismatch" and choice=="no":
+                    if cue_id=="hero_business_relevance_mismatch" and choice in {"yes","no"}:
                         if not hero_imagery_evidence.has_quoted_caption_evidence(hero_text_packet,note):
                             choice="not_visible"
                             note="Focused response did not quote a specific available local hero caption to support the relevance decision."
