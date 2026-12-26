@@ -308,7 +308,7 @@ def finalize(args: argparse.Namespace) -> int:
     conversation_groups = metadata.get("conversation_groups") or []
     group_valid = (
         len(conversation_groups) == 4
-        and len({item.get("conversation_key") for item in conversation_groups if item.get("conversation_id")}) == 4
+        and len({item.get("conversation_key") for item in conversation_groups if item.get("conversation_key")}) == 4
         and all(item.get("image_count") == 4 and item.get("status") == "completed" for item in conversation_groups)
         and sum(int(item.get("image_count", 0)) for item in conversation_groups) == expected
     )
