@@ -263,18 +263,24 @@ def finalize(args: argparse.Namespace) -> int:
             current_request = None
     if current_request:
         chat_requests.append(current_request)
-    chat_submission_with_images_confirmed = any(
-        item.get("finished") and item.get("response_status") is not None
-        and 200 <= item["response_status"] < 300
-        and item.get("body_bytes", 0) > 0
-        and max(
+    successful_image_chat_requests = []
+    for item in chat_requests:
+        marker_count = max(
             (item.get("markers") or {}).get("image", 0),
             (item.get("markers") or {}).get("attachment", 0),
             (item.get("markers") or {}).get("file_id", 0),
             (item.get("markers") or {}).get("fileid", 0),
             (item.get("markers") or {}).get("data_image", 0),
-        ) >= expected
-        for item in chat_requests
+        )
+        if (item.get("finished") and item.get("response_status") is not None
+                and 200 <= item["response_status"] < 300
+                and item.get("body_bytes", 0) > 0 and marker_count > 0):
+            successful_image_chat_requests.append(marker_count)
+    # Duck.ai accepts at most three images per message. Verify the complete
+    # screenshot set across the expected number of successful batch submissions.
+    chat_submission_with_images_confirmed = (
+        len(successful_image_chat_requests) >= (expected + 2) // 3
+        and sum(successful_image_chat_requests) >= expected
     )
     factors = parse_factors(response)
     refs = sorted(set(re.findall(r"[A-Za-z]+_(?:desktop_1440|mobile_390)_(?:viewport|full)\.jpg", response)))
