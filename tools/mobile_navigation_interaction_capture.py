@@ -120,7 +120,9 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
               const r=el.getBoundingClientRect(),semantic=/menu|navigation|hamburger|nav[-_ ]?(toggle|trigger)/i
                 .test(text)||el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded');
               const iconOnly=header&&!!el.querySelector('svg')&&r.width<100&&r.height<100&&r.top<innerHeight*.35;
-              return {el,label:text,score:semantic?3:iconOnly?1:0};
+              return {id:el.id||'',controls:el.getAttribute('aria-controls')||
+                el.getAttribute('data-bs-target')||el.getAttribute('data-target')||'',
+                label:text,score:semantic?3:iconOnly?1:0};
             }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
         }""")
         if not candidates:
@@ -135,8 +137,21 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     "No visible semantic mobile-menu control could be identified.")
             return result
         chosen = candidates[0]
-        toggle = chosen["el"]
-        result["menu_control"]={"label":chosen["label"],"selection_score":chosen["score"]}
+        if chosen.get("id"):
+            toggle=page.locator("[id="+json.dumps(chosen["id"])+"]")
+        elif chosen.get("controls"):
+            toggle=page.locator("[aria-controls="+json.dumps(chosen["controls"])+"]")
+        elif chosen.get("label"):
+            toggle=page.get_by_role("button",name=chosen["label"],exact=True)
+        else:
+            toggle=None
+        result["menu_control"]={"label":chosen["label"],"selection_score":chosen["score"],
+            "id":chosen.get("id"),"controls":chosen.get("controls")}
+        if toggle is None or await toggle.count()!=1:
+            result["status"]="toggle_resolution_inconclusive"
+            record_outcome("inconclusive","toggle_not_unique",
+                "The selected menu control could not be uniquely resolved for a safe click.")
+            return result
         try:
             await toggle.click(timeout=3000)
             await page.wait_for_timeout(350)
