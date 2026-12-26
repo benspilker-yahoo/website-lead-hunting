@@ -165,10 +165,44 @@ async def inspect_header_interactive_structure(page) -> dict:
       }
       const chevrons=records.filter(x=>x.chevronLike).map(x=>({index:x.index,tag:x.tag,text:x.text,bounds:x.bounds,
         svg:x.svg,pseudoElements:x.pseudoElements,associatedControl:x.associatedControl}));
+      const navRoots=[...document.querySelectorAll('nav,[role="navigation"],header')];
+      const targets=[];
+      for(const root of navRoots){
+        for(const a of root.querySelectorAll('a[href]')){
+          const txt=label(a).toUpperCase();
+          if(!['ABOUT US','SERVICES'].includes(txt))continue;
+          const styleInfo=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect(),p={};
+            for(const pseudo of ['::before','::after']){const q=getComputedStyle(e,pseudo);p[pseudo]={content:q.content,
+              display:q.display,visibility:q.visibility,opacity:q.opacity,fontFamily:q.fontFamily,fontSize:q.fontSize,
+              color:q.color,backgroundImage:q.backgroundImage,borderTop:q.borderTop,borderRight:q.borderRight,
+              borderBottom:q.borderBottom,borderLeft:q.borderLeft,width:q.width,height:q.height,
+              transform:q.transform,maskImage:q.maskImage, WebkitMaskImage:q.webkitMaskImage};}
+            return {tag:e.tagName.toLowerCase(),text:label(e),id:e.id||null,className:String(e.className?.baseVal||e.className||'').slice(0,220),
+              outerHTML:e.outerHTML.slice(0,1800),bounds:{x:+r.x.toFixed(1),y:+r.y.toFixed(1),width:+r.width.toFixed(1),height:+r.height.toFixed(1)},
+              visible:visible(e),computed:{display:s.display,visibility:s.visibility,opacity:s.opacity,cursor:s.cursor,
+                pointerEvents:s.pointerEvents,position:s.position,zIndex:s.zIndex,fontFamily:s.fontFamily,fontSize:s.fontSize,
+                color:s.color,backgroundImage:s.backgroundImage,borderTop:s.borderTop,borderRight:s.borderRight,
+                borderBottom:s.borderBottom,borderLeft:s.borderLeft,transform:s.transform,maskImage:s.maskImage,
+                WebkitMaskImage:s.webkitMaskImage},pseudo:p,attributes:{role:e.getAttribute('role'),tabindex:e.getAttribute('tabindex'),
+                ariaExpanded:e.getAttribute('aria-expanded'),ariaHaspopup:e.getAttribute('aria-haspopup'),
+                ariaControls:e.getAttribute('aria-controls'),href:e.getAttribute('href'),title:e.getAttribute('title')},
+              eventIndicators:{onclickProperty:typeof e.onclick==='function',inlineOnclick:e.hasAttribute('onclick'),
+                tabIndex:e.tabIndex,frameworkKeys:Object.keys(e).filter(k=>/^__reactProps|^__reactEventHandlers|^__vue|^jQuery/i.test(k)).slice(0,10)}};
+          };
+          const nodes=[a,...a.querySelectorAll('*')].slice(0,45);
+          const parent=a.parentElement;
+          const siblings=parent?[...parent.children].filter(e=>e!==a).slice(0,12):[];
+          targets.push({label:txt,anchor:styleInfo(a),subtree:nodes.map(styleInfo),
+            parent:parent?styleInfo(parent):null,siblings:siblings.map(styleInfo),
+            subtreeHTML:a.outerHTML.slice(0,6500)});
+        }
+      }
       return {headerRoots:roots.map(e=>({tag:e.tagName.toLowerCase(),id:e.id||null,
         className:String(e.className?.baseVal||e.className||'').slice(0,140),
         bounds:(()=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()})),
         element_count:records.length,interactive_and_visual_elements:records,chevron_associations:chevrons,
+        targeted_navigation_subtrees:targets,
+        targeted_subtree_method:'ABOUT US and SERVICES anchors, all descendant elements, parent and sibling elements; computed styles include pseudo-element content, icon-font typography, backgrounds, borders, masks and transforms; DOM listener enumeration remains browser-limited',
         browser_listener_enumeration_supported:false};
     }""")
 
@@ -393,7 +427,7 @@ def classify_observation(before_url: str, after_url: str, before_root: str, afte
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v9","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v10","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
