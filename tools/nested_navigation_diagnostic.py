@@ -190,6 +190,10 @@ def reconcile_panel_evidence(expected_probe: str, actual_probe: str | None, boun
     parent_matches=parent_comparison["matching_dom_labels"]
     distinctive=[x for x in child_matches if normalize(x) not in {normalize(p) for p in (parent_labels or [])}]
     distinctive_tokens={t for x in distinctive for t in normalize(x).split()}
+    if len(parent_matches)>len(distinctive):
+        return {"status":"inconclusive","reason":"OCR matches the parent panel more strongly than the child panel.",**base,
+                "bounds_match":True,"distinctive_child_labels":distinctive,"parent_labels_matched":parent_matches,
+                "parent_panel_dominates":True}
     if len(distinctive)<2 or len(distinctive_tokens)<2:
         return {"status":"inconclusive","reason":"OCR must match at least two distinctive child-panel labels.",**base,"bounds_match":True,
                 "distinctive_child_labels":distinctive,"parent_labels_matched":parent_matches}
