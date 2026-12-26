@@ -2,12 +2,12 @@
 
 **Repository:** `benspilker-yahoo/website-lead-hunting`  
 **Branch:** `duckai-chatgpt`  
-**Status:** In progress — nested-navigation touch evidence is now wired into the reusable OCR/DOM/NIM packet; remaining coverage gaps below are still planned. The active scorer and score arithmetic remain unchanged.  
+**Status:** Nested-navigation scoring amendment implemented on Yahoo test branch as `fixed-factors-v25-nav5`; the pinned v25 base evaluator remains unchanged. The reusable OCR/DOM/NIM evidence handoff is active; remaining coverage gaps below are still planned.  
 **Purpose:** Close the evidence-collection and interpretation gaps in the existing OCR/DOM/NIM assessment without duplicating collectors, introducing new scored factors, or silently changing the active scoring contract.
 
 ## 1. Governing rules
 
-1. Preserve the active scorer and its pinned assessment versions. This plan does not activate `fixed-factors-v25-nav5`, change `fixed-factors-v26` / `fixed-factors-v28-duckai`, or change qualification thresholds.
+1. Preserve the pinned v25 base evaluator and its severity weights. The Yahoo test branch now applies a separately versioned `fixed-factors-v25-nav5` adapter for one independently reviewed five-point `layout_mobile` issue; do not change `fixed-factors-v26` / `fixed-factors-v28-duckai` or qualification thresholds.
 2. Keep the existing seven factors only: `hero_imagery`, `image_quality`, `design_freshness`, `readability`, `layout_mobile`, `broken_images`, and `interactions`.
 3. Treat each new check as evidence collection or diagnostic interpretation until a separately approved rubric amendment defines its exact point impact, severity, deduplication, and factor ceiling.
 4. Missing, failed, blocked, or inconclusive instrumentation is **unassessable**, never a clean result and never a defect by itself.
@@ -84,7 +84,7 @@
   - Compare DOM labels and hierarchy with header OCR to identify visually ambiguous or missing labels.
 - **What NIM must evaluate:** A submenu alone is not a defect. Determine whether multiple levels create meaningful extra navigation effort, obscure destinations, cause accidental interaction, or make the menu difficult to understand. State the specific path and user impact. Do not treat depth as proof.
 - **Independent verification:** The collector records the exact parent path and same-session touch expansion; OCR reconciliation is retained with the capture fingerprint. Human review should still confirm the extra steps are genuinely unnecessary and not merely a conventional, clearly labeled submenu. Confirm collector restoration status.
-- **Existing factor:** `layout_mobile`. The separately proposed `fixed-factors-v25-nav5` rule is a five-point deduction only for confirmed nested mobile navigation with meaningful impact, subject to factor ceiling and root-cause deduplication. It is **not active in the current scorer** and must not be applied until separately approved and integrated.
+- **Existing factor:** `layout_mobile`. The separately versioned `fixed-factors-v25-nav5` adapter adds five points within `layout_mobile` only when same-session (or explicitly reviewed historical) touchscreen expansion, at least two independent capture runs, screenshot/DOM evidence, human-confirmed unnecessary visitor effort, and root-cause deduplication all pass. It does not create a new factor or change the pinned v25 base evaluator. The review must explicitly exclude viewport scaling and already-scored touch-target sizing as the same root cause. The factor cap remains 50; qualification-band promotion is held for review.
 - **Regression tests / evidence:**
   - Positive: a mobile destination is buried behind multiple levels and requires materially unnecessary navigation effort.
   - Negative: a clear single-level submenu with obvious disclosure and labels.
