@@ -250,7 +250,7 @@ def finalize(args: argparse.Namespace) -> int:
             except Exception:
                 pass
         elif current_request is not None and "RES " in line and "POST " in line and "/duckchat/v1/chat" in line:
-            match = re.search(r"RES (\\d+) POST ", line)
+            match = re.search(r"RES (\d+) POST ", line)
             if match:
                 current_request["response_status"] = int(match.group(1))
         elif current_request is not None and "FINISHED POST " in line and "/duckchat/v1/chat" in line:
