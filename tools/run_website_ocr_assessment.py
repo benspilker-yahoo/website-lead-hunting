@@ -1211,7 +1211,7 @@ def main():
         aggregate_scoring["score"]=None
         aggregate_scoring["verdict"]=None
         aggregate_scoring["scoring_eligible"]=False
-        aggregate_scoring["withheld_reason"]="Three complete independently eligible baseline replicates are required; factor-wise coverage across different incomplete replicates is insufficient."
+        aggregate_scoring["withheld_reason"]="Three complete independently eligible replicates are required; a fully valid additional replicate may replace an incomplete baseline attempt, but factor-wise fragments from an incomplete retry cannot fill a slot."
     aggregate_record["scoring"]={"method":"fixed-factors-v25","evidence_mode":"ocr_dom_cv_text_only",**aggregate_scoring}
     aggregate_score_row={key:value for key,value in aggregate_scoring.items() if key!="v25_result"}
     mean_score=aggregate_scoring.get("score")
@@ -1239,6 +1239,9 @@ def main():
         "factor_evidence_bridge_delivery_verified":bridge_delivery_verified,
         "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),
         "baseline_replicates":args.replicates,"conditional_retry_replicates":len(replicates)-args.replicates,
+        "selected_baseline_replicate_ids":quality_gate.get("selected_baseline_replicate_ids",[]),
+        "replaced_incomplete_replicate_ids":quality_gate.get("replaced_incomplete_replicate_ids",[]),
+        "replacement_replicate_ids":quality_gate.get("replacement_replicate_ids",[]),
         "replicate_scores":replicate_scores,"aggregate_scoring":aggregate_score_row,
         "aggregate_factor_scores":aggregate_record.get("factor_means") or {},
         "replicate_quality_gate":quality_gate,
@@ -1246,7 +1249,7 @@ def main():
         "score_type":"fixed_factors_v25_with_critical_transport_override" if critical_transport_override.get("applied") else "fixed_factors_v25_scored_from_ocr_dom_evidence",
         "score_method":{"version":"fixed-factors-v25",
             "formula":"Ordered factor severity means are computed with the pinned v25 evaluator; no locally redefined weights or severity points.",
-            "score_eligibility":"Each of the three baseline replicates must independently contain all five required core factors. Factor-wise aggregation across different incomplete replicates is not sufficient; a conditional retry is diagnostic and cannot replace a baseline replicate. image_quality and interactions remain optional. Confirmed HTTP-only or TLS transport failure overrides normal factor eligibility and assigns an overall score of 100; normal factor diagnostics remain preserved.",
+            "score_eligibility":"Three independently complete replicates are required. A fully valid additional replicate replaces an incomplete baseline attempt; partial retries remain diagnostic-only and cannot contribute factor-wise fragments. image_quality and interactions remain optional. Confirmed HTTP-only or TLS transport failure overrides normal factor eligibility and assigns an overall score of 100; normal factor diagnostics remain preserved.",
             "verdict_bands":{"pass":"0-49","medium":"50-74","high":"75-100"},
             "calibration_status":"provisional_until_paired_vision_reference_validation",
             "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9"},
