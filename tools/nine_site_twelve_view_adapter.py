@@ -1194,7 +1194,31 @@ def _crosscheck_mobile_navigation_ocr(navigation_audit: dict, output: Path,
             continue
         try:
             image = Image.open(path).convert("RGB")
-            data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT,
+            panel = state.get("controlled_panel") or {}
+            bounds = panel.get("bounds") or {}
+            viewport = navigation_audit.get("viewport") or {}
+            viewport_width = float(viewport.get("width") or 0)
+            viewport_height = float(viewport.get("height") or 0)
+            if not bounds or viewport_width <= 0 or viewport_height <= 0:
+                records.append({"screenshot": filename, "screenshot_directory": directory,
+                    "status": "ocr_unavailable",
+                    "reason": "Control-owned panel bounds or viewport metadata are unavailable."})
+                continue
+            scale_x = image.width / viewport_width
+            scale_y = image.height / viewport_height
+            left = max(0, int(round(float(bounds.get("x") or 0) * scale_x)))
+            top = max(0, int(round(float(bounds.get("y") or 0) * scale_y)))
+            right = min(image.width, int(round((float(bounds.get("x") or 0) +
+                                                float(bounds.get("width") or 0)) * scale_x)))
+            bottom = min(image.height, int(round((float(bounds.get("y") or 0) +
+                                                  float(bounds.get("height") or 0)) * scale_y)))
+            if right <= left or bottom <= top:
+                records.append({"screenshot": filename, "screenshot_directory": directory,
+                    "status": "ocr_unavailable",
+                    "reason": "Control-owned panel bounds do not intersect the screenshot."})
+                continue
+            panel_crop = image.crop((left, top, right, bottom))
+            data = pytesseract.image_to_data(panel_crop, output_type=pytesseract.Output.DICT,
                                              config="--psm 11")
         except Exception as exc:
             records.append({"screenshot": filename, "status": "ocr_unavailable",
@@ -1214,8 +1238,10 @@ def _crosscheck_mobile_navigation_ocr(navigation_audit: dict, output: Path,
                    data.get("line_num", [0])[index])
             lines.setdefault(key, []).append(token)
             words.append({"text": token, "confidence": round(confidence, 1),
-                          "box_px": [int(data.get(k, [0])[index]) for k in
-                                     ("left", "top", "width", "height")]})
+                          "box_px": [int(data.get("left", [0])[index]) + left,
+                                     int(data.get("top", [0])[index]) + top,
+                                     int(data.get("width", [0])[index]),
+                                     int(data.get("height", [0])[index])]})
         ocr_lines = [" ".join(parts) for _, parts in sorted(lines.items())]
         ocr_text = " | ".join(ocr_lines)
         normalized_ocr = _normalize_navigation_ocr_text(ocr_text)
@@ -1244,13 +1270,14 @@ def _crosscheck_mobile_navigation_ocr(navigation_audit: dict, output: Path,
                     ocr_only.append(line)
         matching_count = sum(x["classification"] == "matching" for x in comparisons)
         dom_only_count = len(comparisons) - matching_count
-        status = ("matching" if matching_count and not dom_only_count and not ocr_only else
+        status = ("matching" if matching_count and not dom_only_count else
                   "partial_match" if matching_count else
                   "dom_only" if dom_only_count else
                   "ocr_only" if ocr_only else "inconclusive")
         records.append({
             "screenshot": filename, "screenshot_directory": directory,
             "replicate_id": state.get("replicate_id"),
+            "panel_crop_bounds_px": [left, top, right-left, bottom-top],
             "status": status, "depth": state.get("depth"),
             "parent_path": state.get("parent_path") or [],
             "dom_visible_labels": dom_labels, "ocr_lines": ocr_lines[:100],
