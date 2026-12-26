@@ -204,7 +204,7 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         self.assertIn('"navigation_quality_evidence": packet.get("navigation_quality_evidence") or {}',adapter)
         self.assertIn("NAVIGATION QUALITY DIAGNOSTIC",adapter)
         self.assertIn('"navigation_quality_evidence":navigation_quality_evidence',runner)
-        self.assertIn('"navigation_assessment_scope":"diagnostic_only_not_a_new_scored_factor"',runner)
+        self.assertIn('"navigation_assessment_scope":"diagnostic_evidence_with_human_reviewed_layout_mobile_amendment"',runner)
         self.assertIn("tools/navigation_quality_evidence.py",workflow)
         self.assertIn("tests/test_navigation_quality_evidence.py",workflow)
 
