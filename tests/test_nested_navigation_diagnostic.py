@@ -45,7 +45,7 @@ class ScreenshotPanelReconciliationTests(unittest.TestCase):
     def test_matching_panel_identity_and_dimensions_reconcile(self):
         result=reconcile_panel_evidence("panel-pavers","panel-pavers",
             {"width":120,"height":80},(120,80),
-            {"words":[{"text":"Pavers"}]},["Pavers"])
+            {"words":[{"text":"Pavers"},{"text":"Retaining"},{"text":"Walls"},{"text":"Outdoor"},{"text":"Living"}]},["Pavers","Retaining Walls","Outdoor Living"],["Services","About Us"],True)
         self.assertEqual(result["status"],"reconciled")
         self.assertTrue(result["identity_matches"])
         self.assertTrue(result["bounds_match"])
@@ -53,14 +53,14 @@ class ScreenshotPanelReconciliationTests(unittest.TestCase):
     def test_parent_panel_screenshot_cannot_verify_child_panel_dom(self):
         result=reconcile_panel_evidence("panel-pavers","panel-services",
             {"width":120,"height":80},(120,80),
-            {"words":[{"text":"Services"}]},["Pavers"])
+            {"words":[{"text":"Services"}]},["Pavers","Retaining Walls"],["Services"],True)
         self.assertEqual(result["status"],"inconclusive")
         self.assertFalse(result["identity_matches"])
 
     def test_screenshot_bounds_must_match_panel(self):
         result=reconcile_panel_evidence("panel-pavers","panel-pavers",
             {"width":120,"height":80},(240,160),
-            {"words":[{"text":"Pavers"}]},["Pavers"])
+            {"words":[{"text":"Pavers"},{"text":"Retaining"},{"text":"Walls"}]},["Pavers","Retaining Walls"],["Services"],True)
         self.assertEqual(result["status"],"inconclusive")
         self.assertFalse(result["bounds_match"])
 
@@ -68,6 +68,24 @@ class ScreenshotPanelReconciliationTests(unittest.TestCase):
         result=reconcile_panel_evidence("panel-pavers","panel-pavers",
             {"width":120,"height":80},(120,80),
             {"words":[{"text":"Services"}]},["Pavers"])
+        self.assertEqual(result["status"],"inconclusive")
+
+    def test_single_shared_label_is_not_enough(self):
+        result=reconcile_panel_evidence("panel-pavers","panel-pavers",{"width":120,"height":80},(120,80),{"words":[{"text":"Pavers"}]},["Pavers","Retaining Walls"],["Services","Pavers"],True)
+        self.assertEqual(result["status"],"inconclusive")
+
+    def test_parent_panel_dominance_is_rejected(self):
+        result=reconcile_panel_evidence("panel-pavers","panel-pavers",{"width":120,"height":80},(120,80),{"words":[{"text":"Services"},{"text":"About"},{"text":"Us"},{"text":"Pavers"}]},["Pavers","Retaining Walls","Outdoor Living"],["Services","About Us"],True)
+        self.assertEqual(result["status"],"inconclusive")
+        self.assertTrue(result["parent_panel_dominates"])
+
+    def test_two_distinctive_child_labels_can_reconcile(self):
+        result=reconcile_panel_evidence("panel-pavers","panel-pavers",{"width":120,"height":80},(120,80),{"words":[{"text":"Retaining"},{"text":"Walls"},{"text":"Outdoor"},{"text":"Living"}]},["Pavers","Retaining Walls","Outdoor Living"],["Services","About Us"],True)
+        self.assertEqual(result["status"],"reconciled")
+        self.assertEqual(len(result["distinctive_child_labels"]),2)
+
+    def test_unverified_control_association_is_inconclusive(self):
+        result=reconcile_panel_evidence("panel-pavers","panel-pavers",{"width":120,"height":80},(120,80),{"words":[{"text":"Retaining"},{"text":"Walls"},{"text":"Outdoor"},{"text":"Living"}]},["Retaining Walls","Outdoor Living"],["Services"],False)
         self.assertEqual(result["status"],"inconclusive")
 
 
