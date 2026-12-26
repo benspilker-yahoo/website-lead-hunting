@@ -1,7 +1,7 @@
 # Website assessment calibration rubric
 
-Version: 1.2.0  
-Status: proposed human-review standard; not a production scoring contract.
+Version: 1.3.0  
+Status: `fixed-factors-v25-nav5` scoring amendment implemented on the Yahoo test branch; the pinned v25 base evaluator remains unchanged.
 
 ## Purpose and review protocol
 
@@ -59,17 +59,18 @@ Assess responsive behavior at declared mobile viewports: horizontal overflow, cl
 - SEVERE: key content or primary tasks are inaccessible on mobile, or the mobile navigation is substantially unusable.
 Evidence: viewport dimensions, DOM geometry, overflow/overlap measurements, screenshots, element references, menu depth, expanded/collapsed states, disclosure labels, touch-target dimensions, menu-area ratio, and observed navigation steps.
 
-#### Navigation-specific mobile defect rule (proposed calibration)
+#### Navigation-specific mobile defect rule (`fixed-factors-v25-nav5` amendment)
 A submenu is not inherently defective. A single clearly labeled, easy-to-expand and dismiss submenu receives no navigation deduction solely for existing. When evidence confirms multiple levels of nested mobile navigation and the hierarchy materially increases visitor effort or obscures destinations, record a distinct `nested_mobile_navigation` defect under `layout_mobile`.
 
-- Additional deduction target: **5 points** within `layout_mobile` for a confirmed, independently evidenced nested-navigation usability defect.
-- Do not apply the 5 points for menu depth alone. Require evidence of meaningful usability impact (for example unclear category/destination hierarchy, repeated drill-down, excessive expanded-menu density/height, or difficult return/dismissal).
-- The 5-point navigation defect is additive to other independently evidenced `layout_mobile` defects, such as undersized touch targets. Do not count the same underlying observation twice.
-- Apply the existing `layout_mobile` factor cap; total deductions for that factor cannot exceed its maximum.
-- Record defect ID, affected viewport/page, DOM menu depth, visible labels, expanded-state evidence, usability rationale, confidence, and the 5-point proposed contribution.
+- Additional deduction: **5 points** within `layout_mobile` for one confirmed, independently evidenced nested-navigation usability defect.
+- Menu depth alone never qualifies. Require same-session touchscreen activation and expansion evidence (or a separately reviewed historical touch capture), at least two independent capture runs, screenshot plus DOM/panel evidence, and a human-confirmed explanation of the unnecessary visitor effort.
+- The review record must carry a stable issue ID, distinct evidence references, and an explicit root-cause review confirming that the nested drill-down is not merely viewport scaling or the already-scored undersized-touch-target issue.
+- The 5-point navigation defect is additive to other independently evidenced `layout_mobile` defects, including undersized touch targets, only when those are distinct root causes. Repeated observations of the same issue ID never multiply points.
+- Apply the existing `layout_mobile` factor cap of 50; the additive deduction cannot exceed the remaining factor capacity.
+- If the numeric score crosses a qualification band, retain the prior qualification verdict and flag `promotion_review_required` rather than silently promoting the lead.
 - Dated visual styling is a separate `design_freshness` concern and requires multiple independent visual cues; do not transfer the same nested-menu usability defect into `design_freshness`.
 
-This is a proposed calibration rule, not yet an active v25 production scoring change. The pinned v25 scorer remains authoritative until its factor-level scoring contract is explicitly updated and tested to accept issue-level additive deductions.
+The Yahoo test branch applies this as the separately versioned `fixed-factors-v25-nav5` adapter over the unchanged pinned v25 base evaluator. No new factor or change to the base v25 severity weights is introduced. Hometown production remains untouched.
 
 ### 6. Broken images (broken_images)
 Assess image resource and rendered presentation failures: failed requests, invalid sources, broken placeholders, and missing prominent images. Do not label intentionally empty decorative slots or blocked third-party trackers as broken without corroboration.
