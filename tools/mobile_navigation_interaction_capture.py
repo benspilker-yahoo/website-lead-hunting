@@ -46,6 +46,35 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
     def record_outcome(kind: str, code: str, detail: str) -> None:
         result["outcomes"][kind].append({"code": code, "detail": detail})
 
+    async def touch_target_geometry(locator) -> dict:
+        """Measure a control in CSS and physical-screen coordinates before touch."""
+        return await locator.evaluate("""el => {
+          const r=el.getBoundingClientRect(),v=visualViewport,scale=v?.scale||1;
+          const ox=v?.offsetLeft||0,oy=v?.offsetTop||0;
+          const full={x:(r.x-ox)*scale,y:(r.y-oy)*scale,width:r.width*scale,height:r.height*scale};
+          const screen={width:(v?.width||innerWidth)*scale,height:(v?.height||innerHeight)*scale};
+          const x=Math.max(0,full.x),y=Math.max(0,full.y);
+          const right=Math.min(screen.width,full.x+full.width),bottom=Math.min(screen.height,full.y+full.height);
+          const visible={x,y,width:Math.max(0,right-x),height:Math.max(0,bottom-y)};
+          const points=[];
+          for(let row=0;row<5;row++)for(let col=0;col<5;col++){
+            if(visible.width<=0||visible.height<=0)continue;
+            const px=visible.x+visible.width*(col+.5)/5,py=visible.y+visible.height*(row+.5)/5;
+            const hit=document.elementFromPoint(px/scale+ox,py/scale+oy);
+            points.push({row,col,target_or_descendant:!!hit&&(hit===el||el.contains(hit)),
+              hit_tag:hit?.tagName?.toLowerCase()||null});
+          }
+          const hits=points.filter(p=>p.target_or_descendant).length;
+          return {css_bounds:{x:r.x,y:r.y,width:r.width,height:r.height},
+            physical_screen_bounds:Object.fromEntries(["x","y","width","height"].map(k=>[k,+full[k].toFixed(2)])),
+            viewport_visible_physical_bounds:Object.fromEntries(["x","y","width","height"].map(k=>[k,+visible[k].toFixed(2)])),
+            device_screen:{width:+screen.width.toFixed(2),height:+screen.height.toFixed(2)},
+            visual_viewport:{width:v?.width||innerWidth,height:v?.height||innerHeight,scale,offsetLeft:ox,offsetTop:oy},
+            viewport_clipped_fraction:full.width*full.height?+(1-visible.width*visible.height/(full.width*full.height)).toFixed(4):null,
+            hit_test_grid:{rows:5,columns:5,target_hits:hits,total_points:points.length,
+              target_hit_fraction:points.length?+(hits/points.length).toFixed(2):null,points}};
+        }""")
+
     async def screenshot(name: str) -> None:
         path = output_dir / name
         await page.screenshot(path=str(path), type="png", full_page=False,
@@ -175,6 +204,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             "tag":chosen.get("tag"),"role":chosen.get("role"),"id":chosen.get("id"),
             "controls":chosen.get("controls"),"signals":chosen.get("signals"),
             "candidate_count":len(candidates),"candidate_inventory":candidates}
+        result["menu_control"]["touch_target_geometry"]=await touch_target_geometry(toggle)
         if toggle is None or await toggle.count()!=1:
             result["status"]="toggle_resolution_inconclusive"
             record_outcome("inconclusive","toggle_not_unique",
@@ -266,6 +296,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                         Number(st.opacity||1)>0&&r.width>0&&r.height>0;
                     }""",element_handle)
                 panel_before=await controlled_panel_visible(handle)
+                target_geometry=await touch_target_geometry(locator)
                 await locator.tap(timeout=2500)
                 await page.wait_for_timeout(300)
                 expanded=await locator.get_attribute("aria-expanded")
@@ -291,6 +322,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     "parent_path":parent_labels,"status":"expanded",
                     "visible_navigation_labels":state["visibleLinks"],
                     "visible_item_count":sum(1 for row in state["items"] if row["visible"]),
+                    "touch_target_geometry":target_geometry,
                     "screenshot":filename,"aria_expanded":expanded,
                     "panel_visible":panel_visible})
                 result["labels"]=list(dict.fromkeys(result["labels"]+state["visibleLinks"]))
