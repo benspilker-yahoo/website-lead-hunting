@@ -362,9 +362,9 @@ def main():
     from visual_factor_scoring import ASSESSMENT_VERSION, normalize_and_score
     from v25_scoring_adapter import score_with_v25_contract
     if ASSESSMENT_VERSION!="fixed-factors-v25": raise SystemExit("Unexpected scoring contract: "+ASSESSMENT_VERSION)
-    key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
-    if not key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
-    original_visual_questions={key:list(value) for key,value in v10.CUE_QUESTIONS.items()}
+    nim_api_key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
+    if not nim_api_key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
+    original_visual_questions={factor_name:list(value) for factor_name,value in v10.CUE_QUESTIONS.items()}
     v9.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v9.cue_factor_severities=ocr_rubric.cue_factor_severities; v9.make_cue_prompt=ocr_rubric.make_cue_prompt
     v10.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v10.cue_factor_severities=ocr_rubric.cue_factor_severities; v10.make_cue_prompt=ocr_rubric.make_cue_prompt
     review.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; review.cue_factor_severities=ocr_rubric.cue_factor_severities
@@ -578,7 +578,7 @@ def main():
             "For all three factors, every severity claim must cite a specific evidence field, viewport, asset, control, or test result. "
             "The bridge is evidence organization only and does not change v25 weights, severity points, or score thresholds."
         )
-    adapter.install_text_only_nim(packet,audit,key)
+    adapter.install_text_only_nim(packet,audit,nim_api_key)
     adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
     adapter.CURRENT_PACKET["image_payloads_sent_to_nim"]=False
     adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
@@ -790,11 +790,11 @@ def main():
         desktop_height=int((desktop_snapshot.get("viewport") or {}).get("height") or 0)
         desktop_width=int((desktop_snapshot.get("viewport") or {}).get("width") or 0)
         hero_media_candidates=[]
-        for media_type,items,key in (("image",desktop_snapshot.get("images") or [],"rendered"),
+        for media_type,items,box_key in (("image",desktop_snapshot.get("images") or [],"rendered"),
                                      ("background",desktop_snapshot.get("css_background_images") or [],"box"),
                                      ("video",desktop_snapshot.get("videos") or [],"box")):
             for item in items:
-                box=item.get(key) or {}
+                box=item.get(box_key) or {}
                 area=int(box.get("width") or 0)*int(box.get("height") or 0)
                 if int(box.get("y") or 0)<desktop_height and area>=0.08*desktop_width*desktop_height:
                     hero_media_candidates.append({"type":media_type,"box":box,"area_percent":round(100*area/max(1,desktop_width*desktop_height),1)})
@@ -961,7 +961,7 @@ def main():
                 # Use the same environment-loaded credential as the primary request.
                 # request_key is the callback parameter name, not a separate API credential.
                 focused_payload,focused_text=adapter._post_text(
-                    key,focused_prompt,max_tokens=4096,
+                    nim_api_key,focused_prompt,max_tokens=4096,
                     request_kind="focused_required_factor_evidence")
                 focused_parsed=review.parse_json_object(
                     focused_text,
@@ -1050,7 +1050,7 @@ def main():
     diagnostics_dir.mkdir(parents=True,exist_ok=True)
     for replicate in range(1,args.replicates+1):
         current_replicate=replicate
-        response=review.request_nim(key,None,None)
+        response=review.request_nim(nim_api_key,None,None)
         REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
             "image_payloads_sent":False,"content_type":"plain_text_string",
             "usage":response.get("usage") or {},"replicate":replicate,
@@ -1122,7 +1122,7 @@ def main():
         adapter.CURRENT_PACKET["conditional_retry_focus_factors"]=retry_focus_factors
         adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
         retry_number=len(replicates)+1
-        response=review.request_nim(key,None,None)
+        response=review.request_nim(nim_api_key,None,None)
         REQUEST_LOG.append({"request_number":len(REQUEST_LOG)+1,"status":"success",
             "returned_model":response.get("model"),"image_payloads_sent":False,
             "content_type":"plain_text_string","usage":response.get("usage") or {},
