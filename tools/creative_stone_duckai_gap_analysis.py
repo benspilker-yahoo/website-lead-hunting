@@ -9,6 +9,7 @@ import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
+from PIL import Image
 
 PAGES = ("Home", "Services", "Portfolio", "Estimate")
 VIEWPORTS = ("desktop_1440", "mobile_390")
@@ -73,19 +74,22 @@ def prepare(args: argparse.Namespace) -> int:
                 raise SystemExit(f"Missing successful capture: {page}/{viewport}")
             for capture in CAPTURES:
                 suffix = "viewport" if capture == "viewport" else "full"
-                filename = f"{page}_{viewport}_{suffix}.png"
+                source_filename = f"{page}_{viewport}_{suffix}.png"
+                filename = f"{page}_{viewport}_{suffix}.jpg"
                 relative = entry["metrics"].get("screenshots", {}).get(capture)
                 source_file = inspection_path.parent / relative if relative else screenshot_root / filename
                 if not source_file.is_file():
                     raise SystemExit(f"Screenshot missing: {source_file}")
                 target = image_dir / filename
-                shutil.copy2(source_file, target)
+                with Image.open(source_file) as screenshot:
+                    screenshot.convert("RGB").save(target, format="JPEG", quality=90, optimize=True, progressive=True)
                 upload_images.append({"filename": filename, "covers": [filename]})
                 screenshots.append({
                     "page": page,
                     "viewport": "desktop 1440x1000" if viewport == "desktop_1440" else "Android mobile 390x844",
                     "view": "hero/initial viewport" if capture == "viewport" else "full-page capture",
                     "filename": filename,
+                    "source_png_filename": source_filename,
                     "source_capture_view": capture,
                     "capture_status": "captured",
                 })
