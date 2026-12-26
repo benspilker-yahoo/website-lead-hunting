@@ -86,12 +86,20 @@ def _summarize_viewport(inventory: list, viewport: dict) -> dict:
 def collect_navigation_quality_evidence(dom: dict, views: dict) -> dict:
     dom = dom or {}
     views = views or {}
-    desktop = _summarize_viewport(
-        (dom.get("desktop") or {}).get("navigation_inventory") or [],
-        (dom.get("desktop") or {}).get("viewport") or {})
-    mobile = _summarize_viewport(
-        (dom.get("mobile") or {}).get("navigation_inventory") or [],
-        (dom.get("mobile") or {}).get("viewport") or {})
+    summaries = {}
+    for name in ("desktop", "mobile"):
+        snapshot = dom.get(name) or {}
+        viewport = snapshot.get("viewport") or {}
+        expanded = _summarize_viewport(snapshot.get("navigation_inventory") or [], viewport)
+        collapsed_inventory = snapshot.get("navigation_inventory_collapsed")
+        collapsed = (_summarize_viewport(collapsed_inventory, viewport)
+                     if collapsed_inventory is not None else None)
+        expanded["menu_expansion_test"] = snapshot.get("menu_expansion_test") or {
+            "status": "not_attempted", "restored": False}
+        expanded["collapsed_state"] = collapsed
+        summaries[name] = expanded
+    desktop = summaries["desktop"]
+    mobile = summaries["mobile"]
     desktop_ocr = _header_ocr(views.get("desktop_top") or {})
     mobile_ocr = _header_ocr(views.get("mobile_top") or {})
     return {
@@ -113,5 +121,5 @@ def collect_navigation_quality_evidence(dom: dict, views: dict) -> dict:
         "ocr_crosscheck": {"desktop_header_navigation": desktop_ocr,
                            "mobile_header_navigation": mobile_ocr},
         "scoring_policy": "Do not add points, deductions, or a new v25 factor from this diagnostic. NIM may cite navigation findings under existing layout_mobile, readability, or design_freshness cues only when the existing rubric permits; avoid double-counting one defect.",
-        "limits": "A single submenu is not automatically poor UX. Multiple levels, unclear category/destination hierarchy, excessive menu height/density, tiny controls, or difficult dismissal may create usability concerns. OCR confirms visible labels only; DOM establishes hierarchy and measured styles."
+        "limits": "A single submenu is not automatically poor UX. Multiple levels, unclear category/destination hierarchy, excessive menu height/density, tiny controls, or difficult dismissal may create usability concerns. OCR confirms visible labels only; DOM establishes hierarchy and measured styles. Expansion is attempted only for an explicit aria-controls/aria-expanded navigation button and must be restored; untested or dynamically generated states remain unknown."
     }
