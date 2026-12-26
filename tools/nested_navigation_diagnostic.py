@@ -164,7 +164,7 @@ async def panel_snapshot(page, probe: str, expected_panel_probe: str | None = No
       const identityMatches=!!panelProbe&&panelProbe===expectedPanelProbe;
       const labels=[...panel.querySelectorAll('a[href],[role="menuitem"],button,li')].filter(vis).map(e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim()).filter(Boolean);
       const r=panel.getBoundingClientRect();return {related:identityMatches,identity_matches:identityMatches,visible:vis(panel),labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panelProbe||(panel.id?'id:'+panel.id:panel.tagName+':'+String(panel.className||'')),probe:panelProbe,expected_probe:expectedPanelProbe};
-    }""",{probe,expectedPanelProbe})
+    }""",{probe,expectedPanelProbe:expected_panel_probe})
 
 def reconcile_panel_evidence(expected_probe: str, actual_probe: str | None, bounds: dict | None,
                             screenshot_size: tuple[int, int] | None, ocr: dict, labels: list[str]) -> dict:
