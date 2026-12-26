@@ -122,7 +122,7 @@ Each run emits `factor-review-packet.json` alongside the main evidence. It assig
 
 ## Touch-verified nested mobile navigation
 
-The reusable twelve-view capture now runs the existing mobile navigation interaction collector in the same mobile Playwright session, after the scored screenshots have been saved. The collector uses touchscreen taps for the menu and nested disclosures, records the parent path and visible labels, captures collapsed/expanded/nested screenshots, and retains the OCR/DOM reconciliation and capture fingerprint.
+The reusable twelve-view capture now runs the existing mobile navigation interaction collector in the same mobile Playwright session, after the scored screenshots have been saved. The collector uses touchscreen taps for the menu and nested disclosures, records the parent path and visible labels, measures control bounds in CSS and physical-screen pixels, samples a 5×5 hit-test grid, captures collapsed/expanded/nested screenshots, and retains the OCR/DOM reconciliation and capture fingerprint.
 
 The reusable runner passes this evidence into the navigation-quality collector and the text-only NIM packet. NIM is instructed to distinguish actual touch-verified expansion from hidden DOM descendants and to judge visitor effort rather than treating menu depth alone as a defect. Failed or ambiguous activation and unreconciled panel evidence remain inconclusive. Screenshot bytes remain local and are not sent to NIM.
 
