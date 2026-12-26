@@ -44,3 +44,21 @@ jobs:
             tests/test_nine_site_twelve_view_adapter.py \
             tests/test_interaction_functional_audit.py \
             tests/test_visual_factor_scoring.py
+
+  browser-fixture-contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out fixture tests
+        uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.58.0 pytest==9.0.2
+          python -m playwright install --with-deps chromium
+      - name: Run deterministic browser fixture contracts
+        run: python -m pytest -q -ra tests/test_phase0_browser_fixtures.py
