@@ -20,6 +20,26 @@ def validate_viewport(actual: dict, expected: dict = EXPECTED_VIEWPORT) -> dict:
     return {"status": "observed" if valid else "unavailable", "expected_device": dict(expected),
             "actual_layout": dict(actual), "matches": valid}
 
+def classify_mobile_layout(horizontal: dict, viewport: dict) -> dict:
+    """Separate a retained desktop horizontal nav from an unverified mobile menu."""
+    items=horizontal.get("items") or []
+    root=horizontal.get("bounds") or {}
+    ys=[float(x.get("rect",{}).get("y",0)) for x in items if x.get("rect")]
+    same_row=len(ys)>=2 and max(ys)-min(ys)<=60
+    compact_header=float(root.get("height",0) or 0)<=180
+    enough_items=len(items)>=2
+    if horizontal.get("root") and enough_items and same_row and compact_header:
+        return {"status":"mobile_layout_not_adapted",
+            "reason":"Visible top-level navigation remains arranged as a desktop-style horizontal row at the emulated mobile viewport.",
+            "visible_horizontal_items":len(items),
+            "horizontally_overflowing":bool(horizontal.get("horizontally_overflowing")),
+            "navigation_root":horizontal.get("root")}
+    return {"status":"mobile_layout_unverified",
+        "reason":"No explicit mobile menu toggle was verified, and evidence is insufficient to classify a retained desktop horizontal layout.",
+        "visible_horizontal_items":len(items),
+        "horizontally_overflowing":bool(horizontal.get("horizontally_overflowing"))}
+
+
 def classify_main_menu_attempt(before_url: str, after_url: str, before_labels: list[str],
                                after_labels: list[str], aria_expanded: str | None,
                                controlled_panel_visible: bool) -> dict:
@@ -252,7 +272,7 @@ def classify_observation(before_url: str, after_url: str, before_root: str, afte
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v7","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v8","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
@@ -357,7 +377,16 @@ async def run(args) -> dict:
         # Desktop-style horizontal navigation is deliberately not accepted
         # as a substitute for responsive mobile-menu activation.
         if report["main_menu"]["status"]!="verified_open":
-          report["main_menu"]["status"]="not_verified";report["status"]="main_menu_not_verified";return report
+          report["main_menu"]["status"]="not_verified"
+          horizontal=await discover_horizontal_navigation_candidates(page)
+          layout_classification=classify_mobile_layout(horizontal,device_viewport)
+          report["responsive_mobile_layout"].update(layout_classification,
+            horizontal_navigation_evidence=horizontal)
+          report["status"]=layout_classification["status"]
+          report["summary"]={"candidates_tested":0,"expanded_panels":0,"inconclusive_candidates":0,
+            "ordinary_navigation_rejected":0,"duplicate_panel_observations":0,"ocr_states":0,
+            "mobile_menu_verified":False,"dom_expansions_verified":0}
+          return report
         report["mobile_interaction_evidence"]["mobile_menu_verified"]=True
         await page.screenshot(path=str(outdir/"mobile_navigation_expanded.png"),full_page=False,animations="disabled")
         opened=await page_snapshot(page)
