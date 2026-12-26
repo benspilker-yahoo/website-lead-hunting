@@ -22,7 +22,7 @@ The capture fingerprint is calculated over the baseline screenshot inventory plu
 - Submenus are traversed recursively to a bounded depth of eight; each branch is restored after inspection.
 - Navigation links are not clicked.
 - Back controls are recorded and tested when a visible, identifiable back control is exposed. If none exists, the result is `not_exposed`.
-- Escape dismissal is tested and recorded as the close behavior.
+- A visible close/dismiss control is tested first; Escape is the fallback when no explicit close control is exposed. The method and result are recorded.
 - A successful click with no observable menu opening is a negative finding only when no navigation links were visible either before or after. Otherwise the result is inconclusive.
 - Selector failures, automation errors, ambiguous controls, hidden/custom controls without discoverable semantics, and unverified state changes are inconclusive, never automatic defects.
 - Positive, negative, and inconclusive outcomes are stored separately.
@@ -38,4 +38,6 @@ Screenshots remain local artifacts for human inspection. No screenshots or image
 
 ## Regression coverage
 
-`tests/test_mobile_navigation_interaction_capture.py` uses a real Chromium fixture to verify collapsed, expanded, and nested screenshots; Escape dismissal; diagnostic-only boundaries; and inconclusive handling when no menu toggle is discoverable. The Phase 1 regression workflow compiles the collector and runs the browser test in its Chromium-enabled job. The reusable assessment workflow also compiles the collector and includes the test in its preflight suite.
+`tests/test_mobile_navigation_interaction_capture.py` uses real Chromium fixtures to verify collapsed, expanded, and two-level nested screenshots; explicit close and Escape dismissal; positive, negative, and inconclusive outcomes; diagnostic-only boundaries; and inconclusive handling when no menu toggle is discoverable.
+
+Latest Phase 1 regression run: https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51957283834 — 65 current-regression tests and 26 browser contracts passed. The Phase 1 regression workflow compiles the collector and runs the browser test in its Chromium-enabled job. The reusable assessment workflow also compiles the collector and includes the test in its preflight suite.
