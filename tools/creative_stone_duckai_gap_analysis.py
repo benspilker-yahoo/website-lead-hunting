@@ -308,7 +308,7 @@ def finalize(args: argparse.Namespace) -> int:
     conversation_groups = metadata.get("conversation_groups") or []
     group_valid = (
         len(conversation_groups) == 4
-        and len({item.get("conversation_id") for item in conversation_groups if item.get("conversation_id")}) == 4
+        and len({item.get("conversation_key") for item in conversation_groups if item.get("conversation_id")}) == 4
         and all(item.get("image_count") == 4 and item.get("status") == "completed" for item in conversation_groups)
         and sum(int(item.get("image_count", 0)) for item in conversation_groups) == expected
     )
@@ -342,7 +342,7 @@ def finalize(args: argparse.Namespace) -> int:
             "conversation_groups": conversation_groups,
             "four_distinct_conversations_verified": group_valid,
             "chat_submission_requests": chat_requests,
-            "transport_definition": "Either each per-image POST/PUT/PATCH completed with HTTP 2xx and non-empty body, or the final DuckAI chat POST completed with HTTP 2xx and its request body contained markers for all 16 image attachments. Request bodies and credentials are not retained.",
+            "transport_definition": "Four distinct isolated guest browser profiles were used, one per page group, with exactly four images per conversation (below Duck.ai’s five-image conversation cap). Each group received the same v28 rubric and shared candidate/formal-review context. Every attachment required UI confirmation; network evidence was retained per isolated session. Request bodies and credentials are not retained.",
             "attachments": attachments,
         },
         "duckai_review": {
