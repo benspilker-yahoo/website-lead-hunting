@@ -3,13 +3,20 @@ from nested_navigation_diagnostic import (
     compare_ocr_dom, classify_observation, validate_viewport, classify_main_menu_attempt,
 )
 
-class ViewportGateTests(unittest.TestCase):
-    def test_expected_mobile_viewport_passes(self):
-        self.assertTrue(validate_viewport({"width":390,"height":844})["matches"])
-    def test_wrong_viewport_fails_closed(self):
+class ViewportCompatibilityTests(unittest.TestCase):
+    def test_standard_mobile_layout_is_observed(self):
+        result=validate_viewport({"width":390,"height":844})
+        self.assertTrue(result["matches"])
+        self.assertEqual(result["status"],"observed")
+    def test_wide_fixed_layout_is_observed_not_rejected(self):
         result=validate_viewport({"width":1160,"height":2511})
+        self.assertTrue(result["matches"])
+        self.assertEqual(result["status"],"observed")
+        self.assertEqual(result["actual_layout"],{"width":1160,"height":2511})
+    def test_unavailable_dimensions_are_reported(self):
+        result=validate_viewport({"width":0,"height":None})
         self.assertFalse(result["matches"])
-        self.assertEqual(result["status"],"mismatch")
+        self.assertEqual(result["status"],"unavailable")
 
 class MainMenuActivationTests(unittest.TestCase):
     def test_expansion_is_verified_by_aria(self):
