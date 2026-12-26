@@ -250,7 +250,7 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
           let depth=0,node=el.parentElement;
           while(node&&node!==root){if(node.matches('ul,ol,[role=menu]'))depth++;node=node.parentElement;}
           const st=getComputedStyle(el),r=el.getBoundingClientRect();
-          return {tag:el.tagName,role:el.getAttribute('role'),text:(el.innerText||el.getAttribute('aria-label')||'').trim().replace(/\\s+/g,' ').slice(0,120),
+          return {tag:el.tagName,role:el.getAttribute('role'),text:(el.innerText||el.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,120),
             href:el.getAttribute('href')||'',menu_depth:depth,visible:visible(el),
             aria_expanded:el.getAttribute('aria-expanded'),aria_haspopup:el.getAttribute('aria-haspopup'),
             aria_controls:el.getAttribute('aria-controls'),box:{x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),width:Math.round(r.width),height:Math.round(r.height)},
@@ -264,7 +264,7 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
           aria_controls:el.getAttribute('aria-controls'),visible:visible(el)}));
         const styleSignals={
           gradient_item_count:menuItems.filter(x=>/gradient\(/i.test(x.background_image||'')).length,
-          image_control_count:menuItems.filter(x=>/url\\(/i.test(x.background_image||'')||x.image_child_count>0).length,
+          image_control_count:menuItems.filter(x=>/url\(/i.test(x.background_image||'')||x.image_child_count>0).length,
           shadow_item_count:menuItems.filter(x=>x.box_shadow&&x.box_shadow!=='none').length,
           beveled_border_count:menuItems.filter(x=>/outset|ridge|groove/i.test(x.border||'')).length,
           all_caps_item_count:menuItems.filter(x=>String(x.text_transform||'').toLowerCase()==='uppercase'||(/[A-Z]{3,}/.test(x.text||''))).length,
