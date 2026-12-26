@@ -189,7 +189,7 @@ def assess_nested_mobile_navigation(audit: dict | None) -> dict:
         for item in evidence if isinstance(item, dict) and str(item.get("ref") or "").strip()
     ]
     required_types = {
-        "touch_interaction", "panel_ocr_dom_reconciliation", "human_visual_confirmation"
+        "touch_interaction", "panel_screenshot_dom_evidence", "human_visual_confirmation"
     }
     issue_id = str(review.get("issue_id") or "").strip()
     impact = str(review.get("impact_evidence") or "").strip()
