@@ -27,10 +27,15 @@ class MobileNavigationOcrCrosscheckTests(unittest.TestCase):
                 "width": [80, 60, 75, 50], "height": [20, 20, 20, 20],
             }
             audit = {
+                "viewport": {
+                    "width": 390, "height": 844,
+                    "visual_viewport": {"scale": 1, "offsetLeft": 0, "offsetTop": 0},
+                },
                 "submenu_states": [{
                     "label": "Services", "depth": 1, "parent_path": [],
                     "status": "expanded", "screenshot": "services.png",
                     "visible_navigation_labels": ["Services", "Pavers", "Hardscape", "Retaining Walls"],
+                    "controlled_panel": {"bounds": {"x": 0, "y": 0, "width": 390, "height": 844}},
                 }],
                 "screenshots": [{"file": "services.png", "sha256": "fixture"}],
             }
