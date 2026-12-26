@@ -283,7 +283,7 @@ def score_with_v25_nav5_contract(replicate: dict, audit: dict, normalize_and_sco
     contributions = list(result.get("score_contributions") or [])
     contributions.append({
         "cue": "nested_mobile_navigation",
-        "source": "independent_touch_ocr_dom_human_review",
+        "source": "independent_touch_screenshot_dom_human_review",
         "severity": "moderate",
         "state": "confirmed_defect",
         "issue_id": assessment.get("issue_id"),
