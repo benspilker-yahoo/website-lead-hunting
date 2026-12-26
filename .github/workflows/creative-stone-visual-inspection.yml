@@ -38,7 +38,13 @@ jobs:
               assert expected.issubset(views), (page, sorted(views))
               for view in expected:
                   assert views[view]["status"] == "captured", (page,view,views[view])
-          print("All 12 page/viewport captures validated.")
+                  metrics = views[view]["metrics"]
+                  assert metrics["viewport"]["requestedWidth"] == data["viewports"][view]["width"]
+              mobile = views["mobile_390"]["metrics"]
+              assert mobile["viewport"]["screen"]["width"] == 390
+              assert "Android 14; SM-S921U" in mobile["viewport"]["userAgent"]
+              assert mobile["viewport"]["userAgentData"]["mobile"] is True
+          print("All 12 captures validated with assessment-aligned Android mobile emulation.")
           PY
       - name: Upload independent visual evidence
         if: always()
