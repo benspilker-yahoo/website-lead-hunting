@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   visual-gap-analysis:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Trigger Creative Stone DuckAI visual gap analysis'
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'Trigger Creative Stone DuckAI visual gap analysis') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container:
