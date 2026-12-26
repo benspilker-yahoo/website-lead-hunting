@@ -18,6 +18,32 @@ VIEWPORTS = {
     "mobile_390": {"width": 390, "height": 844, "is_mobile": True},
 }
 
+def context_options(browser, viewport):
+    """Match the reusable assessment's exact Android mobile profile."""
+    if viewport.get("is_mobile"):
+        match = re.search(r"\\b(\\d+)\\.\\d+\\.\\d+\\.\\d+\\b", browser.version)
+        if not match:
+            raise RuntimeError(f"Could not determine Chromium major version from {browser.version!r}")
+        major = match.group(1)
+        return {
+            "viewport": {"width": viewport["width"], "height": viewport["height"]},
+            "screen": {"width": viewport["width"], "height": viewport["height"]},
+            "device_scale_factor": 1,
+            "is_mobile": True,
+            "has_touch": True,
+            "user_agent": (
+                "Mozilla/5.0 (Linux; Android 14; SM-S921U) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                f"Chrome/{major}.0.0.0 Mobile Safari/537.36"
+            ),
+            "ignore_https_errors": False,
+        }
+    return {
+        "viewport": {"width": viewport["width"], "height": viewport["height"]},
+        "ignore_https_errors": False,
+    }
+
+
 async def inspect_page(page, name, viewport):
     return await page.evaluate("""({name, viewport}) => {
       const rect = el => { const r=el.getBoundingClientRect(); return {
@@ -56,7 +82,10 @@ async def inspect_page(page, name, viewport):
       return {page:name,url:location.href,title:document.title,viewport:{width:innerWidth,height:innerHeight,
         requestedWidth:viewport.width,requestedHeight:viewport.height,devicePixelRatio,
         visualViewport:window.visualViewport?{width:visualViewport.width,height:visualViewport.height,
-          scale:visualViewport.scale,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
+          scale:visualViewport.scale,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null,
+        screen:{width:screen.width,height:screen.height},
+        userAgent:navigator.userAgent,
+        userAgentData:navigator.userAgentData?{mobile:navigator.userAgentData.mobile,platform:navigator.userAgentData.platform}:null},
         document:{scrollWidth:root.scrollWidth,scrollHeight:root.scrollHeight,
         clientWidth:root.clientWidth,clientHeight:root.clientHeight,
         horizontalOverflowPx:Math.max(0,root.scrollWidth-root.clientWidth),
@@ -72,15 +101,15 @@ async def inspect_page(page, name, viewport):
 async def main():
     out=Path("creative-stone-visual-inspection")
     shots=out/"screenshots"; shots.mkdir(parents=True,exist_ok=True)
-    report={"record_type":"independent_visual_mobile_inspection","schema_version":"1.0",
+    report={"record_type":"independent_visual_mobile_inspection","schema_version":"1.1",
       "subject_url":BASE,"run_type":"non_scoring_read_only_browser_inspection",
+      "capture_profile_alignment":"Matches tools/mobile_emulation.py used by the reusable assessment",
       "no_forms_submitted":True,"no_score_computed":True,"viewports":VIEWPORTS,"pages":{}}
     async with async_playwright() as p:
       browser=await p.chromium.launch(headless=True)
       try:
        for vp_name,vp in VIEWPORTS.items():
-        context=await browser.new_context(viewport={"width":vp["width"],"height":vp["height"]},
-          device_scale_factor=1,is_mobile=vp["is_mobile"],has_touch=vp["is_mobile"])
+        context=await browser.new_context(**context_options(browser,vp))
         for page_name,url in PAGES.items():
          page=await context.new_page()
          async def guard(route):
@@ -132,6 +161,7 @@ async def main():
         await context.close()
        (out/"inspection.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
        print(json.dumps({"status":"complete","output":str(out),"pages":len(report["pages"]),
-        "captures":sum(len(x) for x in report["pages"].values())},indent=2))
+        "captures":sum(len(x) for x in report["pages"].values()),
+        "capture_profile_alignment":report["capture_profile_alignment"]},indent=2))
       finally: await browser.close()
 if __name__=="__main__": asyncio.run(main())
