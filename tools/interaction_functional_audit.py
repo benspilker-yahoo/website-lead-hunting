@@ -260,7 +260,7 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
     # Restore the base URL before checking reversible disclosure controls.
     page.goto(url, wait_until="domcontentloaded", timeout=timeout)
     toggles = []
-    locators = page.locator('button[aria-expanded][aria-controls], [role="button"][aria-expanded][aria-controls], details > summary, a[href^="#"][data-target], a[href^="#"][aria-controls], a[data-target][onclick], a[data-bs-target][onclick]')
+    locators = page.locator('button[aria-expanded][aria-controls], [role="button"][aria-expanded][aria-controls], details > summary, a[href^="#"][data-target], a[href^="#"][aria-controls], a[href^="#"][onclick], a[data-target][onclick], a[data-bs-target][onclick]')
     count = min(locators.count(), 40)
     for index in range(count):
         locator = locators.nth(index)

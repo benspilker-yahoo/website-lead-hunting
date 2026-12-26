@@ -331,7 +331,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                         /menu|back|previous|return|more|submenu|services|portfolio|projects|about/i.test(label);
                       return el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
                         el.hasAttribute('aria-haspopup')||tag==='SUMMARY'||handler||
-                        getComputedStyle(el).cursor==='pointer'||legacyAnchor;
+                        (handler&&tag!=='A')||getComputedStyle(el).cursor==='pointer'||legacyAnchor;
                     })
                     .map((el,index)=>{
                       const r=el.getBoundingClientRect(),probeId='submenu-probe-'+index+'-'+Math.round(r.x)+'-'+Math.round(r.y);
@@ -358,7 +358,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                 record_outcome("inconclusive","submenu_interaction_failed",
                     "Nested disclosure interaction could not be completed.")
         first_level=await page.evaluate("""() => [...document.querySelectorAll(
-          'button,[role="button"],summary,[aria-expanded="false"],[aria-haspopup],[aria-controls],[onclick],[tabindex]')].filter(el=>{
+          'button,[role="button"],summary,[aria-expanded="false"],[aria-haspopup],[aria-controls],[onclick],[tabindex],a[href^="#"],a[data-target],a[data-bs-target]')].filter(el=>{
             const r=el.getBoundingClientRect(),s=getComputedStyle(el);
             return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
               s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&
