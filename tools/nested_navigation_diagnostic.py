@@ -338,7 +338,7 @@ async def run(args) -> dict:
           candidates=await page.evaluate("""(scopeProbe) => {
             const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>2&&r.height>2&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
             const nav=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis).sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];
-            const scopeProbe=arguments[0];const root=scopeProbe?document.querySelector('[data-navdiag-panel-probe="'+CSS.escape(scopeProbe)+'"]'):nav;if(!root)return [];
+            const root=scopeProbe?document.querySelector('[data-navdiag-panel-probe="'+CSS.escape(scopeProbe)+'"]'):nav;if(!root)return [];
             const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,120),out=[];
             const lis=[...root.querySelectorAll('li')].filter(li=>{const nearest=li.parentElement?.closest('ul,ol,[role="group"],[role="menu"]');return scopeProbe?nearest===root:(!nearest||!nearest.parentElement?.closest('ul,ol,[role="group"],[role="menu"]'));});
             for(const li of lis){
