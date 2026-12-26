@@ -143,29 +143,41 @@ async def discover_main_menu_candidates(page) -> list[dict]:
     }""")
 
 async def discover_horizontal_navigation_candidates(page) -> dict:
-    """Find visible top-level items in horizontal or overflowing navigation."""
+    """Measure every rendered top-level nav link, independently of submenu candidates."""
     return await page.evaluate("""() => {
-      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;
-        const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;
-        return r.width>2&&r.height>2&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&
-          s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
-      const roots=[...document.querySelectorAll('nav,[role="navigation"],header nav,header [role="navigation"]')].filter(vis);
+      const rendered=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+        return r.width>2&&r.height>2&&s.display!=='none'&&s.visibility!=='hidden'&&
+          Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
+      const roots=[...document.querySelectorAll('nav,[role="navigation"],header nav,header [role="navigation"]')].filter(rendered);
       const root=roots.sort((a,b)=>b.querySelectorAll('a[href],button,li').length-a.querySelectorAll('a[href],button,li').length)[0];
-      if(!root)return {root:null,items:[]};
+      if(!root)return {root:null,items:[],top_level_items:[],top_level_item_clipping:[],clipped_item_count:0};
+      const labelOf=el=>(el.innerText||el.getAttribute('aria-label')||el.title||'').replace(/\\s+/g,' ').trim().slice(0,120);
+      // Keep the existing submenu-control inventory separate from the full
+      // top-level link inventory. Plain destination links must be measured too.
       const items=[];
       for(const el of root.querySelectorAll('a[href],button,[role="menuitem"],[aria-haspopup],[aria-expanded]')){
-        if(!vis(el))continue;
+        if(!rendered(el))continue;
         const li=el.closest('li');
         const child=li&&[...li.children].find(x=>x!==el&&x.matches('ul,ol,[role="menu"],[role="group"]'));
         const explicit=el.hasAttribute('aria-haspopup')||el.hasAttribute('aria-expanded')||el.hasAttribute('aria-controls');
         if(!child&&!explicit)continue;
-        const r=el.getBoundingClientRect(),label=(el.innerText||el.getAttribute('aria-label')||el.title||'').replace(/\\s+/g,' ').trim().slice(0,120);
-        if(!label)continue;
+        const r=el.getBoundingClientRect(),label=labelOf(el);if(!label)continue;
         const probe='navdiag-horizontal-'+items.length+'-'+Math.round(r.x)+'-'+Math.round(r.y);
         el.setAttribute('data-horizontal-nav-probe',probe);
         items.push({probe,label,tag:el.tagName,aria_expanded:el.getAttribute('aria-expanded'),
           controls:el.getAttribute('aria-controls')||'',has_child_panel:!!child,
-          rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}});
+          rect:{x:r.x,y:r.y,width:r.width,height:r.height}});
+      }
+      const topLevel=[];
+      for(const el of root.querySelectorAll('a[href],button,[role="menuitem"]')){
+        if(!rendered(el))continue;
+        // Exclude links belonging to nested submenu lists, but retain ordinary
+        // top-level anchors even when they have no submenu or ARIA attributes.
+        const list=el.closest('ul,ol,[role="menu"]');
+        if(list&&list.parentElement&&list.parentElement.closest('li'))continue;
+        const label=labelOf(el);if(!label)continue;
+        const r=el.getBoundingClientRect();
+        topLevel.push({label,tag:el.tagName,rect:{x:r.x,y:r.y,width:r.width,height:r.height}});
       }
       const r=root.getBoundingClientRect(),v=window.visualViewport;
       const viewport={x:v?v.offsetLeft:0,y:v?v.offsetTop:0,
@@ -173,19 +185,22 @@ async def discover_horizontal_navigation_candidates(page) -> dict:
       const right=viewport.x+viewport.width,bottom=viewport.y+viewport.height;
       const rootClipped={left:r.left<viewport.x-2,right:r.right>right+2,
         top:r.top<viewport.y-2,bottom:r.bottom>bottom+2};
-      const itemClipping=items.map(item=>{
+      const clipping=topLevel.map(item=>{
         const q=item.rect,il=q.x<viewport.x-2,ir=q.x+q.width>right+2;
-        return {label:item.label,left_clipped:il,right_clipped:ir,
-          clipped:il||ir,visible_width:Math.max(0,Math.min(q.x+q.width,right)-Math.max(q.x,viewport.x))};
+        const it=q.y<viewport.y-2,ib=q.y+q.height>bottom+2;
+        return {label:item.label,left_clipped:il,right_clipped:ir,top_clipped:it,bottom_clipped:ib,
+          clipped:il||ir||it||ib,
+          visible_width:Math.max(0,Math.min(q.x+q.width,right)-Math.max(q.x,viewport.x)),
+          visible_height:Math.max(0,Math.min(q.y+q.height,bottom)-Math.max(q.y,viewport.y))};
       });
-      const clippedItems=itemClipping.filter(x=>x.clipped);
+      const clipped=clipping.filter(x=>x.clipped);
       return {root:root.tagName+'#'+(root.id||'')+'.'+String(root.className||'').slice(0,100),
         bounds:{x:r.x,y:r.y,width:r.width,height:r.height},scroll_width:root.scrollWidth,
-        client_width:root.clientWidth,
-        container_overflowing:root.scrollWidth>root.clientWidth+2,
+        client_width:root.clientWidth,container_overflowing:root.scrollWidth>root.clientWidth+2,
         visual_viewport:viewport,root_clipped_by_visual_viewport:rootClipped,
-        visual_viewport_clipped:rootClipped.left||rootClipped.right||clippedItems.length>0,
-        clipped_item_count:clippedItems.length,item_clipping:itemClipping,items};
+        visual_viewport_clipped:rootClipped.left||rootClipped.right||clipped.length>0,
+        clipped_item_count:clipped.length,top_level_item_count:topLevel.length,
+        top_level_items:topLevel,top_level_item_clipping:clipping,items};
     }""")
 
 async def controlled_panel_visible(page, candidate: dict) -> bool:
