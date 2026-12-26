@@ -4,7 +4,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from phase1_capture_diagnostics import collect_phase1_layout_diagnostics
+from phase1_capture_diagnostics import collect_phase1_layout_diagnostics, build_phase1_replicate_artifact
 from nim_text_evidence_adapter import compact_evidence_packet
 from replicate_quality_gate import aggregate_factor_replicates
 
@@ -97,3 +97,18 @@ def test_real_capture_workflow_binds_phase1_to_capture_run_and_writes_per_replic
     assert 'artifact_name=f"replicate-{replicate_id}.json"' in runner_source
     assert '"provider_prompt_inclusion":False' in runner_source
     assert '"score_aggregation_inclusion":False' in runner_source
+
+
+def test_capture_diagnostics_are_retained_in_three_replicate_scoped_artifacts():
+    diagnostics = {
+        "capture_fingerprint": "same-capture-sha256",
+        "diagnostic_only": True,
+        "profiles": [{"profile": {"name": "mobile_narrow_360"}, "measurement_status": "observed"}],
+        "capture_binding": "same Playwright capture run",
+    }
+    artifacts = [build_phase1_replicate_artifact(i, diagnostics) for i in (1, 2, 3)]
+    assert [item["replicate_id"] for item in artifacts] == [1, 2, 3]
+    assert all(item["capture_fingerprint"] == "same-capture-sha256" for item in artifacts)
+    assert all(item["diagnostic_only"] is True for item in artifacts)
+    assert all(item["scoring_eligibility"] == "diagnostic_only" for item in artifacts)
+    assert all(item["profiles"] == diagnostics["profiles"] for item in artifacts)
