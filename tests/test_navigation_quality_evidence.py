@@ -37,13 +37,13 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
                 {"screenshot":"mobile_navigation_submenu_2_2_Pavers.png","status":"matching",
                  "parent_path":["Services"],"matching_label_count":2,"dom_only_label_count":0}]},
             "replicate_observations":[
-                {"replicate_id":1,"capture_fingerprint":"rep-1","independent_capture":True,
+                {"replicate_id":1,"status":"completed","capture_fingerprint":"rep-1","independent_capture":True,
                  "panel_ocr_reconciled":True,"verified_nested_paths":[
                    {"label":"Pavers","depth":2,"parent_path":["Services"],"controlled_panel_id":"pavers-panel"}]},
-                {"replicate_id":2,"capture_fingerprint":"rep-2","independent_capture":True,
+                {"replicate_id":2,"status":"completed","capture_fingerprint":"rep-2","independent_capture":True,
                  "panel_ocr_reconciled":True,"verified_nested_paths":[
                    {"label":"Pavers","depth":2,"parent_path":["Services"],"controlled_panel_id":"pavers-panel"}]},
-                {"replicate_id":3,"capture_fingerprint":"rep-3","independent_capture":True,
+                {"replicate_id":3,"status":"completed","capture_fingerprint":"rep-3","independent_capture":True,
                  "panel_ocr_reconciled":True,"verified_nested_paths":[
                    {"label":"Pavers","depth":2,"parent_path":["Services"],"controlled_panel_id":"pavers-panel"}]}],
             "submenu_states":[
@@ -111,7 +111,7 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
             ocr_screenshots.append({"screenshot":filename,"screenshot_directory":directory,
                 "status":"matching","parent_path":["Services"],"matching_label_count":2,
                 "dom_only_label_count":0})
-            observations.append({"replicate_id":replicate_id,
+            observations.append({"replicate_id":replicate_id,"status":"completed",
                 "capture_fingerprint":f"fp-{replicate_id}","independent_capture":True,
                 "panel_ocr_reconciled":True,"verified_nested_paths":[{
                     "label":"Pavers","depth":2,"parent_path":["Services"],
