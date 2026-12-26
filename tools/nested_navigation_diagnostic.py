@@ -745,7 +745,7 @@ async def inspect_mobile_services_touch(page, outdir: Path) -> dict:
           return {coordinate_system:"DOM CSS pixels mapped through visualViewport scale and offsets to device-screen pixels",
             viewport:{configured_device:{width:390,height:844},layout:{width:innerWidth,height:innerHeight},
               visual:{width:vv?.width||innerWidth,height:vv?.height||innerHeight,scale,offsetLeft:ox,offsetTop:oy},
-              mapped_physical_screen:screen,device_pixel_ratio},
+              mapped_physical_screen:screen,device_pixel_ratio:devicePixelRatio},
             touch_targets:[
               measure('a[data-run35-services="true"]','SERVICES'),
               measure('a[data-run35-pavers="true"]','nested PAVERS control')],
@@ -766,7 +766,7 @@ async def inspect_mobile_services_touch(page, outdir: Path) -> dict:
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v14","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v15","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
