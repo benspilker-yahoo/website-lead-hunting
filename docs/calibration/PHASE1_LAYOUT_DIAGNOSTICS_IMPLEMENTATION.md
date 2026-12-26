@@ -2,7 +2,7 @@
 
 **Repository:** `benspilker-yahoo/website-lead-hunting`  
 **Branch:** `duckai-chatgpt`  
-**Verified branch head:** `1073fd19dd6611acd065fbc8259a31abd830efa9`  
+**Phase 1 test commit:** `1073fd19dd6611acd065fbc8259a31abd830efa9`  
 **Collector commit:** `1e772ef48878b4deb57ec909b5d65ab9d035f9a5`  
 **Status:** Implemented in the existing DOM collector; diagnostic-only; synthetic browser contracts pass.  
 **Scope:** Phase 1 collection only. No NIM prompt, active scorer, factor weights, verdict bands, qualification, or lead score changes.
