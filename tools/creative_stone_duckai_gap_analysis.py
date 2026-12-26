@@ -211,8 +211,8 @@ def parse_factors(response: str) -> dict:
     found = {}
     severity_rank = {"none": 0, "minor": 1, "moderate": 2, "severe": 3}
     for factor in FACTORS:
+        pattern = re.compile(
             rf"(?im)^{re.escape(factor)}:\s*(assessed\s*\((none|minor|moderate|severe)\)|uncertain|not_applicable)(.*)$"
-            rf"(?im)^{re.escape(factor)}:\\s*(assessed\\s*\\((none|minor|moderate|severe)\\)|uncertain|not_applicable)(.*)$"
         )
         matches = list(pattern.finditer(response))
         if not matches:
