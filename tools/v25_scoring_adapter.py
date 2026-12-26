@@ -234,6 +234,7 @@ def assess_nested_mobile_navigation(audit: dict | None) -> dict:
             and str(dedup.get("status") or "").casefold() == "passed"
             and bool(dedup.get("existing_layout_issue_id"))
             and str(dedup.get("nested_navigation_issue_id") or "") == issue_id
+            and str(dedup.get("existing_layout_issue_id") or "") != issue_id
             and dedup.get("same_root_cause") is False
         ),
     }
