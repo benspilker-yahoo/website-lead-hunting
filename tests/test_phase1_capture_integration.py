@@ -93,6 +93,7 @@ def test_real_capture_workflow_binds_phase1_to_capture_run_and_writes_per_replic
     assert "collect_phase1_layout_diagnostics(page, phase1_profile)" in capture_source
     assert "collect_intermediate_profiles(browser" in capture_source
     assert '"capture_fingerprint":capture_fingerprint' in capture_source
-    assert 'phase1-layout-diagnostics/replicate-' in runner_source
+    assert 'phase1-layout-diagnostics/' in runner_source
+    assert 'artifact_name=f"replicate-{replicate_id}.json"' in runner_source
     assert '"provider_prompt_inclusion":False' in runner_source
     assert '"score_aggregation_inclusion":False' in runner_source
