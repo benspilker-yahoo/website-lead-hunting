@@ -67,7 +67,6 @@ jobs:
 
       - name: Send all 16 screenshots to Duck.ai and capture transport evidence
         id: duckai
-        continue-on-error: true
         shell: bash
         run: |
           mapfile -t images < <(find "$OUTPUT_DIR/images" -maxdepth 1 -type f -name '*.jpg' | sort)
@@ -78,8 +77,7 @@ jobs:
           image_args=()
           for image in "${images[@]}"; do image_args+=(--image-file "$image"); done
           mkdir -p "$OUTPUT_DIR/duckai"
-          set +e
-          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+          if xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
             python tools/duckai_file_playwright_anonymous_ci.py \
               --stage-name "creative_stone_visual_gap_analysis_20261225" \
               --input-file "$OUTPUT_DIR/prompt.txt" \
@@ -101,42 +99,44 @@ jobs:
               --chunks 3 \
               --chunk-mode rubric_then_evidence \
               "${image_args[@]}" \
-              > "$OUTPUT_DIR/duckai/runner.log" 2>&1
-          rc=$?
+              > "$OUTPUT_DIR/duckai/runner.log" 2>&1; then
+            rc=0
+          else
+            rc=$?
+          fi
           echo "runner_exit_code=$rc" >> "$GITHUB_OUTPUT"
           echo "Duck.ai runner exit code: $rc"
-          exit 0
+          exit "$rc"
 
       - name: Build separate evaluator record and compare findings
         if: always()
         id: finalize
-        continue-on-error: true
         shell: bash
         run: |
-          if [[ -f "$OUTPUT_DIR/input-manifest.json" ]]; then
+          if [[ -f "$OUTPUT_DIR/input-manifest.json" && -f "$OUTPUT_DIR/response.md" && -f "$OUTPUT_DIR/metadata.json" ]]; then
             python tools/creative_stone_duckai_gap_analysis.py finalize \
               --audit-file audits/creative-stone-independent-review-2026-12-25.json \
               --output-dir "$OUTPUT_DIR" \
               --record-file audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json
           else
-            echo "Preparation did not complete; no evaluator record can be finalized."
-            exit 1
+            echo "Duck.ai did not return a complete response; preserving diagnostics and skipping evaluator-record creation."
           fi
 
       - name: Commit separate DuckAI evaluator record
         if: always()
         shell: bash
         run: |
-          if [[ -f audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json ]]; then
+          record="audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json"
+          if [[ -f "$record" ]] && python -c 'import json,sys; from pathlib import Path; sys.exit(0 if json.loads(Path(sys.argv[1]).read_text()).get("status") == "completed_transport_verified" else 1)' "$record"; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json
+            git add "$record"
             if ! git diff --cached --quiet; then
               git commit -m "Save Creative Stone DuckAI visual gap analysis"
               git push origin HEAD:duckai-chatgpt
             fi
           else
-            echo "No evaluator record was produced; preserving diagnostics as a workflow artifact."
+            echo "No transport-verified evaluator record; diagnostics remain in the workflow artifact."
           fi
 
       - name: Upload DuckAI analysis and transport diagnostics
@@ -154,20 +154,9 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if [[ -f audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json ]]; then
-            python - <<'PY'
-import json
-from pathlib import Path
-p=Path("audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json")
-d=json.loads(p.read_text())
-t=d.get("image_transport_verification",{})
-r=d.get("duckai_review",{})
-print("Record status:",d.get("status"))
-print("UI-confirmed attachments:",t.get("ui_attachment_confirmed_count"),"/",t.get("expected_image_count"))
-print("Transport-confirmed uploads:",t.get("successful_upload_transport_count"),"/",t.get("expected_image_count"))
-print("Factor findings:",r.get("factor_count"),"/ 7")
-print("Screenshot references:",len(r.get("screenshot_references",[])))
-PY
+          record="audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json"
+          if [[ -f "$record" ]]; then
+            python -c 'import json,sys; from pathlib import Path; d=json.loads(Path(sys.argv[1]).read_text()); t=d.get("image_transport_verification",{}); r=d.get("duckai_review",{}); print("Record status:",d.get("status")); print("UI-confirmed attachments:",t.get("ui_attachment_confirmed_count"),"/",t.get("expected_image_count")); print("Transport-confirmed uploads:",t.get("successful_upload_transport_count"),"/",t.get("expected_image_count")); print("Factor findings:",r.get("factor_count"),"/ 7"); print("Screenshot references:",len(r.get("screenshot_references",[])))' "$record"
           else
-            echo "No evaluator record available."
+            echo "No evaluator record available; inspect the uploaded diagnostic artifact."
           fi
