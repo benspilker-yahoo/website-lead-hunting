@@ -20,7 +20,9 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         self.assertEqual(mobile["nested_menu_item_count"],3)
         self.assertEqual(mobile["disclosure_control_count"],1)
         self.assertEqual(result["assessment_scope"],"diagnostic_only_not_a_new_scored_factor")
-        self.assertIn("Do not add points",result["scoring_policy"])
+        self.assertIn("5-point additional deduction target",result["scoring_policy"])
+        self.assertIn("proposed calibration guidance only",result["scoring_policy"])
+        self.assertIn("until the pinned v25 scorer is explicitly updated and tested",result["scoring_policy"])
 
     def test_flat_menu_is_not_automatically_flagged_as_nested_or_dated(self):
         dom={"mobile":{"viewport":{"width":390,"height":844},"navigation_inventory":[{
