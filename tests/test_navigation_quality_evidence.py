@@ -139,6 +139,28 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         self.assertFalse(verified["nested_expansion_verified"])
 
 
+    def test_nested_path_disagreement_across_replicates_is_inconclusive(self):
+        observations=[
+            {"replicate_id":1,"status":"completed","capture_fingerprint":"a",
+             "independent_capture":True,"panel_ocr_reconciled":True,
+             "verified_nested_paths":[{"label":"Pavers","parent_path":["Services"],
+                 "controlled_panel_id":"pavers-panel"}]},
+            {"replicate_id":2,"status":"completed","capture_fingerprint":"b",
+             "independent_capture":True,"panel_ocr_reconciled":True,
+             "verified_nested_paths":[{"label":"Pavers","parent_path":["Services"],
+                 "controlled_panel_id":"pavers-panel"}]},
+            {"replicate_id":3,"status":"completed","capture_fingerprint":"c",
+             "independent_capture":True,"panel_ocr_reconciled":True,
+             "verified_nested_paths":[]},
+        ]
+        interaction={"activation_method":"playwright_touchscreen_tap",
+                     "replicate_observations":observations}
+        result=collect_navigation_quality_evidence({}, {}, interaction)
+        verified=result["mobile_nested_navigation"]["interaction_verification"]
+        self.assertEqual(verified["replicate_consistency"]["status"],"inconsistent")
+        self.assertEqual(verified["status"],"inconclusive")
+        self.assertFalse(verified["nested_expansion_verified"])
+
     def test_panel_ocr_mismatch_keeps_touch_expansion_inconclusive(self):
         interaction={
             "activation_method":"playwright_touchscreen_tap","capture_fingerprint":"fp",
