@@ -4,7 +4,7 @@
 
 The reusable twelve-view website assessment now performs a dedicated mobile navigation interaction pass on the same mobile Playwright page and browser context used for the baseline 390×844 screenshot capture. It does not launch a separate site visit.
 
-The capture runs after the four baseline mobile screenshots have been taken. It scrolls back to the top, captures the collapsed navigation, clicks a uniquely resolved visible menu control, captures the expanded menu, and recursively expands discoverable nested disclosure controls while restoring each parent state. Navigation destination links are never followed.
+The capture runs after the four baseline mobile screenshots and DOM/layout audit have been saved, so a menu that resists dismissal cannot contaminate scored screenshots. It scrolls back to the top, captures the collapsed navigation, clicks a uniquely resolved visible menu control, captures the expanded menu, and recursively expands discoverable nested disclosure controls while restoring each parent state. Navigation destination links are never followed.
 
 ## Evidence artifacts
 
@@ -13,7 +13,7 @@ The capture runs after the four baseline mobile screenshots have been taken. It 
 - `mobile-navigation/mobile_navigation_expanded.png`: opened menu.
 - `mobile-navigation/mobile_navigation_submenu_*.png`: one screenshot per successfully expanded submenu state.
 
-The capture fingerprint is calculated over the baseline screenshot inventory plus every mobile-navigation screenshot hash. The same fingerprint is attached to the mobile-navigation audit, capture manifest, and Phase 1 diagnostic artifact. The mobile-navigation audit is also embedded in the capture manifest.
+The capture fingerprint is calculated over the baseline screenshot inventory plus every mobile-navigation screenshot hash. The same fingerprint is attached to the mobile-navigation audit, capture manifest, Phase 1 diagnostic artifact, and each browser DOM snapshot. The mobile-navigation audit is also embedded in the capture manifest.
 
 ## Interaction and outcome rules
 
