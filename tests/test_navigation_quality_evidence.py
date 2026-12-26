@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from navigation_quality_evidence import collect_navigation_quality_evidence
 
 class NavigationQualityEvidenceTests(unittest.TestCase):
@@ -30,6 +31,21 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         result=collect_navigation_quality_evidence(dom,{})
         self.assertEqual(result["mobile_nested_navigation"]["state"],"no")
         self.assertEqual(result["by_viewport"]["mobile"]["dated_style_candidates"],[])
+
+
+    def test_collector_is_wired_into_reusable_nim_packet_without_scoring_changes(self):
+        root=Path(__file__).resolve().parents[1]
+        adapter=(root/"tools"/"nim_text_evidence_adapter.py").read_text(encoding="utf-8")
+        runner=(root/"tools"/"run_website_ocr_assessment.py").read_text(encoding="utf-8")
+        workflow=(root/".github"/"workflows"/"website-ocr-assessment.yml").read_text(encoding="utf-8")
+        self.assertIn("navigation_inventory:navigationInventory",adapter)
+        self.assertIn("collect_navigation_quality_evidence(dom, per_view)",adapter)
+        self.assertIn('"navigation_quality_evidence": packet.get("navigation_quality_evidence") or {}',adapter)
+        self.assertIn("NAVIGATION QUALITY DIAGNOSTIC",adapter)
+        self.assertIn('"navigation_quality_evidence":navigation_quality_evidence',runner)
+        self.assertIn('"navigation_assessment_scope":"diagnostic_only_not_a_new_scored_factor"',runner)
+        self.assertIn("tools/navigation_quality_evidence.py",workflow)
+        self.assertIn("tests/test_navigation_quality_evidence.py",workflow)
 
     def test_header_ocr_is_attached_as_supporting_evidence(self):
         views={"mobile_top":{"regional_crops":[{
