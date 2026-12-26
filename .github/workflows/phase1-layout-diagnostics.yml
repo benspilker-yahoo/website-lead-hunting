@@ -10,6 +10,7 @@ on:
       - tools/nine_site_twelve_view_adapter.py
       - tools/run_website_ocr_assessment.py
       - tests/test_phase1_capture_integration.py
+      - tests/test_dom_snapshot_browser_contract.py
       - tests/test_phase0_browser_fixtures.py
       - tests/test_phase1_layout_diagnostics.py
   workflow_dispatch:
@@ -68,4 +69,5 @@ jobs:
         run: |
           python -m pytest -q -ra \
             tests/test_phase0_browser_fixtures.py \
-            tests/test_phase1_layout_diagnostics.py
+            tests/test_phase1_layout_diagnostics.py \
+            tests/test_dom_snapshot_browser_contract.py
