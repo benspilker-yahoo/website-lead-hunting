@@ -9,7 +9,7 @@
 
 ## 1. Implementation sequence
 
-The existing `tools/nim_text_evidence_adapter.py::_dom_evidence` flow now performs the three requested evidence stages. It reuses the existing Playwright browser, public-host request guard, desktop/mobile capture contexts, and DOM evidence pipeline. It does not create a second crawler or send screenshots to NIM.
+The production `website-ocr-assessment.yml` capture path now performs the three requested evidence stages through `tools/phase1_capture_diagnostics.py`. Baseline desktop/mobile measurements run on the exact Playwright pages and contexts used to produce the scored screenshots. The additional 360px, 430px, and 768px profiles run in the same Chromium browser process and capture run, using dedicated viewport contexts because their viewport dimensions differ. The earlier `_dom_evidence` measurements are not the authoritative Phase 1 artifact.
 
 1. **Breakpoint measurements:** retain the existing desktop/mobile baseline profiles and add `mobile_narrow_360` (360×800), `mobile_wide_430` (430×932), and `tablet_touch_768` (768×1024). Record the CSS layout viewport, visual viewport, viewport-meta presence/content, screen/device scale, user agent, touch capability, document dimensions, horizontal overflow, visible layout landmarks, and responsive navigation/action signals.
 2. **Overlap and clipping:** reuse the same DOM profile to measure visible interactive target geometry, pairwise target intersections, center and corner hit tests, blocked targets, clipping ancestors, and relevant overflow/position/z-index context. Geometric intersection is not automatically called obstruction; hit-testing distinguishes an actual blocked target from harmless overlap.
@@ -24,14 +24,14 @@ The existing `tools/nim_text_evidence_adapter.py::_dom_evidence` flow now perfor
 
 ## 2. Evidence output and scoring boundary
 
-Raw measurements are emitted under `phase1_layout_diagnostics` in the evidence packet and audit record. Each profile carries its emulation metadata, measurement status, and independent-verification state.
+Raw measurements are emitted to `capture/phase1-layout-diagnostics.json` and `capture/capture-manifest.json`, each bound to a SHA-256 capture fingerprint derived from the captured screenshot inventory. The report also carries a summary and three replicate-scoped wrappers under `phase1-layout-diagnostics/replicate-1.json` through `replicate-3.json`. Each wrapper repeats the same capture fingerprint because the three independent NIM assessment replicates review the same captured site session; the wrappers preserve per-replicate traceability without pretending each model response is a separate browser capture. Each profile carries its emulation metadata, measurement status, and independent-verification state.
 
 Every finding is explicitly:
 - `diagnostic_only: true`
 - `scoring_eligibility: "diagnostic_only"`
 - `independent_verification: "pending"` until separately reproduced/reviewed.
 
-The new field is deliberately omitted from `compact_evidence_packet()`. A regression test asserts that the new diagnostics do not enter the NIM prompt projection. The NIM prompt and image/screenshot transport are unchanged.
+The new field is deliberately omitted from `compact_evidence_packet()`, including removal from nested capture metadata. The runner removes legacy diagnostic fields from the audit object before calling the pinned scorer. A regression test asserts provider-prompt exclusion and a separate aggregation test asserts that diagnostic fields are not forwarded into the factor aggregate. The NIM prompt and image/screenshot transport are unchanged.
 
 The 44×44 size marker and under-8px spacing marker are measurement thresholds only. They do not create deductions or change the existing `layout_mobile` score. No NIM interpretation, score mapping, factor cap, or qualification behavior was added.
 
@@ -61,3 +61,13 @@ These are fixture results, not a new live-site assessment. Existing lead scores 
 - No files under the active scorer, NIM prompt, factor calibration, queue, or lead qualification logic were changed by Phase 1.
 - Three independent assessment replicates remain unchanged. Multiple viewport profiles are evidence within one replicate, not extra replicates.
 - No screenshots or image bytes are sent to NIM.
+
+## 6. Production capture-session integration
+
+- `capture_viewport` collects the 1440×1000 desktop and 390×844 mobile measurements on the same Playwright pages/contexts used for the scored screenshot captures.
+- The 360×800 mobile, 430×932 mobile, and 768×1024 tablet-touch profiles are collected by additional contexts inside the same Chromium browser process and overall capture run. Their results are tied to the same screenshot-set fingerprint.
+- The capture fingerprint is SHA-256 over the ordered screenshot filename/hash inventory. It is written to the capture manifest, Phase 1 artifact, report, and every replicate-scoped diagnostic wrapper.
+- One diagnostic-only wrapper is written for every primary or conditional NIM replicate. The three primary wrappers carry replicate IDs 1, 2, and 3 and the same capture fingerprint.
+- The provider projection strips `phase1_layout_diagnostics` from the nested capture metadata and never adds the top-level diagnostics field. The runner also removes Phase 1 data from the scorer audit object. Diagnostic wrappers are written separately and are not attached to the factor records passed to scoring or aggregation.
+- The v25 workflow continues to check out evaluator commit `cfffb542507a760ae525ee70949b50b8bdbd96c9`. No scoring source, factor definition, severity mapping, cap, floor, or verdict threshold is changed by this integration.
+- Added `tests/test_phase1_capture_integration.py` for viewport validity, per-replicate artifact retention, prompt isolation, aggregation isolation, and production capture wiring.
