@@ -1,5 +1,6 @@
 Target business: Creative Stone and Woodwork
 Target URL: https://www.creativestoneandwoodwork.com/
+Replicates: 1
 Navigation review: data/calibration/creative-stone-nested-mobile-navigation-review.json
 # capture-profile-fix-rerun
 # dom-capture-profile-alignment-rerun
@@ -25,3 +26,5 @@ Navigation review: data/calibration/creative-stone-nested-mobile-navigation-revi
 
 # creative-stone-aggregate-reporting-and-hero-caption-evidence-fix-rerun-2026-12-26
 # creative-stone-nim-json-recovery-live-validation-2026-12-26
+
+# creative-stone-single-replicate-normal-live-run-2026-12-26
