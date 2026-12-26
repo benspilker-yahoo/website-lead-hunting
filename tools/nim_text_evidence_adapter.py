@@ -475,7 +475,6 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
       const spatial=active.slice().sort((a,b)=>a.box.x-b.box.x);
       for(let i=0;i<spatial.length;i++)for(let j=i+1;j<spatial.length;j++){
         const a=spatial[i],b=spatial[j];
-        if(b.box.x>a.box.right+8)break;
         if(a.el.contains(b.el)||b.el.contains(a.el))continue;
         const xOverlap=Math.max(0,Math.min(a.box.right,b.box.right)-Math.max(a.box.x,b.box.x));
         const yOverlap=Math.max(0,Math.min(a.box.bottom,b.box.bottom)-Math.max(a.box.y,b.box.y));
@@ -493,7 +492,7 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
       }
       for(const item of targetRecords){
         const neighbor=nearest.get(item.id);
-        item.nearestTargetDistancePx=neighbor&&Number.isFinite(neighbor.distance)?neighbor.distance:null;
+        item.nearestTargetEdgeGapPx=neighbor&&Number.isFinite(neighbor.distance)?neighbor.distance:null;
         item.nearestTargetId=neighbor?neighbor.targetId:null;
       }
       const clipped=targetRecords.filter(x=>x.clippedByAncestors.length);
