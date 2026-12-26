@@ -62,6 +62,25 @@ def _caption_regions(image: Image.Image):
         ])
     return regions
 
+
+def has_quoted_caption_evidence(hero_evidence: dict, evidence_note: str) -> bool:
+    """Require a verbatim local caption in a focused hero-relevance evidence note.
+
+    The collector's canonical schema uses images[].captions[].caption. The
+    captions_by_region form is accepted only for compatibility with older
+    stored evidence packets.
+    """
+    note = str(evidence_note or "").casefold()
+    if not note:
+        return False
+    for image in (hero_evidence or {}).get("images") or []:
+        captions = image.get("captions") or image.get("captions_by_region") or []
+        for item in captions:
+            caption = str(item.get("caption") or "").strip()
+            if caption and caption.casefold() in note:
+                return True
+    return False
+
 def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_name: str,
                                  captioner: Callable[[Image.Image], str] | None = None) -> dict:
     """Find first-viewport hero media, crop it locally, and convert pixels to text."""
