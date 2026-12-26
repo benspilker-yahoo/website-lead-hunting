@@ -190,7 +190,7 @@ async def run(args) -> dict:
       try:
         await page.set_viewport_size(device_viewport)
         await page.goto(args.url,wait_until="domcontentloaded",timeout=args.navigation_timeout*1000)
-        await page.set_viewport_size(EXPECTED_VIEWPORT)
+        await page.set_viewport_size(device_viewport)
         await page.wait_for_function("() => !!document.querySelector('meta[name=viewport]')",timeout=3000)
         await page.wait_for_timeout(250)
         # The target page explicitly sets width=1160. Preserve that original
