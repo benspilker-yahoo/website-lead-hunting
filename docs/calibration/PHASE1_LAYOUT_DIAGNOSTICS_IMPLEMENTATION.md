@@ -2,7 +2,8 @@
 
 **Repository:** `benspilker-yahoo/website-lead-hunting`  
 **Branch:** `duckai-chatgpt`  
-**Implementation head:** `9301c85328660c47d8052aa86e1133c04f1e5f7d`  
+**Verified branch head:** `1073fd19dd6611acd065fbc8259a31abd830efa9`  
+**Collector commit:** `1e772ef48878b4deb57ec909b5d65ab9d035f9a5`  
 **Status:** Implemented in the existing DOM collector; diagnostic-only; synthetic browser contracts pass.  
 **Scope:** Phase 1 collection only. No NIM prompt, active scorer, factor weights, verdict bands, qualification, or lead score changes.
 
@@ -42,13 +43,15 @@ Overlap and clipping candidate samples are bounded for payload size; total count
 
 ## 4. Regression evidence
 
-Workflow: https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51900525069
+Focused Phase 1 workflow: https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51900711852
+
+- Focused Phase 1 workflow completed successfully (both jobs green).
 
 - Current-branch five-suite regression: **59 passed**.
-- Deterministic Playwright browser fixtures: **20 passed**.
-- The pinned historical baseline job remains **58 passed, 1 failed** because the old pinned test contains the previously documented stale `Do not add points` assertion. The historical commit was not rewritten; the current-branch assertion now checks the proposed-only guardrails.
+- Deterministic Playwright browser fixtures: **21 passed** (9 Phase 0 contracts + 12 Phase 1 contracts).
+- The pinned historical baseline remains **58 passed, 1 failed** because the old pinned test contains the previously documented stale `Do not add points` assertion. The historical commit was not rewritten; the current-branch assertion now checks the proposed-only guardrails. This expected historical mismatch is isolated from the focused Phase 1 workflow, which is green.
 - Python compilation of the pinned collector/scorer step passed.
-- The synthetic tests cover positive, negative, and inconclusive cases for breakpoint validity/overflow, pointer-obstructing versus harmless overlap, target sizing, hitbox geometry, spacing/collisions, custom-control inventory limits, and exclusion from the NIM prompt projection.
+- The synthetic tests cover positive, negative, and inconclusive cases for breakpoint validity/overflow, the 360px and 430px mobile profiles, the 768px tablet-touch profile, pointer-obstructing versus harmless overlap, target sizing, hitbox geometry, spacing/collisions, custom-control inventory limits, and exclusion from the NIM prompt projection.
 
 These are fixture results, not a new live-site assessment. Existing lead scores and qualification remain unchanged.
 
