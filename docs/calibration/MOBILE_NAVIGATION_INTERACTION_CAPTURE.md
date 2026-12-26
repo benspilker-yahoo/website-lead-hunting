@@ -17,8 +17,10 @@ The capture fingerprint is calculated over the baseline screenshot inventory plu
 
 ## Interaction and outcome rules
 
-- Only visible, enabled controls with semantic disclosure signals are candidates.
-- A candidate must resolve uniquely before clicking.
+- Candidate discovery covers semantic buttons/disclosures, ARIA target attributes, inline click handlers, pointer-cursor controls, icon-only SVG wrappers, and likely controls in the mobile header/navigation region.
+- Candidate inventory records tag, role, geometry, discovery signals, confidence score, and target metadata. Candidates are bounded and ranked; ordinary destination links are excluded unless they explicitly expose a disclosure target.
+- A candidate must resolve uniquely before clicking. A custom panel can be verified through its target visibility or a measured increase in visible links even when it has no `nav` role.
+- A successful click on a low-confidence visual candidate is inconclusive unless the expanded state is independently observed. Negative no-op outcomes require a high-confidence semantic control.
 - Submenus are traversed recursively to a bounded depth of eight; each branch is restored after inspection.
 - Navigation links are not clicked.
 - Back controls are recorded and tested when a visible, identifiable back control is exposed. If none exists, the result is `not_exposed`.
@@ -38,6 +40,6 @@ Screenshots remain local artifacts for human inspection. No screenshots or image
 
 ## Regression coverage
 
-`tests/test_mobile_navigation_interaction_capture.py` uses real Chromium fixtures to verify collapsed, expanded, and two-level nested screenshots; explicit close and Escape dismissal; positive, negative, and inconclusive outcomes; diagnostic-only boundaries; and inconclusive handling when no menu toggle is discoverable.
+`tests/test_mobile_navigation_interaction_capture.py` uses real Chromium fixtures to verify collapsed, expanded, and two-level nested screenshots; custom `div`/SVG controls with inline handlers; icon-only no-op controls remaining inconclusive; explicit close and Escape dismissal; positive, negative, and inconclusive outcomes; diagnostic-only boundaries; and no-toggle handling.
 
 Latest Phase 1 regression run: https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51957283834 — 65 current-regression tests and 26 browser contracts passed. The Phase 1 regression workflow compiles the collector and runs the browser test in its Chromium-enabled job. The reusable assessment workflow also compiles the collector and includes the test in its preflight suite.
