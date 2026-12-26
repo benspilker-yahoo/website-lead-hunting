@@ -201,10 +201,11 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             await toggle.get_attribute("aria-expanded") in {"true","1"} or target_visible or
             bool(await page.locator('[role="menu"]:visible,[aria-modal="true"]:visible').count()))
         if not state_change:
-            if not before["visibleLinks"] and not opened["visibleLinks"]:
+            if not before["visibleLinks"] and not opened["visibleLinks"] and chosen.get("score",0)>=5 and (
+                chosen.get("signals",{}).get("semantic") or chosen.get("signals",{}).get("explicit")):
                 result["status"]="confirmed_unusable"
                 record_outcome("negative","menu_did_not_open",
-                    "A uniquely identified visible menu control was clicked successfully, but no navigation state or link became visible.")
+                    "A high-confidence semantic menu control was clicked successfully, but no navigation state or link became visible.")
             else:
                 result["status"]="toggle_state_unverified"
                 record_outcome("inconclusive","expanded_state_unverified",
