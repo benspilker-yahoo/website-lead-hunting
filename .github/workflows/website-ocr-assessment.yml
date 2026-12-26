@@ -72,6 +72,7 @@ jobs:
           python -m py_compile tools/nim_text_evidence_adapter.py
           python -m py_compile tools/phase1_capture_diagnostics.py
           python -m py_compile tools/mobile_navigation_interaction_capture.py
+          python -m py_compile tools/mobile_navigation_interaction_capture.py
           python -m py_compile tools/navigation_quality_evidence.py
           python -m py_compile tools/nim_hero_imagery_evidence.py
           python -m py_compile tools/nim_ocr_text_rubric_v1.py
