@@ -380,6 +380,17 @@ def main():
     review_dir=run_dir/"reviews"/candidate["candidate_id"]
     screenshot_dir=capture_dir
     packet,audit=adapter.build_text_evidence(screenshot_dir,tuple(VIEWS),final_url)
+    phase1_layout_diagnostics=manifest.get("phase1_layout_diagnostics") or {}
+    if not phase1_layout_diagnostics.get("capture_fingerprint"):
+        raise RuntimeError("Phase 1 diagnostics are not bound to the current capture fingerprint.")
+    if phase1_layout_diagnostics.get("diagnostic_only") is not True:
+        raise RuntimeError("Phase 1 diagnostics lost their diagnostic-only boundary.")
+    # The old DOM-side diagnostic pass used a separate browser. Replace it with
+    # measurements collected inside capture_site and keep raw measurements out
+    # of the audit object passed to the pinned scorer.
+    packet["phase1_layout_diagnostics"]=phase1_layout_diagnostics
+    audit.pop("phase1_layout_diagnostics",None)
+    write_json(args.output.parent/"phase1-layout-diagnostics.json",phase1_layout_diagnostics)
     navigation_quality_evidence=packet.get("navigation_quality_evidence") or {}
     derived_signals_navigation=navigation_quality_evidence
     if navigation_quality_evidence:
@@ -1179,6 +1190,32 @@ def main():
         print(json.dumps({"event":"conditional_quality_retry_complete","replicate":retry_number,
             "focus_factors":retry_focus_factors,"image_payloads_sent":False}),flush=True)
 
+    # Persist one independently addressable diagnostic artifact per model
+    # replicate. These files are intentionally separate from replicate scoring
+    # records, provider prompts, and aggregate_factor_replicates inputs.
+    phase1_diagnostics_artifacts=[]
+    phase1_artifact_dir=args.output.parent/"phase1-layout-diagnostics"
+    phase1_artifact_dir.mkdir(parents=True,exist_ok=True)
+    for replicate_item in replicates:
+        replicate_id=replicate_item.get("replicate")
+        artifact_name=f"replicate-{replicate_id}.json"
+        artifact={
+            "schema_version":"phase1-layout-diagnostics-replicate-v1",
+            "replicate_id":replicate_id,
+            "capture_fingerprint":phase1_layout_diagnostics["capture_fingerprint"],
+            "diagnostic_only":True,"scoring_eligibility":"diagnostic_only",
+            "independent_verification":"pending",
+            "profiles":phase1_layout_diagnostics.get("profiles") or [],
+            "capture_binding":phase1_layout_diagnostics.get("capture_binding"),
+            "note":"Replicate-specific wrapper around the exact capture-session diagnostic artifact. Measurements are not provider or scoring inputs.",
+        }
+        write_json(phase1_artifact_dir/artifact_name,artifact)
+        phase1_diagnostics_artifacts.append({
+            "replicate_id":replicate_id,
+            "path":"phase1-layout-diagnostics/"+artifact_name,
+            "capture_fingerprint":artifact["capture_fingerprint"],
+            "diagnostic_only":True,
+        })
     aggregate_record=aggregate_factor_replicates(
         replicates,baseline_count=args.replicates,retry_focus_factors=retry_focus_factors)
     evidence_gate_results=apply_evidence_gates([aggregate_record],derived_signals,interaction_evidence)
@@ -1250,6 +1287,15 @@ def main():
         "site":TARGET["business"],"location":TARGET["location"],"requested_url":requested_url,"capture_url":capture_url,"website":final_url,"capture_status":"loaded",
         "scoring_contract":ASSESSMENT_VERSION,"pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9",
         "requested_model":MODEL,"returned_models":returned_models,"model_identity_verified":identity_ok,
+        "capture_fingerprint":phase1_layout_diagnostics.get("capture_fingerprint"),
+        "phase1_layout_diagnostics":{
+            "diagnostic_only":True,"scoring_eligibility":"diagnostic_only",
+            "status":phase1_layout_diagnostics.get("status"),
+            "profile_statuses":[{"name":(p.get("profile") or {}).get("name"),
+                "measurement_status":p.get("measurement_status")} for p in phase1_layout_diagnostics.get("profiles") or []],
+            "replicate_artifacts":phase1_diagnostics_artifacts,
+            "provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
+        },
         "factor_evidence_bridge_delivery_verified":bridge_delivery_verified,
         "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),
         "baseline_replicates":args.replicates,"conditional_retry_replicates":len(replicates)-args.replicates,
