@@ -131,6 +131,30 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result["diagnostic_only"])
             self.assertFalse(result["score_aggregation_inclusion"])
 
+    async def test_discovers_legacy_anchor_disclosure_without_aria_attributes(self):
+        await self.page.set_content("""
+        <header><button id="menu-toggle" aria-label="Menu" aria-controls="mobile-menu"
+          aria-expanded="false">☰</button></header>
+        <nav id="mobile-menu" hidden>
+          <a id="legacy-services" href="#services-panel"
+             onclick="document.querySelector('#services-panel').hidden = !document.querySelector('#services-panel').hidden">Services</a>
+          <div id="services-panel" hidden><a href="#pavers">Pavers</a></div>
+        </nav>
+        <script>
+          const menu=document.querySelector('#mobile-menu');
+          document.querySelector('#menu-toggle').addEventListener('click',()=>{
+            menu.hidden=!menu.hidden;
+            document.querySelector('#menu-toggle').setAttribute('aria-expanded',String(!menu.hidden));
+          });
+        </script>
+        """)
+        with tempfile.TemporaryDirectory() as tmp:
+            result=await capture_mobile_navigation_interaction(self.page,Path(tmp))
+        self.assertTrue(any(x.get("label")=="Services" and x.get("status")=="expanded"
+                            for x in result["submenu_states"]))
+        self.assertTrue(result["diagnostic_only"])
+        self.assertFalse(result["score_aggregation_inclusion"])
+
     async def test_ambiguous_icon_only_noop_is_inconclusive_not_negative(self):
         await self.page.set_content("""
         <header><div id="decorative-icon" style="cursor:pointer;width:48px;height:48px">

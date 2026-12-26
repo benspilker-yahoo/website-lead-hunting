@@ -47,6 +47,9 @@ class LocalImageAssetEvidenceTests(unittest.TestCase):
             self.assertEqual(result["duplicate_content_count"], 1)
             asset = result["assets"][0]
             self.assertEqual(asset["natural_dimensions_px"], {"width": 320, "height": 180})
+            self.assertEqual(asset["file_dimensions_px"], {"width": 320, "height": 180})
+            self.assertEqual(asset["dimension_reconciliation"]["authoritative_source"], "decoded_downloaded_file")
+            self.assertFalse(asset["dimension_reconciliation"]["dom_dimension_discrepancy"])
             self.assertEqual(asset["upscale_ratio"]["width"], 2.0)
             self.assertEqual(asset["semantic_subject_evidence"]["caption_status"], "complete")
             self.assertEqual(result["captioner"]["image_bytes_sent_to_nim"], False)
@@ -94,6 +97,23 @@ class LocalImageAssetEvidenceTests(unittest.TestCase):
             self.assertEqual(result["unique_asset_count"], 0)
             self.assertEqual(result["status"], "no_assets_retrieved")
             self.assertGreater(result["retrieval_error_count"], 0)
+
+    @patch("local_image_asset_evidence._public_url", side_effect=lambda value: value)
+    @patch("local_image_asset_evidence._fetch_image")
+    def test_downloaded_dimensions_override_stale_dom_dimensions(self, fetch, public_url):
+        fetch.return_value = (png_bytes(), "image/png", "https://cdn.example.test/photo.png")
+        dom = {"desktop": {"images": [
+            {"src": "https://cdn.example.test/photo.png", "alt": "service photo",
+             "naturalWidth": 12, "naturalHeight": 8,
+             "rendered": {"width": 640, "height": 360}}
+        ]}}
+        with tempfile.TemporaryDirectory() as temp:
+            result = collect_local_image_asset_evidence(
+                dom, Path(temp) / "assets", captioner=lambda image: "service truck")
+        asset = result["assets"][0]
+        self.assertEqual(asset["natural_dimensions_px"], {"width": 320, "height": 180})
+        self.assertEqual(asset["dom_natural_dimensions_px"], {"width": 12, "height": 8})
+        self.assertTrue(asset["dimension_reconciliation"]["dom_dimension_discrepancy"])
 
     def test_transient_http_500_is_retried_but_successful_image_is_returned(self):
         from urllib.error import HTTPError

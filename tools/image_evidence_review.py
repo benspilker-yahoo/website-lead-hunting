@@ -143,6 +143,14 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             flags.append("relative_sharpness_outlier")
         if not nw or not nh:
             flags.append("natural_dimensions_unavailable")
+        reconciliation = asset.get("dimension_reconciliation") or {}
+        if reconciliation.get("dom_dimension_discrepancy"):
+            flags.append("dom_vs_downloaded_file_dimensions_mismatch")
+        grayscale_std = cv.get("grayscale_standard_deviation")
+        dominant_share = cv.get("dominant_quantized_color_share")
+        if (isinstance(grayscale_std, (int, float)) and grayscale_std <= 2.0 and
+                isinstance(dominant_share, (int, float)) and dominant_share >= 0.995):
+            flags.append("near_blank_or_placeholder_candidate")
         resolution_state = ("dimensions_unavailable" if not (nw and nh and w and h) else
             "source_meets_rendered_pixel_dimensions" if max_upscale <= 1.0 else
             "minor_upscale_1_00_to_1_25x" if max_upscale <= 1.25 else
@@ -170,6 +178,9 @@ def build_image_evidence_review(hero_visual_evidence: dict,
                 "interpretation": "Technical flags are review prompts, not aesthetic judgments or factor severities."
             },
             "natural_dimensions_px": dims,
+            "file_dimensions_px": asset.get("file_dimensions_px") or cv.get("file_dimensions_px") or dims,
+            "dom_natural_dimensions_px": asset.get("dom_natural_dimensions_px"),
+            "dimension_reconciliation": reconciliation,
             "rendered_dimensions_px": rendered,
             "upscale_ratio": upscale,
             "technical_measurements": cv,
@@ -208,8 +219,10 @@ def build_image_evidence_review(hero_visual_evidence: dict,
             "technical_measurement_coverage": round(sum(bool(x["technical_measurements"]) for x in content_assets) / max(1, len(content_assets)), 3),
             "site_median_sharpness_proxy": round(site_median, 2) if site_median is not None else None,
             "assets": quality_assets,
-            "technical_criteria_version": "image-technical-screen-v1",
+            "technical_criteria_version": "image-technical-screen-v2",
             "technical_criteria": {
+                "dimension_source_of_truth": "decoded downloaded file dimensions; DOM natural dimensions are retained as a cross-check",
+                "near_blank_placeholder_screen": "grayscale standard deviation <=2.0 and dominant quantized color share >=0.995 is a review flag only, never a quality severity",
                 "source_resolution": {"adequate": "source dimensions meet or exceed rendered CSS pixel dimensions", "minor_upscale": "greater than 1.00x and at most 1.25x", "material_upscale": "greater than 1.25x and at most 1.80x", "large_upscale": "greater than 1.80x"},
                 "aspect_ratio": "flag only when source-to-rendered aspect-ratio delta exceeds 12%; object-fit cover/cropping is not automatically distortion",
                 "sharpness": "relative outlier is a review prompt only; no universal Laplacian cutoff and no blur conclusion from one proxy",

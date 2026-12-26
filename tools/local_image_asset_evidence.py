@@ -91,6 +91,8 @@ def _metrics(image: Image.Image) -> dict:
         "mean_brightness": round(float(np.mean(gray)), 1),
         "mean_saturation": round(float(np.mean(hsv[:, :, 1])), 1),
         "dominant_quantized_color_share": round(float(counts.max() / max(1, counts.sum())), 4),
+        "quantized_unique_color_count": int(len(counts)),
+        "grayscale_standard_deviation": round(float(np.std(gray)), 3),
         "file_dimensions_px": {"width": image.width, "height": image.height},
         "file_mode": image.mode,
     }
@@ -190,8 +192,19 @@ def collect_local_image_asset_evidence(dom_snapshots: dict, output_dir: Path,
                 "asset_id": digest[:16], "sha256": digest, "source_url": _redacted_url(final_url),
                 "content_type": content_type, "file_bytes": len(data),
                 "local_file": str(asset_path.relative_to(output_dir.parent)),
+                # Decoded source-file dimensions are authoritative for technical screening.
                 "natural_dimensions_px": {"width": image.width, "height": image.height},
+                "file_dimensions_px": {"width": image.width, "height": image.height},
                 "dom_natural_dimensions_px": {"width": candidate["natural_width"], "height": candidate["natural_height"]},
+                "dimension_reconciliation": {
+                    "authoritative_source": "decoded_downloaded_file",
+                    "file_matches_dom_natural_dimensions": (
+                        not candidate["natural_width"] or not candidate["natural_height"] or
+                        (candidate["natural_width"] == image.width and candidate["natural_height"] == image.height)),
+                    "dom_dimension_discrepancy": (
+                        bool(candidate["natural_width"] and candidate["natural_height"]) and
+                        (candidate["natural_width"] != image.width or candidate["natural_height"] != image.height)),
+                },
                 "rendered_dimensions_px": {"width": rendered_w, "height": rendered_h},
                 "object_fit": candidate.get("object_fit", "unknown"),
                 "upscale_ratio": {

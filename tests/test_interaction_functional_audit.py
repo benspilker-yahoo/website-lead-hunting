@@ -24,6 +24,11 @@ class FunctionalInteractionSafetyTests(unittest.TestCase):
         self.assertIsNone(safe_anchor_click_candidate({"tag":"a","href":"/download","name":"Brochure","download":True}, base))
         self.assertIsNone(safe_anchor_click_candidate({"tag":"button","href":"/services","name":"Services"}, base))
 
+    def test_legacy_menu_anchor_requires_disclosure_evidence_and_safe_label(self):
+        self.assertTrue(safe_disclosure_control("a", None, False, None, None, "#submenu", "More services"))
+        self.assertFalse(safe_disclosure_control("a", None, False, None, None, "/services", "Services"))
+        self.assertFalse(safe_disclosure_control("a", None, False, None, None, "#delete", "Delete account"))
+
     def test_outcomes_distinguish_verified_failure_from_inconclusive_timeout(self):
         audit = {"viewports": [
             {"viewport": {"name": "desktop"}, "control_inventory_count": 12,

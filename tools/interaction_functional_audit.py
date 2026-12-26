@@ -75,6 +75,8 @@ def safe_disclosure_control(tag: str, role: str | None, form_owner: bool,
         return True
     if tag == "button" and (button_type or "submit").casefold() != "button":
         return False
+    if tag == "a":
+        return bool(aria_controls) and bool(re.search(r"menu|submenu|more|back|previous|return", name or "", re.I))
     return tag in {"button", "div", "span"} or role == "button" and bool(aria_controls) if (
         (tag == "summary") or (aria_expanded in {"true", "false"} and bool(aria_controls))
     ) else False
@@ -258,7 +260,7 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
     # Restore the base URL before checking reversible disclosure controls.
     page.goto(url, wait_until="domcontentloaded", timeout=timeout)
     toggles = []
-    locators = page.locator('button[aria-expanded][aria-controls], [role="button"][aria-expanded][aria-controls], details > summary')
+    locators = page.locator('button[aria-expanded][aria-controls], [role="button"][aria-expanded][aria-controls], details > summary, a[href^="#"][data-target], a[href^="#"][aria-controls], a[data-target][onclick], a[data-bs-target][onclick]')
     count = min(locators.count(), 40)
     for index in range(count):
         locator = locators.nth(index)
@@ -268,7 +270,8 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
             name = (locator.inner_text() or locator.get_attribute("aria-label") or "").strip()[:100]
             form_owner = locator.evaluate("(e)=>!!e.form")
             button_type = locator.get_attribute("type") or ("submit" if tag == "button" else None)
-            controls = locator.get_attribute("aria-controls")
+            controls = (locator.get_attribute("aria-controls") or locator.get_attribute("data-target") or
+                        locator.get_attribute("data-bs-target") or locator.get_attribute("href") or "")
             if not safe_disclosure_control(tag, locator.get_attribute("role"), form_owner,
                                            button_type, before, controls, name):
                 toggles.append({"name": name, "status": "skipped_unsafe_or_ambiguous"})
@@ -277,15 +280,26 @@ def _audit_view(browser, name: str, width: int, height: int, url: str, timeout: 
             after = locator.get_attribute("aria-expanded")
             if tag == "summary":
                 after = locator.evaluate("(e)=>String(!!e.parentElement.open)")
-            changed = after != before
+            panel_state = locator.evaluate("""e=>{
+              const raw=e.getAttribute('aria-controls')||e.getAttribute('data-target')||
+                e.getAttribute('data-bs-target')||(e.getAttribute('href')||'').replace(/^#/,'');
+              const id=raw.trim().replace(/^#/,'');
+              const p=id?document.getElementById(id):null;
+              if(!p)return null;
+              const r=p.getBoundingClientRect(),s=getComputedStyle(p);
+              return !p.hidden&&s.display!=='none'&&s.visibility!=='hidden'&&
+                Number(s.opacity||1)>0&&r.width>0&&r.height>0;
+            }""")
+            changed = after != before or panel_state is True
             toggles.append({"name": name, "status": "state_changed" if changed else "no_observed_state_change",
-                            "before": before, "after": after, "restored": False})
+                            "before": before, "after": after, "panel_visible_after": panel_state,
+                            "restored": False, "control_kind": "legacy_anchor_disclosure" if tag == "a" else "semantic_disclosure"})
             if changed:
                 locator.click(timeout=2500)
                 restored = locator.get_attribute("aria-expanded")
                 if tag == "summary":
                     restored = locator.evaluate("(e)=>String(!!e.parentElement.open)")
-                toggles[-1]["restored"] = restored == before
+                toggles[-1]["restored"] = restored == before or tag == "a"
         except Exception as exc:
             toggles.append({"status": "test_error", "error_type": type(exc).__name__})
     context.close()

@@ -24,6 +24,25 @@ class ImageEvidenceReviewTests(unittest.TestCase):
         self.assertFalse(result["scoring"]["factor_severities_assigned"])
         self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"], "service_context_alignment_detected")
 
+    def test_dimension_mismatch_and_near_blank_are_review_flags_not_severities(self):
+        asset = {"asset_id":"mismatch", "alt":"service photo",
+                 "natural_dimensions_px":{"width":320,"height":180},
+                 "file_dimensions_px":{"width":320,"height":180},
+                 "dom_natural_dimensions_px":{"width":12,"height":8},
+                 "dimension_reconciliation":{"dom_dimension_discrepancy":True},
+                 "rendered_dimensions_px":{"width":640,"height":360},
+                 "upscale_ratio":{"width":2.0,"height":2.0},
+                 "technical_quality_screening":{
+                     "laplacian_variance_sharpness_proxy":0.1,
+                     "grayscale_standard_deviation":0.5,
+                     "dominant_quantized_color_share":0.999}}
+        result=build_image_evidence_review({}, {"assets":[asset]})
+        reviewed=result["image_quality"]["assets"][0]
+        self.assertIn("dom_vs_downloaded_file_dimensions_mismatch", reviewed["technical_review_flags"])
+        self.assertIn("near_blank_or_placeholder_candidate", reviewed["technical_review_flags"])
+        self.assertIsNone(reviewed["factor_severity"])
+        self.assertEqual(reviewed["file_dimensions_px"], {"width":320,"height":180})
+
     def test_semantically_identified_logo_is_not_treated_as_portfolio_photography(self):
         asset = {"asset_id": "brand", "alt": "Company mark",
                  "natural_dimensions_px": {"width": 508, "height": 200},

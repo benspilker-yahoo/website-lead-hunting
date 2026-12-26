@@ -229,7 +229,9 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             identity=(item.get("id",""),item.get("controls",""),item.get("label",""),item.get("cls",""))
             if identity in seen: return
             seen.add(identity)
-            if item.get("id"):
+            if item.get("probe_id"):
+                locator=page.locator('[data-chatgpt-submenu-probe='+json.dumps(item["probe_id"])+']')
+            elif item.get("id"):
                 locator=page.locator("[id="+json.dumps(item["id"])+"]")
             elif item.get("controls"):
                 locator=page.locator("[aria-controls="+json.dumps(item["controls"])+"]")
@@ -243,22 +245,30 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     "reason":"Disclosure control could not be uniquely resolved."})
                 return
             try:
+                state_before=await inventory()
+                state_before_url=state_before["url"]
+                state_before_links=state_before["visibleLinks"]
                 await locator.click(timeout=2500)
-                await page.wait_for_timeout(250)
+                await page.wait_for_timeout(300)
                 expanded=await locator.get_attribute("aria-expanded")
                 handle=await locator.element_handle()
                 panel_visible=False
                 if handle:
                     panel_visible=await page.evaluate("""el=>{
                       const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
-                        el.getAttribute('data-bs-target')||'';
+                        el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||
+                        (el.getAttribute('href')||'').replace(/^#/,'');
                       const id=raw.trim().replace(/^#/,'');
                       const target=id?document.getElementById(id):null;
                       if(!target)return false;
                       const st=getComputedStyle(target),r=target.getBoundingClientRect();
-                      return st.display!=='none'&&st.visibility!=='hidden'&&r.width>0&&r.height>0;
+                      return !target.hidden&&st.display!=='none'&&st.visibility!=='hidden'&&
+                        Number(st.opacity||1)>0&&r.width>0&&r.height>0;
                     }""",handle)
-                if expanded not in {"true","1"} and not panel_visible:
+                after_click=await inventory()
+                links_changed=(after_click["url"]==state_before_url and
+                    set(after_click["visibleLinks"])!=set(state_before_links))
+                if expanded not in {"true","1"} and not panel_visible and not links_changed:
                     result["submenu_states"].append({"label":item.get("label"),"depth":depth,
                         "parent_path":parent_labels,"status":"inconclusive",
                         "reason":"Click completed but no expanded disclosure state was observable."})
@@ -307,14 +317,31 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     return r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&
                       r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&
                       Number(s.opacity||1)>0&&!el.disabled;};
-                  return [...document.querySelectorAll('button,[role="button"],summary,[aria-expanded="false"],[aria-haspopup],[aria-controls],[onclick],[tabindex]')]
-                    .filter(el=>visible(el)&&!el.hasAttribute('data-chatgpt-nav-probe')&&el.getAttribute('aria-expanded')!=='true'&&
-                      (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
-                       el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||
-                       el.hasAttribute('onclick')||getComputedStyle(el).cursor==='pointer'))
-                    .map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
-                      .replace(/\\s+/g,' ').trim().slice(0,120),id:el.id||'',
-                      controls:el.getAttribute('aria-controls')||'',cls:String(el.className||'').slice(0,100)}));
+                  return [...document.querySelectorAll('button,[role="button"],summary,[aria-expanded="false"],[aria-haspopup],[aria-controls],[onclick],[tabindex],a[href^="#"],a[data-target],a[data-bs-target]')]
+                    .filter(el=>visible(el)&&!el.hasAttribute('data-chatgpt-nav-probe')&&
+                      !el.hasAttribute('data-chatgpt-submenu-probe')&&el.getAttribute('aria-expanded')!=='true')
+                    .filter(el=>{
+                      const tag=el.tagName,href=el.getAttribute('href')||'';
+                      const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
+                        el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||'';
+                      const handler=typeof el.onclick==='function'||el.hasAttribute('onclick')||
+                        [...el.attributes].some(a=>/^on(click|pointerup|touchend)$/i.test(a.name));
+                      const label=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
+                      const legacyAnchor=tag==='A'&&(href.startsWith('#')||!!raw||handler)&&
+                        /menu|back|previous|return|more|submenu|services|portfolio|projects|about/i.test(label);
+                      return el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
+                        el.hasAttribute('aria-haspopup')||tag==='SUMMARY'||handler||
+                        getComputedStyle(el).cursor==='pointer'||legacyAnchor;
+                    })
+                    .map((el,index)=>{
+                      const r=el.getBoundingClientRect(),probeId='submenu-probe-'+index+'-'+Math.round(r.x)+'-'+Math.round(r.y);
+                      el.setAttribute('data-chatgpt-submenu-probe',probeId);
+                      return {probe_id:probeId,label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
+                        .replace(/\\s+/g,' ').trim().slice(0,120),id:el.id||'',
+                        controls:el.getAttribute('aria-controls')||el.getAttribute('data-target')||
+                          el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||'',
+                        cls:String(el.className||'').slice(0,100)};
+                    });
                 }""")
                 for child in children:
                     child_key=(child.get("id",""),child.get("controls",""),child.get("label",""),child.get("cls",""))
@@ -339,9 +366,27 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
               (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
                el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||el.hasAttribute('onclick')||
                getComputedStyle(el).cursor==='pointer');
-          }).map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
-            .replace(/\\s+/g,' ').trim().slice(0,120),id:el.id||'',
-            controls:el.getAttribute('aria-controls')||'',cls:String(el.className||'').slice(0,100)}))""")
+          }).filter(el=>{
+            const tag=el.tagName,href=el.getAttribute('href')||'';
+            const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
+              el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||'';
+            const handler=typeof el.onclick==='function'||el.hasAttribute('onclick')||
+              [...el.attributes].some(a=>/^on(click|pointerup|touchend)$/i.test(a.name));
+            const label=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
+            const legacyAnchor=tag==='A'&&(href.startsWith('#')||!!raw||handler)&&
+              /menu|back|previous|return|more|submenu|services|portfolio|projects|about/i.test(label);
+            return el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
+              el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||handler||
+              getComputedStyle(el).cursor==='pointer'||legacyAnchor;
+          }).map((el,index)=>{
+            const r=el.getBoundingClientRect(),probeId='submenu-probe-first-'+index+'-'+Math.round(r.x);
+            el.setAttribute('data-chatgpt-submenu-probe',probeId);
+            return {probe_id:probeId,label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
+              .replace(/\\s+/g,' ').trim().slice(0,120),id:el.id||'',
+              controls:el.getAttribute('aria-controls')||el.getAttribute('data-target')||
+                el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||'',
+              cls:String(el.className||'').slice(0,100)};
+          })""")
         for item in first_level:
             await expand_branch(item,1,[])
         result["navigation_depth"]=max((int(x.get("depth") or 0)
