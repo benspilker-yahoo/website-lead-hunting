@@ -208,6 +208,20 @@ def reconcile_panel_evidence(expected_probe: str, actual_probe: str | None, boun
             "parent_ocr_dom_comparison":parent_comparison}
 
 
+def validate_panel_capture_stability(before: dict, after: dict, tolerance: float = 2.0) -> dict:
+    """Ensure screenshot capture did not collapse or replace the target panel."""
+    same_probe=bool(before.get("probe") and before.get("probe")==after.get("probe"))
+    same_association=bool(before.get("association_verified") and after.get("association_verified"))
+    still_visible=bool(after.get("visible"))
+    a=before.get("bounds") or {}; b=after.get("bounds") or {}
+    bounds_stable=all(k in a and k in b and abs(float(a[k])-float(b[k]))<=tolerance
+                       for k in ("x","y","width","height"))
+    stable=same_probe and same_association and still_visible and bounds_stable
+    return {"stable":stable,"same_panel_probe":same_probe,"association_still_verified":same_association,
+            "panel_still_visible":still_visible,"bounds_stable":bounds_stable,
+            "reason":None if stable else "The target child panel collapsed, moved, or lost its verified control association during screenshot capture."}
+
+
 def classify_observation(before_url: str, after_url: str, before_root: str, after_root: str,
                          before_panel: dict, after_panel: dict, seen_panels: set[str]) -> dict:
     if after_url != before_url:return {"status":"rejected_navigation","reason":"URL changed after click; treated as ordinary navigation."}
@@ -439,15 +453,29 @@ async def run(args) -> dict:
                 panel_box=await panel_locator.bounding_box()
                 if not panel_box or panel_box["width"]<=0 or panel_box["height"]<=0:
                   raise RuntimeError("expected submenu panel has no measurable bounds")
-                await panel_locator.screenshot(path=str(shot),animations="disabled",timeout=2500)
+                # Capture the measured child-panel rectangle directly. Unlike
+                # locator.screenshot(), page.screenshot(clip=...) does not scroll
+                # the target into view or move the pointer off the hover trigger.
+                await page.screenshot(path=str(shot),clip=panel_box,full_page=False,
+                  animations="disabled",timeout=2500)
                 with Image.open(shot) as captured:
                   screenshot_size=captured.size
+                post_capture_panel=await panel_snapshot(page,c["probe"],c["panel_probe"])
+                capture_stability=validate_panel_capture_stability(pa,post_capture_panel)
                 ocr=ocr_menu_region(shot,{"x":0,"y":0,"width":screenshot_size[0],"height":screenshot_size[1]})
                 reconciliation=reconcile_panel_evidence(c["panel_probe"],pa.get("probe"),panel_box,
                   screenshot_size,ocr,pa["labels"],c.get("parent_panel_labels",[]),pa.get("association_verified",False))
+                if not capture_stability["stable"]:
+                  reconciliation.update(status="inconclusive",reason=capture_stability["reason"],
+                    capture_stability=capture_stability)
+                else:
+                  reconciliation["capture_stability"]=capture_stability
                 state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,
+                  screenshot_capture_method="viewport_clip_without_locator_scroll",
                   screenshot_target_probe=c["panel_probe"],screenshot_panel_bounds=panel_box,
                   screenshot_dimensions={"width":screenshot_size[0],"height":screenshot_size[1]},
+                  post_capture_panel_visible=post_capture_panel.get("visible",False),
+                  capture_stability=capture_stability,
                   dom_expansion_observed=True,ocr=ocr,ocr_confidence_independent=ocr.get("mean_confidence"),
                   panel_evidence_reconciliation=reconciliation,
                   ocr_dom_comparison=reconciliation["ocr_dom_comparison"])
