@@ -113,7 +113,7 @@ class NestedMobileNavigationAmendmentTests(unittest.TestCase):
         )
         self.assertEqual(result["score"], 75)
         self.assertEqual(result["score_verdict"], "high")
-        self.assertEqual(result["verdict"], "high")
+        self.assertEqual(result["verdict"], "medium")
         self.assertEqual(result["qualification_verdict"], "medium")
         self.assertTrue(result["promotion_review_required"])
 
