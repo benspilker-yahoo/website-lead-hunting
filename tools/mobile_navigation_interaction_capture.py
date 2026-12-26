@@ -327,11 +327,15 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                       const handler=typeof el.onclick==='function'||el.hasAttribute('onclick')||
                         [...el.attributes].some(a=>/^on(click|pointerup|touchend)$/i.test(a.name));
                       const label=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
-                      const legacyAnchor=tag==='A'&&(href.startsWith('#')||!!raw||handler)&&
+                      const targetId=(raw||href).trim().replace(/^#/,'');
+                      const target=targetId?document.getElementById(targetId):null;
+                      const hiddenTarget=!!target&&(target.hidden||getComputedStyle(target).display==='none'||
+                        getComputedStyle(target).visibility==='hidden');
+                      const legacyAnchor=tag==='A'&&(!!raw||handler||hiddenTarget)&&
                         /menu|back|previous|return|more|submenu|services|portfolio|projects|about/i.test(label);
                       return el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
                         el.hasAttribute('aria-haspopup')||tag==='SUMMARY'||
-                        (handler&&tag!=='A')||getComputedStyle(el).cursor==='pointer'||legacyAnchor;
+                        (handler&&tag!=='A')||(tag!=='A'&&getComputedStyle(el).cursor==='pointer')||legacyAnchor;
                     })
                     .map((el,index)=>{
                       const r=el.getBoundingClientRect(),probeId='submenu-probe-'+index+'-'+Math.round(r.x)+'-'+Math.round(r.y);
@@ -363,7 +367,10 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             const r=el.getBoundingClientRect(),s=getComputedStyle(el);
             const label=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
             const href=el.getAttribute('href')||'';
-            const legacyAnchor=el.tagName==='A'&&href.startsWith('#')&&
+            const target=href.startsWith('#')?document.getElementById(href.slice(1)):null;
+            const hiddenTarget=!!target&&(target.hidden||getComputedStyle(target).display==='none'||
+              getComputedStyle(target).visibility==='hidden');
+            const legacyAnchor=el.tagName==='A'&&hiddenTarget&&
               /menu|back|previous|return|more|submenu|services|portfolio|projects|about/i.test(label);
             return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
               s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&
@@ -381,8 +388,8 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             const legacyAnchor=tag==='A'&&(href.startsWith('#')||!!raw||handler)&&
               /menu|back|previous|return|more|submenu|services|portfolio|projects|about/i.test(label);
             return el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
-              el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||handler||
-              getComputedStyle(el).cursor==='pointer'||legacyAnchor;
+              el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||
+              (handler&&tag!=='A')||(tag!=='A'&&getComputedStyle(el).cursor==='pointer')||legacyAnchor;
           }).map((el,index)=>{
             const r=el.getBoundingClientRect(),probeId='submenu-probe-first-'+index+'-'+Math.round(r.x);
             el.setAttribute('data-chatgpt-submenu-probe',probeId);
