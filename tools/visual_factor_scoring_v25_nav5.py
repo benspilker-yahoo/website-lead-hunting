@@ -644,13 +644,13 @@ def normalize_and_score(
             "reported_source": reported_source,
         }
     if errors:
-        return {"errors": errors, "factors": normalized, "score": None, "verdict": "uncertain",
+        return {"errors": errors, "assessment_version": ASSESSMENT_VERSION, "factors": normalized, "score": None, "verdict": "uncertain",
                 "uncertain_factors": uncertain, "hero_media_status": hero_status,
                 "hero_media_absence_points": hero_absence_points, "hero_video_present": hero_video_present,
                 "http_only_transport_status": http_status, "http_only_points": http_only_points}
     availability = (audit or {}).get("site_availability") or {}
     if availability.get("status") == "parked_or_expired":
-        return {"errors": [], "factors": normalized, "score": 0, "verdict": "pass",
+        return {"errors": [], "assessment_version": ASSESSMENT_VERSION, "factors": normalized, "score": 0, "verdict": "pass",
                 "uncertain_factors": uncertain, "hero_media_status": hero_status,
                 "hero_media_absence_points": hero_absence_points, "hero_video_present": hero_video_present,
                 "http_only_transport_status": http_status, "http_only_points": http_only_points,
@@ -660,7 +660,7 @@ def normalize_and_score(
                     "policy": "Skip parked or expired domains as prospects, regardless of visual redesign cues.",
                 }}
     if uncertain:
-        return {"errors": [], "factors": normalized, "score": None, "verdict": "uncertain",
+        return {"errors": [], "assessment_version": ASSESSMENT_VERSION, "factors": normalized, "score": None, "verdict": "uncertain",
                 "uncertain_factors": uncertain, "hero_media_status": hero_status,
                 "hero_media_absence_points": hero_absence_points, "hero_video_present": hero_video_present,
                 "http_only_transport_status": http_status, "http_only_points": http_only_points}
@@ -790,6 +790,7 @@ def normalize_and_score(
     verdict_rank = {"pass": 0, "medium": 1, "high": 2}
     qualification_verdict = prior if prior in verdict_rank and verdict_rank[prior] < verdict_rank[score_verdict] else score_verdict
     promotion_review_required = qualification_verdict != score_verdict
+    verdict = qualification_verdict
     return {"errors": [], "assessment_version": ASSESSMENT_VERSION, "factors": normalized, "factor_points": points,
             "score_contributions": score_contributions,
             "score_verdict": score_verdict, "qualification_verdict": qualification_verdict,
