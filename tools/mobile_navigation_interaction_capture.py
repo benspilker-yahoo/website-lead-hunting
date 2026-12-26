@@ -281,38 +281,54 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                 state_before_links=state_before["visibleLinks"]
                 aria_before=await locator.get_attribute("aria-expanded")
                 handle=await locator.element_handle()
-                async def controlled_panel_visible(element_handle):
+                async def controlled_panel_snapshot(element_handle):
+                    """Return only the panel explicitly owned by this disclosure control."""
                     if not element_handle:
-                        return False
+                        return {"id":None,"visible":False,"labels":[],"bounds":None}
                     return await page.evaluate("""el=>{
                       const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
                         el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||
                         (el.getAttribute('href')||'').replace(/^#/,'');
                       const id=raw.trim().replace(/^#/,'');
                       const target=id?document.getElementById(id):null;
-                      if(!target)return false;
+                      if(!target)return {id:null,visible:false,labels:[],bounds:null};
                       const st=getComputedStyle(target),r=target.getBoundingClientRect();
-                      return !target.hidden&&st.display!=='none'&&st.visibility!=='hidden'&&
-                        Number(st.opacity||1)>0&&r.width>0&&r.height>0;
+                      const visible=!target.hidden&&st.display!=='none'&&st.visibility!=='hidden'&&
+                        Number(st.opacity||1)>0&&r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;
+                      const label=el=>(el.innerText||el.getAttribute('aria-label')||
+                        el.getAttribute('title')||'').replace(/\\s+/g,' ').trim().slice(0,120);
+                      const labels=visible?[...target.querySelectorAll('a,button,[role="menuitem"],[role="link"]')]
+                        .filter(child=>{const cr=child.getBoundingClientRect(),cs=getComputedStyle(child);
+                          return cr.width>1&&cr.height>1&&cr.bottom>0&&cr.top<innerHeight&&
+                            cs.display!=='none'&&cs.visibility!=='hidden'&&Number(cs.opacity||1)>0;})
+                        .map(label).filter(Boolean):[];
+                      return {id,visible,labels:[...new Set(labels)],
+                        bounds:{x:r.x,y:r.y,width:r.width,height:r.height}};
                     }""",element_handle)
-                panel_before=await controlled_panel_visible(handle)
+                panel_before=await controlled_panel_snapshot(handle)
                 target_geometry=await touch_target_geometry(locator)
                 await locator.tap(timeout=2500)
                 await page.wait_for_timeout(300)
                 expanded=await locator.get_attribute("aria-expanded")
-                panel_visible=await controlled_panel_visible(handle)
+                panel_after=await controlled_panel_snapshot(handle)
                 after_click=await inventory()
-                added_links=(after_click["url"]==state_before_url and
-                    bool(set(after_click["visibleLinks"])-set(state_before_links)))
+                url_unchanged=after_click["url"]==state_before_url
                 aria_transition=(aria_before not in {"true","1"} and expanded in {"true","1"})
-                panel_transition=(not panel_before and panel_visible)
-                verified_expanded=bool(aria_transition or panel_transition or added_links)
+                panel_transition=(not panel_before["visible"] and panel_after["visible"])
+                # A page-wide link delta is corroboration only, never proof. The
+                # control must expose its own explicitly associated visible panel.
+                verified_expanded=bool(url_unchanged and panel_after["id"] and
+                    panel_after["visible"] and (panel_transition or aria_transition))
                 if not verified_expanded:
+                    reason=("URL changed during activation; ordinary navigation is not a submenu expansion."
+                            if not url_unchanged else
+                            "The activated control did not reveal its own identifiable, visible controlled panel with a directional expansion transition.")
                     result["submenu_states"].append({"label":item.get("label"),"depth":depth,
                         "parent_path":parent_labels,"status":"inconclusive",
-                        "reason":"Click did not produce positive expansion evidence; collapse, unchanged state, and link removal are not expansion."})
+                        "reason":reason,"url_before":state_before_url,"url_after":after_click["url"],
+                        "controlled_panel":panel_after})
                     record_outcome("inconclusive","submenu_expansion_not_verified",
-                        "No directional expansion transition was observed; automation outcome was not treated as a site defect.")
+                        "No control-owned panel expansion was verified; page-wide link changes and hidden DOM descendants were not accepted as proof.")
                     return
                 safe_label=re.sub(r"[^a-zA-Z0-9_-]+","_",item.get("label","")).strip("_")[:36] or "submenu"
                 filename=f"mobile_navigation_submenu_{depth}_{len(result['submenu_states'])+1}_{safe_label}.png"
@@ -320,15 +336,22 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                 state=await inventory()
                 result["submenu_states"].append({"label":item.get("label"),"depth":depth,
                     "parent_path":parent_labels,"status":"expanded",
-                    "visible_navigation_labels":state["visibleLinks"],
-                    "visible_item_count":sum(1 for row in state["items"] if row["visible"]),
+                    "visible_navigation_labels":panel_after["labels"],
+                    "page_visible_navigation_labels":state["visibleLinks"],
+                    "visible_item_count":len(panel_after["labels"]),
+                    "controlled_panel":panel_after,
                     "touch_target_geometry":target_geometry,
                     "screenshot":filename,"aria_expanded":expanded,
-                    "panel_visible":panel_visible})
+                    "panel_visible":panel_after["visible"],
+                    "expansion_evidence":{"url_unchanged":url_unchanged,
+                        "aria_expanded_transition":aria_transition,
+                        "controlled_panel_visibility_transition":panel_transition,
+                        "page_wide_link_delta_used_as_proof":False}})
                 result["labels"]=list(dict.fromkeys(result["labels"]+state["visibleLinks"]))
                 result["disclosure_behavior"].append({"label":item.get("label"),
                     "parent_path":parent_labels,"aria_expanded_after_click":expanded,
-                    "panel_visible":panel_visible,"result":"expanded"})
+                    "panel_visible":panel_after["visible"],"controlled_panel_id":panel_after["id"],
+                    "result":"expanded"})
                 # Record an explicit back control when the menu exposes one.
                 backs=await page.evaluate("""() => [...document.querySelectorAll(
                   'button,[role="button"],a[role="button"]')].filter(el=>{
