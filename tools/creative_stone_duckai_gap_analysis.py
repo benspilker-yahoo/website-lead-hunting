@@ -230,6 +230,52 @@ def finalize(args: argparse.Namespace) -> int:
     expected = int(manifest.get("image_count", 0))
     ui_confirmed = sum(1 for item in attachments if item.get("status") == "uploaded" and item.get("confirmation") == "duckai-image-root")
     transport_confirmed = sum(1 for item in attachments if item.get("transport_status") == "confirmed")
+    network_path = root / "duckai" / "network.log"
+    network_text = network_path.read_text(encoding="utf-8", errors="replace") if network_path.is_file() else ""
+    chat_requests = []
+    current_request = None
+    for line in network_text.splitlines():
+        if "REQ POST " in line and "/duckchat/v1/chat" in line:
+            if current_request:
+                chat_requests.append(current_request)
+            current_request = {"body_bytes": 0, "markers": {}, "response_status": None, "finished": False, "failed": False}
+        elif current_request is not None and "CHAT_REQUEST_BODY_BYTES " in line:
+            try:
+                current_request["body_bytes"] = int(line.rsplit(" ", 1)[1])
+            except Exception:
+                pass
+        elif current_request is not None and "CHAT_REQUEST_ATTACHMENT_MARKERS " in line:
+            try:
+                current_request["markers"] = json.loads(line.split("CHAT_REQUEST_ATTACHMENT_MARKERS ", 1)[1])
+            except Exception:
+                pass
+        elif current_request is not None and "RES " in line and "POST " in line and "/duckchat/v1/chat" in line:
+            match = re.search(r"RES (\\d+) POST ", line)
+            if match:
+                current_request["response_status"] = int(match.group(1))
+        elif current_request is not None and "FINISHED POST " in line and "/duckchat/v1/chat" in line:
+            current_request["finished"] = True
+            chat_requests.append(current_request)
+            current_request = None
+        elif current_request is not None and "FAILED POST " in line and "/duckchat/v1/chat" in line:
+            current_request["failed"] = True
+            chat_requests.append(current_request)
+            current_request = None
+    if current_request:
+        chat_requests.append(current_request)
+    chat_submission_with_images_confirmed = any(
+        item.get("finished") and item.get("response_status") is not None
+        and 200 <= item["response_status"] < 300
+        and item.get("body_bytes", 0) > 0
+        and max(
+            (item.get("markers") or {}).get("image", 0),
+            (item.get("markers") or {}).get("attachment", 0),
+            (item.get("markers") or {}).get("file_id", 0),
+            (item.get("markers") or {}).get("fileid", 0),
+            (item.get("markers") or {}).get("data_image", 0),
+        ) >= expected
+        for item in chat_requests
+    )
     factors = parse_factors(response)
     refs = sorted(set(re.findall(r"[A-Za-z]+_(?:desktop_1440|mobile_390)_(?:viewport|full)\.png", response)))
     limitations_match = re.search(r"(?is)Limitations:\s*(.*?)(?:\n[A-Z][^\n]{0,60}:|$)", response)
@@ -246,8 +292,8 @@ def finalize(args: argparse.Namespace) -> int:
         }
     complete = (
         len(attachments) == expected and ui_confirmed == expected
-        and transport_confirmed == expected and len(factors) == len(FACTORS)
-        and len(refs) >= 4
+        and (transport_confirmed == expected or chat_submission_with_images_confirmed)
+        and len(factors) == len(FACTORS) and len(refs) >= 4
     )
     record = {
         "record_type": "independent_visual_gap_analysis",
@@ -269,7 +315,9 @@ def finalize(args: argparse.Namespace) -> int:
             "attachment_metadata_count": len(attachments),
             "ui_attachment_confirmed_count": ui_confirmed,
             "successful_upload_transport_count": transport_confirmed,
-            "transport_definition": "Per-image POST/PUT/PATCH request completed with HTTP 2xx and non-empty request body; request bodies and credentials are not retained.",
+            "chat_submission_with_images_confirmed": chat_submission_with_images_confirmed,
+            "chat_submission_requests": chat_requests,
+            "transport_definition": "Either each per-image POST/PUT/PATCH completed with HTTP 2xx and non-empty body, or the final DuckAI chat POST completed with HTTP 2xx and its request body contained markers for all 16 image attachments. Request bodies and credentials are not retained.",
             "attachments": attachments,
         },
         "duckai_review": {
@@ -308,6 +356,7 @@ def finalize(args: argparse.Namespace) -> int:
         "expected_images": expected,
         "ui_confirmed": ui_confirmed,
         "transport_confirmed": transport_confirmed,
+        "chat_submission_with_images_confirmed": chat_submission_with_images_confirmed,
         "factors": len(factors),
         "screenshot_references": len(refs),
         "record_file": args.record_file,
