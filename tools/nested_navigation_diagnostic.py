@@ -177,7 +177,7 @@ def classify_observation(before_url: str, after_url: str, before_root: str, afte
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v3","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v4","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
