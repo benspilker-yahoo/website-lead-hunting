@@ -954,9 +954,64 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
     # Run interaction-only menu probing after all scored viewport screenshots are saved.
     # A menu that resists Escape can therefore never contaminate baseline scored views.
     if viewport_name == "mobile":
-        metrics["mobile_navigation_interaction"] = await capture_mobile_navigation_interaction(
-            page, output / "mobile-navigation"
+        # Three independent browser-page reloads provide three separate touch
+        # interaction captures. Each writes to its own directory so screenshots
+        # and OCR evidence cannot overwrite or alias another replicate.
+        navigation_replicates = []
+        for navigation_replicate in range(1, 4):
+            if navigation_replicate > 1:
+                try:
+                    await page.reload(wait_until="domcontentloaded", timeout=20000)
+                    await page.wait_for_timeout(450)
+                except Exception as exc:
+                    navigation_replicates.append({
+                        "replicate_id": navigation_replicate,
+                        "status": "inconclusive",
+                        "activation_method": "playwright_touchscreen_tap",
+                        "diagnostic_only": True,
+                        "scoring_eligibility": "diagnostic_only",
+                        "provider_prompt_inclusion": True,
+                        "score_aggregation_inclusion": False,
+                        "submenu_states": [],
+                        "screenshots": [],
+                        "outcomes": {"positive": [], "negative": [],
+                                     "inconclusive": [{"code":"replicate_reload_failed",
+                                       "detail":type(exc).__name__}]},
+                    })
+                    continue
+            replicate_audit = await capture_mobile_navigation_interaction(
+                page, output / "mobile-navigation" / f"replicate-{navigation_replicate}"
+            )
+            replicate_audit["replicate_id"] = navigation_replicate
+            navigation_replicates.append(replicate_audit)
+        navigation_audit = dict(navigation_replicates[0])
+        navigation_audit["replicate_observations"] = [{
+            "replicate_id": item.get("replicate_id"),
+            "status": item.get("status"),
+            "independent_capture": True,
+            "capture_fingerprint": hashlib.sha256(json.dumps(
+                [{"file":shot.get("file"),"sha256":shot.get("sha256")}
+                 for shot in item.get("screenshots") or []],
+                sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()
+                if item.get("screenshots") else None,
+        } for item in navigation_replicates]
+        navigation_audit["replicate_runs"] = navigation_replicates
+        navigation_audit["submenu_states"] = [
+            {**state, "replicate_id": item.get("replicate_id")}
+            for item in navigation_replicates for state in item.get("submenu_states") or []
+        ]
+        navigation_audit["screenshots"] = [
+            shot for item in navigation_replicates for shot in item.get("screenshots") or []
+        ]
+        navigation_audit["navigation_depth"] = max(
+            [int(item.get("navigation_depth") or 1) for item in navigation_replicates] or [1]
         )
+        navigation_audit["status"] = (
+            "completed" if len(navigation_replicates) == 3 and
+            all(item.get("status") == "completed" for item in navigation_replicates)
+            else "partial"
+        )
+        metrics["mobile_navigation_interaction"] = navigation_audit
     metrics["desktop_height_drift"] = {
         "initial_height_px": int(metrics["scrollHeight"]),
         "prewarm_height_px": int((layout_stability.get("height_samples") or [{}])[-1].get("after_scroll_px") or metrics["scrollHeight"]),
@@ -1098,13 +1153,16 @@ def _crosscheck_mobile_navigation_ocr(navigation_audit: dict, output: Path,
     """OCR expanded-menu screenshots and cross-check visible labels against DOM evidence."""
     states = navigation_audit.get("submenu_states") or []
     screenshots = navigation_audit.get("screenshots") or []
-    by_name = {item.get("file"): item for item in screenshots if item.get("file")}
+    by_name = {(item.get("directory") or "", item.get("file")): item
+               for item in screenshots if item.get("file")}
     records = []
     for state in states:
         filename = state.get("screenshot")
-        if state.get("status") != "expanded" or not filename or filename not in by_name:
+        directory = state.get("screenshot_directory") or ""
+        screenshot_key = (directory, filename)
+        if state.get("status") != "expanded" or not filename or screenshot_key not in by_name:
             continue
-        path = output / "mobile-navigation" / filename
+        path = output / "mobile-navigation" / directory / filename
         if not path.is_file():
             records.append({"screenshot": filename, "status": "ocr_unavailable",
                             "reason": "Expanded submenu screenshot file was not present."})
@@ -1166,7 +1224,9 @@ def _crosscheck_mobile_navigation_ocr(navigation_audit: dict, output: Path,
                   "dom_only" if dom_only_count else
                   "ocr_only" if ocr_only else "inconclusive")
         records.append({
-            "screenshot": filename, "status": status, "depth": state.get("depth"),
+            "screenshot": filename, "screenshot_directory": directory,
+            "replicate_id": state.get("replicate_id"),
+            "status": status, "depth": state.get("depth"),
             "parent_path": state.get("parent_path") or [],
             "dom_visible_labels": dom_labels, "ocr_lines": ocr_lines[:100],
             "ocr_text": ocr_text[:5000], "ocr_words": words[:500],
