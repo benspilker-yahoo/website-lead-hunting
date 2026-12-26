@@ -43,7 +43,7 @@ jobs:
       - name: Compile diagnostic and verify imports
         run: |
           python -m py_compile tools/mobile_navigation_interaction_capture.py tools/nested_navigation_diagnostic.py
-          python -m unittest discover -s tests -p 'test_nested_navigation_diagnostic.py'
+          PYTHONPATH=tools python -m unittest discover -s tests -p 'test_nested_navigation_diagnostic.py'
       - name: Run isolated nested-navigation diagnostic
         env:
           TARGET_URL: ${{ inputs.url }}
