@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from PIL import Image
 
-PAGES = ("Home", "Services", "Portfolio", "Estimate")
+PAGES = (("Home", "home"), ("Services", "services"), ("Portfolio", "portfolio"), ("Estimate", "estimate"))
 VIEWPORTS = ("desktop_1440", "mobile_390")
 CAPTURES = ("viewport", "full_page")
 FACTORS = (
@@ -65,11 +65,11 @@ def prepare(args: argparse.Namespace) -> int:
     image_dir = out / "images"
     image_dir.mkdir(parents=True, exist_ok=True)
     upload_images, screenshots = [], []
-    for page in PAGES:
-        if page not in inspection.get("pages", {}):
-            raise SystemExit(f"Missing inspected page: {page}")
+    for page, page_key in PAGES:
+        if page_key not in inspection.get("pages", {}):
+            raise SystemExit(f"Missing inspected page: {page_key}")
         for viewport in VIEWPORTS:
-            entry = inspection["pages"][page].get(viewport)
+            entry = inspection["pages"][page_key].get(viewport)
             if not entry or entry.get("status") != "captured":
                 raise SystemExit(f"Missing successful capture: {page}/{viewport}")
             for capture in CAPTURES:
@@ -99,9 +99,9 @@ def prepare(args: argparse.Namespace) -> int:
     mobile = geometry.get("mobile", {})
     desktop = geometry.get("desktop", {})
     image_summary = {}
-    for page in PAGES:
+    for page, page_key in PAGES:
         for viewport in VIEWPORTS:
-            entry = inspection["pages"][page][viewport]
+            entry = inspection["pages"][page_key][viewport]
             image_summary[f"{page}/{viewport}"] = entry["metrics"].get("imageSummary", {})
     failed = sum(int(v.get("failed", 0)) for v in image_summary.values())
     loaded = sum(int(v.get("loaded", 0)) for v in image_summary.values())
@@ -199,7 +199,7 @@ def prepare(args: argparse.Namespace) -> int:
         "source_inspection_path": str(inspection_path),
         "image_count": len(upload_images),
         "images": [{"filename": item["filename"], "bytes": (image_dir / item["filename"]).stat().st_size} for item in upload_images],
-        "capture_scope": {"pages": list(PAGES), "viewports": list(VIEWPORTS), "capture_types": list(CAPTURES)},
+        "capture_scope": {"pages": [label for label, _ in PAGES], "viewports": list(VIEWPORTS), "capture_types": list(CAPTURES)},
         "formal_score_reference": score_ref,
     }
     write_json(out / "input-manifest.json", manifest)
