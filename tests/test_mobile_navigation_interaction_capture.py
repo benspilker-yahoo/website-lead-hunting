@@ -109,7 +109,8 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
         </header>
         <div id="custom-mobile-menu" hidden>
           <a href="#services">Services</a>
-          <button id="custom-submenu" aria-expanded="false">More services</button>
+          <button id="custom-submenu" aria-controls="custom-submenu-panel" aria-expanded="false">More services</button>
+          <div id="custom-submenu-panel" hidden><a href="#detail">Detail</a></div>
         </div>
         """)
         with tempfile.TemporaryDirectory() as tmp:
