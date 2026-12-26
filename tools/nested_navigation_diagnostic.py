@@ -59,7 +59,7 @@ def classify_main_menu_attempt(before_url: str, after_url: str, before_labels: l
     if before_url != after_url:
         return {"status": "rejected_navigation", "reason": "URL changed during menu-control test."}
     added = sorted(set(after_labels) - set(before_labels))
-    if aria_expanded in {"true", "1"} or controlled_panel_visible or added:
+    if controlled_panel_visible or added:
         return {"status": "opened", "newly_visible_labels": added,
                 "aria_expanded": aria_expanded, "controlled_panel_visible": controlled_panel_visible}
     return {"status": "not_verified", "reason": "No observable menu expansion evidence."}
@@ -128,15 +128,28 @@ async def discover_main_menu_candidates(page) -> list[dict]:
         if(e.tagName==='IMG'||e.closest('a[href]')&&!e.closest('button,[role="button"]'))continue;
         const text=label(e),cls=String(e.className?.baseVal||e.className||'');
         if(e.querySelector('img')||/logo|brand|social|facebook|instagram/i.test([text,cls,e.id].join(' ')))continue;
-        const explicit=/menu|navigation|hamburger|nav[-_ ]?(toggle|trigger)|drawer/i.test([text,cls,e.id,e.getAttribute('aria-label')||'',e.getAttribute('aria-controls')||'',e.getAttribute('data-target')||'',e.getAttribute('data-bs-target')||''].join(' '));
-        const semantic=e.hasAttribute('aria-expanded')||e.hasAttribute('aria-controls')||e.hasAttribute('aria-haspopup')||e.tagName==='SUMMARY'||e.getAttribute('role')==='button';
-        const svg=e.tagName==='SVG'||!!e.querySelector('svg'),handler=typeof e.onclick==='function'||e.hasAttribute('onclick');
+        const attrs=[text,cls,e.id,e.getAttribute('aria-label')||'',e.getAttribute('aria-controls')||'',
+          e.getAttribute('data-target')||'',e.getAttribute('data-bs-target')||'',e.getAttribute('title')||'',
+          e.getAttribute('data-testid')||''].join(' ');
+        const explicit=/menu|navigation|hamburger|nav[-_ ]?(toggle|trigger)|drawer|offcanvas/i.test(attrs);
+        const semantic=e.hasAttribute('aria-expanded')||e.hasAttribute('aria-controls')||
+          e.hasAttribute('aria-haspopup')||e.tagName==='SUMMARY'||e.getAttribute('role')==='button';
+        const svg=e.tagName==='SVG'||!!e.querySelector('svg');
+        const handler=typeof e.onclick==='function'||e.hasAttribute('onclick')||
+          !!e.getAttribute('data-action')||!!e.getAttribute('data-toggle');
         const pointer=getComputedStyle(e).cursor==='pointer';
         const r=e.getBoundingClientRect(),compact=r.width<=100&&r.height<=100;
-        // Generic desktop links and hover affordances cannot stand in for a mobile menu.
-        const mobileToggle=explicit;
+        const noReadableLabel=!text;
+        const iconOnly=svg&&compact&&noReadableLabel;
+        const responsiveContext=!!e.closest('header,[role="banner"],nav,[role="navigation"]')||
+          r.top<Math.min(180,innerHeight*.3);
+        const likelyControl=semantic||handler||pointer||iconOnly;
+        // Include unlabeled icon/SVG controls and compact responsive disclosure
+        // elements, but never ordinary destination anchors or decorative icons.
+        const mobileToggle=explicit||(responsiveContext&&compact&&likelyControl&&
+          (iconOnly||semantic||handler));
         if(!mobileToggle)continue;
-        let score=explicit?100:90;
+        let score=explicit?120:semantic?100:iconOnly?90:handler?80:pointer?70:60;
         if(!score)continue;
         const probe='mainmenu-'+out.length+'-'+Math.round(r.x)+'-'+Math.round(r.y);e.setAttribute('data-mainmenu-probe',probe);
         out.push({probe,label:text||'[icon control]',tag:e.tagName,score,signals:{explicit,semantic,svg,handler,pointer},
