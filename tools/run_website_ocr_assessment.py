@@ -958,10 +958,10 @@ def main():
             )
             focused_result={"status":"failed","groups":focus_groups,"merged_cue_ids":[]}
             try:
-                # Use the same environment-loaded credential as the primary request.
-                # request_key is the callback parameter name, not a separate API credential.
-                focused_payload,focused_text=adapter._post_text(
-                    nim_api_key,focused_prompt,max_tokens=4096,
+                # Reuse the exact credential captured by install_text_only_nim for
+                # the successful primary requests; focused calls must not re-resolve it.
+                focused_payload,focused_text=review.post_text_only(
+                    focused_prompt,max_tokens=4096,
                     request_kind="focused_required_factor_evidence")
                 focused_parsed=review.parse_json_object(
                     focused_text,
