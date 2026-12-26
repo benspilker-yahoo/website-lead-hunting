@@ -172,6 +172,16 @@ def test_viewport_scaling_or_same_touch_target_root_cause_blocks_addition():
         assert result["nested_mobile_navigation_points"] == 0
 
 
+def test_historical_touch_path_must_match_reviewed_menu_path():
+    audit = creative_stone_audit()
+    audit["nested_mobile_navigation_assessment"]["menu_path"] = ["SERVICES", "ABOUT US", "SERVICE AREAS"]
+    result = score_with_v25_nav5_contract(
+        eligible_replicate(), audit, fake_pinned_v25_scorer
+    )
+    assert result["score"] == 70
+    assert result["nested_mobile_navigation_points"] == 0
+
+
 def test_missing_evidence_channel_or_second_capture_blocks_addition():
     audit = creative_stone_audit()
     audit["nested_mobile_navigation_assessment"]["independent_evidence"] = [
