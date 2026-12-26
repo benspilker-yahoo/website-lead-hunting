@@ -335,6 +335,7 @@ def main():
     p.add_argument("--run-dir",type=Path,required=True); p.add_argument("--output",type=Path,required=True)
     p.add_argument("--evaluator-root",type=Path,default=Path("evaluator-v25"))
     p.add_argument("--replicates",type=int,default=3)
+    p.add_argument("--diagnostic-only",action="store_true",help="Run one live replicate for evidence diagnostics only; never emit a score or verdict.")
     p.add_argument("--url",required=True,help="Public website URL to capture and assess.")
     p.add_argument("--business",default="",help="Optional business/site label.")
     p.add_argument("--location",default="",help="Optional location context.")
@@ -343,7 +344,11 @@ def main():
     p.add_argument("--navigation-review",type=Path,default=None,
                    help="Optional independently reviewed nested-mobile-navigation evidence JSON.")
     args=p.parse_args()
-    if args.replicates != 3: raise SystemExit("--replicates must be exactly 3; scored assessments require three independent baseline replicates.")
+    if args.diagnostic_only:
+        if args.replicates != 1:
+            raise SystemExit("--diagnostic-only requires exactly one replicate.")
+    elif args.replicates != 3:
+        raise SystemExit("Scored assessments require exactly three independent baseline replicates; use --diagnostic-only with one replicate for an unscored diagnostic.")
     from nine_site_twelve_view_adapter import safe_http_url, capture_site
     requested_url=safe_http_url(args.url)
     from http_tls_health import assess_http_https, select_capture_url, apply_critical_transport_override
@@ -1189,7 +1194,7 @@ def main():
         replicates,baseline_count=args.replicates,
         retry_evidence_available=retry_evidence_available)
     retry_focus_factors=list(quality_gate.get("retry_focus_factors") or [])
-    if retry_focus_factors:
+    if retry_focus_factors and not args.diagnostic_only:
         # Make the extra assessment factor-focused. It can fill a single missing
         # interpretation only where the packet already contains relevant evidence.
         adapter.CURRENT_PACKET["conditional_retry_focus_factors"]=retry_focus_factors
@@ -1302,6 +1307,27 @@ def main():
         aggregate_scoring["verdict"]=None
         aggregate_scoring["scoring_eligible"]=False
         aggregate_scoring["withheld_reason"]="Three complete independently eligible replicates are required; a fully valid additional replicate may replace an incomplete baseline attempt, but factor-wise fragments from an incomplete retry cannot fill a slot."
+    if args.diagnostic_only:
+        # One-replicate runs are evidence diagnostics only. In particular, the
+        # critical transport override must not turn this run into a scored result.
+        aggregate_scoring["score"] = None
+        aggregate_scoring["score_verdict"] = None
+        aggregate_scoring["qualification_verdict"] = None
+        aggregate_scoring["verdict"] = None
+        aggregate_scoring["scoring_eligible"] = False
+        aggregate_scoring["withheld_reason"] = "Single-replicate diagnostic mode; three independent baseline replicates are required for scoring."
+        critical_transport_override = {"applied": False, "diagnostic_only_suppressed": True,
+            "observed_classification": transport_health["classification"]}
+        for row in replicate_scores:
+            for key in ("score", "score_verdict", "qualification_verdict", "verdict"):
+                if key in row: row[key] = None
+        for item in replicates:
+            scoring_item = item.get("scoring") or {}
+            for key in ("score", "score_verdict", "qualification_verdict", "verdict"):
+                if key in scoring_item: scoring_item[key] = None
+            scoring_item["scoring_eligible"] = False
+            scoring_item["diagnostic_only"] = True
+            item["scoring"] = scoring_item
     aggregate_record["scoring"]={"method":NAVIGATION_AMENDMENT_VERSION,"evidence_mode":"ocr_dom_cv_text_only",**aggregate_scoring}
     aggregate_score_row={key:value for key,value in aggregate_scoring.items() if key!="v25_result"}
     mean_score=aggregate_scoring.get("score")
@@ -1354,7 +1380,7 @@ def main():
         "nested_mobile_navigation_applied_points":aggregate_scoring.get("nested_mobile_navigation_applied_points",aggregate_scoring.get("nested_mobile_navigation_points",0)),
         "nested_mobile_navigation_confirmed_points":aggregate_scoring.get("nested_mobile_navigation_confirmed_points",0),
         "mean_score":mean_score,
-        "score_type":("fixed_factors_v25_nav5_with_critical_transport_override" if critical_transport_override.get("applied")
+        "score_type":("single_replicate_diagnostic_only" if args.diagnostic_only else "fixed_factors_v25_nav5_with_critical_transport_override" if critical_transport_override.get("applied")
             else "fixed_factors_v25_nav5_scored_from_ocr_dom_evidence"),
         "score_method":{"version":NAVIGATION_AMENDMENT_VERSION,
             "formula":"Pinned v25 factor arithmetic plus one separately evidenced five-point nested-mobile-navigation deduction within layout_mobile; no new factor or changed severity weights.",
@@ -1365,14 +1391,14 @@ def main():
                 "requires":"Touch-verified expansion, independent capture consistency, panel screenshot/DOM corroboration, human-confirmed visitor impact, and explicit root-cause deduplication.",
                 "review_supplied":bool(navigation_review)},
             "pinned_evaluator_commit":"cfffb542507a760ae525ee70949b50b8bdbd96c9"},
-        "assessment_status":"completed_scored" if mean_score is not None else "completed_unscored",
+        "assessment_status":"completed_diagnostic_unscored" if args.diagnostic_only else "completed_scored" if mean_score is not None else "completed_unscored",
         "score_eligibility":{"eligible":mean_score is not None,
             "eligibility_basis":"critical_transport_failure_override" if critical_transport_override.get("applied") else "all_required_factors_evidence_eligible",
             "override_supersedes_factor_gates":bool(critical_transport_override.get("applied")),"required_factor_count":len(REQUIRED_FACTORS),
             "blocked_factors":sorted(set(aggregate_scoring.get("blocked_factors") or [])),
             "replicate_gates":evidence_gate_results,"baseline_replicate_gates":replicate_evidence_gate_results,
             "aggregate_scoring":aggregate_score_row},
-        "unscored_reason":None if mean_score is not None else "Aggregate score withheld: one or more required factors lack sufficient evidence.",
+        "unscored_reason":"Single-replicate diagnostic; scoring disabled." if args.diagnostic_only else None if mean_score is not None else "Aggregate score withheld: one or more required factors lack sufficient evidence.",
         "uncertain_factors":uncertain_factors,"replicates":replicates,
         "evidence_mode":"ocr_dom_cv_text_only","screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
         "nim_request_count":len(REQUEST_LOG),
