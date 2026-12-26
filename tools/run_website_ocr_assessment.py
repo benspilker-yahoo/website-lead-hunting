@@ -13,6 +13,7 @@ from PIL import Image
 import nim_hero_imagery_evidence as hero_imagery_evidence
 from evidence_aware_scoring import apply_evidence_gates, score_replicate, _modern_design_evidence
 from replicate_quality_gate import REQUIRED_FACTORS, build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate
+from phase1_capture_diagnostics import build_phase1_replicate_artifact
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 MODEL="nvidia/nemotron-3.5-super-120b-a12b"
@@ -1199,16 +1200,7 @@ def main():
     for replicate_item in replicates:
         replicate_id=replicate_item.get("replicate")
         artifact_name=f"replicate-{replicate_id}.json"
-        artifact={
-            "schema_version":"phase1-layout-diagnostics-replicate-v1",
-            "replicate_id":replicate_id,
-            "capture_fingerprint":phase1_layout_diagnostics["capture_fingerprint"],
-            "diagnostic_only":True,"scoring_eligibility":"diagnostic_only",
-            "independent_verification":"pending",
-            "profiles":phase1_layout_diagnostics.get("profiles") or [],
-            "capture_binding":phase1_layout_diagnostics.get("capture_binding"),
-            "note":"Replicate-specific wrapper around the exact capture-session diagnostic artifact. Measurements are not provider or scoring inputs.",
-        }
+        artifact=build_phase1_replicate_artifact(replicate_id,phase1_layout_diagnostics)
         write_json(phase1_artifact_dir/artifact_name,artifact)
         phase1_diagnostics_artifacts.append({
             "replicate_id":replicate_id,
