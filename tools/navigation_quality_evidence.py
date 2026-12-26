@@ -172,6 +172,7 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
         and len(set(replicate_fingerprints)) == 3
         and all(x.get("independent_capture") is True for x in replicate_observations)
         and all(x.get("status") in {"completed", "partial"} for x in replicate_observations)
+        and all(x.get("main_menu_opened") is True for x in replicate_observations)
         and all(x.get("panel_ocr_reconciled") is True for x in replicate_observations)
     )
     path_sets = []
@@ -201,13 +202,15 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
     ]
     nested_states = common_path_states
     touch_method = mobile_interaction.get("activation_method") == "playwright_touchscreen_tap"
+    main_menu_verified = bool(three_independent_replicates and
+                              all(x.get("main_menu_opened") is True for x in replicate_observations))
     nested_interaction = {
         "status": "verified" if nested_states and touch_method and replicate_status == "consistent" else
-                  "single_level_only" if expanded_states and touch_method and replicate_status == "no_nested_path_observed" else
+                  "single_level_only" if main_menu_verified and touch_method and replicate_status == "no_nested_path_observed" else
                   "inconclusive" if mobile_interaction else "not_available",
         "activation_method": mobile_interaction.get("activation_method"),
         "menu_control": mobile_interaction.get("menu_control") or {},
-        "touch_activation_verified": bool(expanded_states and touch_method),
+        "touch_activation_verified": bool(main_menu_verified and touch_method),
         "nested_expansion_verified": bool(nested_states and touch_method),
         "navigation_depth": mobile_interaction.get("navigation_depth"),
         "expanded_disclosure_count": len(expanded_states),
