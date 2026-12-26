@@ -1388,6 +1388,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     CURRENT_PACKET = compact_evidence_packet(packet)
     CURRENT_EVIDENCE_TEXT = json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
     CURRENT_AUDIT = audit
+    CURRENT_API_KEY = api_key
     print(json.dumps({"event": "evidence_packet_compacted", "original_chars": raw_packet_chars,
                       "prompt_packet_chars": len(CURRENT_EVIDENCE_TEXT),
                       "reduction_percent": round(100 * (1 - len(CURRENT_EVIDENCE_TEXT) / max(1, raw_packet_chars)), 1),
