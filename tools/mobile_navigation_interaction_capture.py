@@ -1,0 +1,265 @@
+"""Interaction-driven mobile navigation screenshots and diagnostic evidence.
+
+Runs on the existing mobile Playwright page/context. It never follows navigation
+links, never treats automation failures as site defects, and never feeds images
+or navigation findings into the scoring prompt.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+
+async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
+    """Capture collapsed, expanded, and discoverable nested menu states."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    result = {
+        "schema_version": "mobile-navigation-interaction-v1",
+        "status": "inconclusive",
+        "diagnostic_only": True,
+        "scoring_eligibility": "diagnostic_only",
+        "provider_prompt_inclusion": False,
+        "score_aggregation_inclusion": False,
+        "viewport": await page.evaluate("() => ({width:innerWidth,height:innerHeight})"),
+        "initial_state": None,
+        "menu_control": None,
+        "expanded_state": None,
+        "submenu_states": [],
+        "navigation_depth": None,
+        "labels": [],
+        "disclosure_behavior": [],
+        "back_behavior": {"status": "not_tested"},
+        "close_behavior": {"status": "not_tested"},
+        "outcomes": {"positive": [], "negative": [], "inconclusive": []},
+        "screenshots": [],
+        "limits": [
+            "Only visible, enabled controls with a semantic disclosure signal are activated.",
+            "Navigation links are never followed.",
+            "Custom controls without discoverable semantics may be missed.",
+            "A click/selector/automation failure is inconclusive, not a site defect.",
+        ],
+    }
+
+    def record_outcome(kind: str, code: str, detail: str) -> None:
+        result["outcomes"][kind].append({"code": code, "detail": detail})
+
+    async def screenshot(name: str) -> None:
+        path = output_dir / name
+        await page.screenshot(path=str(path), type="png", full_page=False,
+                              animations="disabled", timeout=20000)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        result["screenshots"].append({
+            "state": name.removesuffix(".png"),
+            "file": name,
+            "sha256": digest,
+            "bytes": path.stat().st_size,
+        })
+
+    async def inventory():
+        return await page.evaluate("""() => {
+          const visible = el => {
+            const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+            return r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&
+              r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&
+              s.visibility!=='hidden'&&Number(s.opacity||1)>0;
+          };
+          const label = el => (el.innerText||el.getAttribute('aria-label')||
+            el.getAttribute('title')||el.id||'').replace(/\\s+/g,' ').trim().slice(0,120);
+          const navRoots=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')];
+          const toggles=[...document.querySelectorAll(
+            'button,[role="button"],summary,[aria-expanded],[aria-haspopup]'
+          )].filter(visible).map((el,index)=>{
+            const text=label(el), controls=el.getAttribute('aria-controls')||
+              el.getAttribute('data-bs-target')||el.getAttribute('data-target')||'';
+            const targetIds=controls.split(',').map(x=>x.trim().replace(/^#/,'')).filter(Boolean);
+            const target=targetIds.map(id=>document.getElementById(id)).find(Boolean);
+            const inNav=!!el.closest('header,nav,[role="navigation"],[role="banner"]');
+            const semantic=/menu|navigation|submenu|back|close|return/i.test(
+              [text,controls,el.className,el.id].join(' ')) ||
+              el.hasAttribute('aria-expanded') || el.hasAttribute('aria-controls') ||
+              el.hasAttribute('aria-haspopup') || el.tagName==='SUMMARY';
+            const r=el.getBoundingClientRect();
+            return {index,el,label:text,controls,target,expanded:el.getAttribute('aria-expanded'),
+              hasPopup:el.getAttribute('aria-haspopup'),inNav,semantic,
+              rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}};
+          }).filter(x=>x.semantic);
+          const visibleLinks=navRoots.flatMap(root=>[...root.querySelectorAll('a[href],[role="link"]')]
+            .filter(visible).map(el=>label(el))).filter(Boolean);
+          const items=navRoots.flatMap(root=>[...root.querySelectorAll('a,button,[role="menuitem"],li')]
+            .map(el=>({label:label(el),tag:el.tagName,visible:visible(el),
+              depth:(()=>{let d=0;for(let p=el.parentElement;p&&p!==root;p=p.parentElement)
+                if(p.matches('ul,ol,[role="menu"],[role="group"]'))d++;return d+1;})()})));
+          return {title:document.title,url:location.href,navRootCount:navRoots.length,
+            visibleLinks:[...new Set(visibleLinks)],items,toggles:toggles.map(({el,target,...x})=>x),
+            toggleElements:toggles.map(x=>x.el)};
+        }""")
+
+    try:
+        await page.evaluate("() => window.scrollTo({top:0,left:0,behavior:'instant'})")
+        await page.wait_for_timeout(200)
+        before = await inventory()
+        await screenshot("mobile_navigation_collapsed.png")
+        result["initial_state"] = {
+            "visible_navigation_labels": before["visibleLinks"],
+            "navigation_item_count": len(before["items"]),
+            "navigation_root_count": before["navRootCount"],
+            "url": before["url"],
+        }
+        candidates = await page.evaluate("""() => {
+          const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+            return r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&
+              r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&
+              Number(s.opacity||1)>0&&!el.disabled;};
+          const label=el=>(el.innerText||el.getAttribute('aria-label')||el.title||el.id||
+            el.className||'').replace(/\\s+/g,' ').trim().slice(0,180);
+          return [...document.querySelectorAll('button,[role="button"],summary')]
+            .filter(visible).map(el=>{
+              const text=label(el),header=!!el.closest('header,[role="banner"],nav,[role="navigation"]');
+              const r=el.getBoundingClientRect(),semantic=/menu|navigation|hamburger|nav[-_ ]?(toggle|trigger)/i
+                .test(text)||el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded');
+              const iconOnly=header&&!!el.querySelector('svg')&&r.width<100&&r.height<100&&r.top<innerHeight*.35;
+              return {el,label:text,score:semantic?3:iconOnly?1:0};
+            }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+        }""")
+        if not candidates:
+            native = await page.locator('nav select,header select,[role="navigation"] select').count()
+            if native:
+                result["status"]="native_select_only"
+                record_outcome("inconclusive","native_select_picker",
+                    "Navigation uses a native select; the OS/browser picker is not represented by page screenshots.")
+            else:
+                result["status"]="no_toggle_detected"
+                record_outcome("inconclusive","no_semantic_toggle",
+                    "No visible semantic mobile-menu control could be identified.")
+            return result
+        chosen = candidates[0]
+        toggle = chosen["el"]
+        result["menu_control"]={"label":chosen["label"],"selection_score":chosen["score"]}
+        try:
+            await toggle.click(timeout=3000)
+            await page.wait_for_timeout(350)
+        except Exception as exc:
+            record_outcome("inconclusive","menu_click_failed",
+                "Menu control click did not complete ("+type(exc).__name__+").")
+            return result
+
+        opened = await inventory()
+        state_change = opened["url"]==before["url"] and (
+            len(opened["visibleLinks"])>len(before["visibleLinks"]) or
+            await toggle.get_attribute("aria-expanded") in {"true","1"} or
+            bool(await page.locator('[role="menu"]:visible,[aria-modal="true"]:visible').count()))
+        if not state_change:
+            result["status"]="toggle_state_unverified"
+            record_outcome("inconclusive","expanded_state_unverified",
+                "The control was clicked but no reliable expanded navigation state was observed.")
+            return result
+        await screenshot("mobile_navigation_expanded.png")
+        result["expanded_state"]={"visible_navigation_labels":opened["visibleLinks"],
+            "navigation_item_count":len(opened["items"])}
+        result["labels"]=list(dict.fromkeys(opened["visibleLinks"]))
+        record_outcome("positive","menu_expanded",
+            "The menu control exposed an observable expanded navigation state.")
+        
+        # Expand every currently visible collapsed disclosure one at a time.
+        # Each branch is restored after capture; no destination links are clicked.
+        seen=set()
+        for depth in range(1,9):
+            candidates_now=await page.evaluate("""() => {
+              const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                return r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&
+                  r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&
+                  Number(s.opacity||1)>0&&!el.disabled;};
+              return [...document.querySelectorAll('button,[role="button"],summary,[aria-expanded="false"]')]
+                .filter(el=>visible(el)&&el.getAttribute('aria-expanded')!=='true'&&
+                  (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
+                   el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'))
+                .map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
+                  .replace(/\\s+/g,' ').trim().slice(0,120),
+                  id:el.id||'',controls:el.getAttribute('aria-controls')||'',
+                  cls:String(el.className||'').slice(0,100)}));
+            }""")
+            next_item=next((x for x in candidates_now
+                if (x["id"],x["controls"],x["label"],x["cls"]) not in seen),None)
+            if not next_item: break
+            identity=(next_item["id"],next_item["controls"],next_item["label"],next_item["cls"])
+            seen.add(identity)
+            locator=None
+            if next_item["id"]:
+                locator=page.locator("#"+re.escape(next_item["id"]))
+            elif next_item["controls"]:
+                locator=page.locator('[aria-controls="'+next_item["controls"].replace('"','\\"')+'"]')
+            elif next_item["label"]:
+                locator=page.get_by_role("button",name=next_item["label"],exact=True)
+            if locator is None or await locator.count()!=1:
+                result["submenu_states"].append({"label":next_item["label"],"depth":depth,
+                    "status":"inconclusive","reason":"Disclosure control could not be uniquely resolved."})
+                continue
+            try:
+                await locator.click(timeout=2500)
+                await page.wait_for_timeout(250)
+                expanded=await locator.get_attribute("aria-expanded")
+                if expanded not in {"true","1"}:
+                    # Some custom disclosure widgets expose visibility rather than aria-expanded.
+                    visible_panel=await page.evaluate("""(el)=>{
+                      const id=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
+                        el.getAttribute('data-bs-target')||'';
+                      const target=id?document.querySelector(id.startsWith('#')?id:'#'+id.replace(/^#/,' ')):null;
+                      if(!target)return false;const s=getComputedStyle(target),r=target.getBoundingClientRect();
+                      return s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0;
+                    }""",await locator.element_handle())
+                    if not visible_panel:
+                        result["submenu_states"].append({"label":next_item["label"],"depth":depth,
+                            "status":"inconclusive","reason":"No observable expanded submenu state."})
+                        continue
+                safe_label=re.sub(r"[^a-zA-Z0-9_-]+","_",next_item["label"]).strip("_")[:36] or "submenu"
+                filename=f"mobile_navigation_submenu_{depth}_{len(result['submenu_states'])+1}_{safe_label}.png"
+                await screenshot(filename)
+                state=await inventory()
+                result["submenu_states"].append({"label":next_item["label"],"depth":depth,
+                    "status":"expanded","visible_navigation_labels":state["visibleLinks"],
+                    "visible_item_count":sum(1 for item in state["items"] if item["visible"]),
+                    "screenshot":filename,"aria_expanded":expanded})
+                result["labels"]=list(dict.fromkeys(result["labels"]+state["visibleLinks"]))
+                result["disclosure_behavior"].append({"label":next_item["label"],
+                    "aria_expanded_after_click":expanded,"result":"expanded"})
+                # Collapse this disclosure before probing another branch.
+                await locator.click(timeout=2500)
+                await page.wait_for_timeout(150)
+            except Exception as exc:
+                result["submenu_states"].append({"label":next_item["label"],"depth":depth,
+                    "status":"inconclusive","reason":"Interaction probe failed ("+type(exc).__name__+")."})
+        result["navigation_depth"]=max((int(x.get("depth") or 0)
+            for x in result["submenu_states"] if x.get("status")=="expanded"),default=1)
+        result["back_behavior"]={"status":"not_exposed" if not any(
+            re.search(r"back|previous|return",x,re.I) for x in result["labels"]) else "label_detected",
+            "labels":[x for x in result["labels"] if re.search(r"back|previous|return",x,re.I)]}
+        # Escape is a safe, non-navigational dismissal check.
+        try:
+            await page.keyboard.press("Escape")
+            await page.wait_for_timeout(200)
+            after_escape=await inventory()
+            result["close_behavior"]={"method":"Escape",
+                "status":"dismissed" if len(after_escape["visibleLinks"])<=len(before["visibleLinks"])
+                else "still_expanded",
+                "visible_links_after":after_escape["visibleLinks"]}
+            if result["close_behavior"]["status"]=="dismissed":
+                record_outcome("positive","escape_dismissal","Escape returned the menu to its collapsed link state.")
+            else:
+                record_outcome("inconclusive","escape_dismissal_unverified",
+                    "Escape did not produce a reliable collapsed state.")
+        except Exception as exc:
+            result["close_behavior"]={"method":"Escape","status":"inconclusive","error":type(exc).__name__}
+            record_outcome("inconclusive","escape_probe_failed","Escape dismissal could not be verified.")
+        result["status"]="completed" if result["submenu_states"] and all(
+            x.get("status")=="expanded" for x in result["submenu_states"]) else "partial"
+        if result["submenu_states"] and any(x.get("status")=="inconclusive" for x in result["submenu_states"]):
+            record_outcome("inconclusive","submenu_coverage_partial",
+                "At least one discoverable disclosure could not be expanded and verified.")
+        return result
+    except Exception as exc:
+        result["status"]="probe_error"
+        record_outcome("inconclusive","capture_error",
+            "Mobile navigation capture failed ("+type(exc).__name__+").")
+        return result
