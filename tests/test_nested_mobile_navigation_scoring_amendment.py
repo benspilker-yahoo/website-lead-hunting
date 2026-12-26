@@ -63,7 +63,7 @@ def creative_stone_audit():
                     "ref": "Run 37: touchscreen SERVICES then PAVERS expansion",
                 },
                 {
-                    "type": "panel_ocr_dom_reconciliation",
+                    "type": "panel_screenshot_dom_evidence",
                     "run_id": "run-38",
                     "ref": "Run 38: nested PAVERS child panel screenshot and 25/25 hit-test grid",
                 },
