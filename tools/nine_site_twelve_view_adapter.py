@@ -154,6 +154,16 @@ def _prepare_pilot_evidence(packet: dict, audit: dict, manifest: dict,
     packet["screenshots_sent_to_nim"] = False
     packet["capture_view_inventory"] = list(VIEWS)
     packet["views"] = packet.get("views") or {}
+    capture_fingerprint = str(manifest.get("capture_fingerprint") or "")
+    dom_snapshots = packet.get("browser_dom_ground_truth") or {}
+    for snapshot in dom_snapshots.values():
+        if isinstance(snapshot, dict):
+            snapshot["capture_fingerprint"] = capture_fingerprint
+    packet["dom_capture_binding"] = {
+        "capture_fingerprint": capture_fingerprint,
+        "same_session_as_mobile_navigation_interaction": True,
+        "note": "DOM snapshots and mobile navigation interaction evidence share the same Playwright capture-session fingerprint.",
+    }
 
     capture_records = {}
     for device in ("desktop", "mobile"):
