@@ -6,6 +6,7 @@ on:
     branches: [duckai-chatgpt]
     paths:
       - .github/workflows/phase0-pinned-regression.yml
+      - tests/test_phase0_browser_fixtures.py
   workflow_dispatch:
 
 permissions:
