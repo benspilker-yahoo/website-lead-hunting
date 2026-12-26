@@ -171,6 +171,7 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
         and len(set(replicate_ids)) == 3
         and len(set(replicate_fingerprints)) == 3
         and all(x.get("independent_capture") is True for x in replicate_observations)
+        and all(x.get("status") in {"completed", "partial"} for x in replicate_observations)
         and all(x.get("panel_ocr_reconciled") is True for x in replicate_observations)
     )
     path_sets = []
