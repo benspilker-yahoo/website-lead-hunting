@@ -178,7 +178,7 @@ def classify_observation(before_url: str, after_url: str, before_root: str, afte
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v5","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v6","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
@@ -332,14 +332,16 @@ async def run(args) -> dict:
         if not opened["root"]:
           report["main_menu"]["status"]="opened_but_navigation_root_missing";report["status"]="main_menu_not_verified";return report
         tested=0;seen_panels=set();seen_controls=set()
-        async def inspect(depth:int,parent_path:list[str]):
+        async def inspect(depth:int,parent_path:list[str],scope_probe:str|None=None):
           nonlocal tested
           if depth>args.max_depth or tested>=args.max_candidates:return
           candidates=await page.evaluate("""() => {
             const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>2&&r.height>2&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
-            const root=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis).sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];if(!root)return [];
+            const nav=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis).sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];
+            const scopeProbe=arguments[0];const root=scopeProbe?document.querySelector('[data-navdiag-panel-probe="'+CSS.escape(scopeProbe)+'"]'):nav;if(!root)return [];
             const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,120),out=[];
-            for(const li of root.querySelectorAll('li')){
+            const lis=[...root.querySelectorAll('li')].filter(li=>{const nearest=li.parentElement?.closest('ul,ol,[role="group"],[role="menu"]');return scopeProbe?nearest===root:(!nearest||!nearest.parentElement?.closest('ul,ol,[role="group"],[role="menu"]'));});
+            for(const li of lis){
               // Some themes give the LI wrapper zero geometry while its visible trigger and flyout render normally.\n              // Gate on the actual trigger below, not the wrapper box.\n
               const panel=[...li.children].find(x=>x.matches('ul,ol,[role="group"],[role="menu"]'));
               if(!panel)continue;
@@ -350,13 +352,14 @@ async def run(args) -> dict:
               const href=trigger.getAttribute('href')||'';
               const explicit=trigger.hasAttribute('aria-expanded')||trigger.hasAttribute('aria-controls')||trigger.hasAttribute('aria-haspopup');
               const probe='navdiag-'+out.length+'-'+Math.round(trigger.getBoundingClientRect().x)+'-'+Math.round(trigger.getBoundingClientRect().y);
-              trigger.setAttribute('data-navdiag-probe',probe);
-              out.push({probe,label:text,relation:explicit?'explicit_submenu_control':'owned_nested_list',
-                panel_key:panel.id?'id:'+panel.id:'li:'+text,tag:trigger.tagName,href,
+              const panelProbe='navdiag-panel-'+Math.round(panel.getBoundingClientRect().x)+'-'+Math.round(panel.getBoundingClientRect().y)+'-'+out.length;
+              trigger.setAttribute('data-navdiag-probe',probe);panel.setAttribute('data-navdiag-panel-probe',panelProbe);
+              out.push({probe,panel_probe:panelProbe,label:text,relation:explicit?'explicit_submenu_control':'owned_nested_list',
+                panel_key:panelProbe,tag:trigger.tagName,href,
                 explicit_toggle:explicit,aria_expanded:trigger.getAttribute('aria-expanded')});
             }
             return out;
-          }""")
+          }""",scope_probe)
           for c in candidates:
             if tested>=args.max_candidates:return
             identity=(c["panel_key"],c["label"],depth)
@@ -384,11 +387,14 @@ async def run(args) -> dict:
               state.update(decision)
               if decision["status"]=="expanded":
                 shot=outdir/f"submenu_{depth}_{tested}_{re.sub(r'[^a-zA-Z0-9_-]+','_',c['label'])[:30] or 'submenu'}.png"
-                await page.screenshot(path=str(shot),full_page=False,animations="disabled")
-                ocr=ocr_menu_region(shot,pa["bounds"])
-                state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,ocr=ocr,
+                panel_locator=page.locator('[data-navdiag-panel-probe='+json.dumps(c["panel_probe"])+']')
+                await panel_locator.screenshot(path=str(shot),animations="disabled",timeout=2500)
+                panel_box=await panel_locator.bounding_box()
+                ocr=ocr_menu_region(shot,{"x":0,"y":0,"width":panel_box["width"],"height":panel_box["height"]}) if panel_box else {"status":"panel_bounds_unavailable","text":"","words":[],"mean_confidence":None}
+                state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,dom_expansion_verified=True,ocr=ocr,
+                  ocr_confidence_independent=ocr.get("mean_confidence"),
                   ocr_dom_comparison=compare_ocr_dom(ocr,pa["labels"]))
-                await inspect(depth+1,parent_path+[c["label"]])
+                await inspect(depth+1,parent_path+[c["label"]],c["panel_probe"])
             except Exception as exc:
               state.update(status="inconclusive",reason="interaction_error:"+type(exc).__name__)
             report["submenu_states"].append(state)
