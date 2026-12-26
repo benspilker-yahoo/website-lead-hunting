@@ -121,9 +121,13 @@ async def collect_intermediate_profiles(browser, url: str, public_guard, profile
             await page.wait_for_timeout(900)
             await page.evaluate("async () => { if(document.fonts) await document.fonts.ready; return true; }")
             result=await collect_phase1_layout_diagnostics(page,profile)
-            result["profile"]["emulation"]=(mobile_emulation_metadata(browser.version)
-                if profile["form_factor"]=="mobile" else {"device":"tablet_touch","viewport":{"width":width,"height":height},
-                  "mobile_form_factor":False,"touch_emulation":True,"device_scale_factor":1})
+            if profile["form_factor"]=="mobile":
+                emulation=mobile_emulation_metadata(browser.version)
+                emulation["viewport"]={"width":width,"height":height}
+            else:
+                emulation={"device":"tablet_touch","viewport":{"width":width,"height":height},
+                  "mobile_form_factor":False,"touch_emulation":True,"device_scale_factor":1}
+            result["profile"]["emulation"]=emulation
             results.append(result)
         except Exception as exc:
             results.append({"profile":{"name":profile["name"],"expected_viewport":profile["expected_viewport"]},
