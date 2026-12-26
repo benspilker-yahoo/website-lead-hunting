@@ -1,6 +1,6 @@
 import unittest
 from nested_navigation_diagnostic import (
-    compare_ocr_dom, classify_observation, reconcile_panel_evidence, validate_viewport, classify_main_menu_attempt, validate_panel_capture_stability,
+    compare_ocr_dom, classify_observation, reconcile_panel_evidence, validate_viewport, classify_main_menu_attempt, validate_panel_capture_stability, visible_capture_bounds,
 )
 
 class ViewportCompatibilityTests(unittest.TestCase):
@@ -108,6 +108,16 @@ class ScreenshotPanelReconciliationTests(unittest.TestCase):
                "bounds":{"x":120,"y":80,"width":180,"height":140}}
         result=validate_panel_capture_stability(panel,dict(panel,visible=False))
         self.assertFalse(result["stable"])
+
+    def test_capture_bounds_use_visible_intersection_of_offscreen_panel(self):
+        result=visible_capture_bounds({"x":184.5,"y":53,"width":300,"height":237},
+                                     {"x":0,"y":0,"width":390,"height":844})
+        self.assertEqual(result,{"x":184.5,"y":53.0,"width":205.5,"height":237.0})
+
+    def test_capture_bounds_reject_panel_outside_viewport(self):
+        result=visible_capture_bounds({"x":500,"y":53,"width":100,"height":100},
+                                     {"x":0,"y":0,"width":390,"height":844})
+        self.assertIsNone(result)
 
 
 class SubmenuEvidenceTests(unittest.TestCase):
