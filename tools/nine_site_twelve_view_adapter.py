@@ -988,6 +988,7 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
         navigation_audit["replicate_observations"] = [{
             "replicate_id": item.get("replicate_id"),
             "status": item.get("status"),
+            "main_menu_opened": bool(item.get("expanded_state") and item.get("menu_control")),
             "independent_capture": True,
             "capture_fingerprint": hashlib.sha256(json.dumps(
                 {"replicate_id":item.get("replicate_id"),
