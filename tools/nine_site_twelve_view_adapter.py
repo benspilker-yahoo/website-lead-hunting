@@ -990,8 +990,9 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
             "status": item.get("status"),
             "independent_capture": True,
             "capture_fingerprint": hashlib.sha256(json.dumps(
-                [{"file":shot.get("file"),"sha256":shot.get("sha256")}
-                 for shot in item.get("screenshots") or []],
+                {"replicate_id":item.get("replicate_id"),
+                 "screenshots":[{"file":shot.get("file"),"sha256":shot.get("sha256")}
+                                for shot in item.get("screenshots") or []]},
                 sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()
                 if item.get("screenshots") else None,
         } for item in navigation_replicates]
