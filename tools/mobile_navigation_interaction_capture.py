@@ -250,7 +250,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     const text=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
                     return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
                       s.display!=='none'&&s.visibility!=='hidden'&&/^(back|previous|return)(\\b|\\s)/i.test(text);
-                  }).map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'').trim()}))""")
+                  }).map(el=>({label:(el.getAttribute('aria-label')||el.title||el.innerText||'').trim()}))""")
                 if backs and result["back_behavior"].get("status")=="not_tested":
                     back=page.get_by_role("button",name=backs[0]["label"],exact=True)
                     try:
@@ -320,7 +320,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
         close_controls=await page.evaluate("""() => [...document.querySelectorAll(
           'button,[role="button"],a[role="button"]')].filter(el=>{
             const r=el.getBoundingClientRect(),st=getComputedStyle(el);
-            const label=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
+            const label=(el.getAttribute('aria-label')||el.title||el.innerText||'').trim();
             return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
               st.display!=='none'&&st.visibility!=='hidden'&&
               /^(close|dismiss|collapse)(\\b|\\s)/i.test(label);
