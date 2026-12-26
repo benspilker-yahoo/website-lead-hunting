@@ -248,13 +248,12 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                 state_before=await inventory()
                 state_before_url=state_before["url"]
                 state_before_links=state_before["visibleLinks"]
-                await locator.click(timeout=2500)
-                await page.wait_for_timeout(300)
-                expanded=await locator.get_attribute("aria-expanded")
+                aria_before=await locator.get_attribute("aria-expanded")
                 handle=await locator.element_handle()
-                panel_visible=False
-                if handle:
-                    panel_visible=await page.evaluate("""el=>{
+                async def controlled_panel_visible(element_handle):
+                    if not element_handle:
+                        return False
+                    return await page.evaluate("""el=>{
                       const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
                         el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||
                         (el.getAttribute('href')||'').replace(/^#/,'');
@@ -264,16 +263,24 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                       const st=getComputedStyle(target),r=target.getBoundingClientRect();
                       return !target.hidden&&st.display!=='none'&&st.visibility!=='hidden'&&
                         Number(st.opacity||1)>0&&r.width>0&&r.height>0;
-                    }""",handle)
+                    }""",element_handle)
+                panel_before=await controlled_panel_visible(handle)
+                await locator.click(timeout=2500)
+                await page.wait_for_timeout(300)
+                expanded=await locator.get_attribute("aria-expanded")
+                panel_visible=await controlled_panel_visible(handle)
                 after_click=await inventory()
-                links_changed=(after_click["url"]==state_before_url and
-                    set(after_click["visibleLinks"])!=set(state_before_links))
-                if expanded not in {"true","1"} and not panel_visible and not links_changed:
+                added_links=(after_click["url"]==state_before_url and
+                    bool(set(after_click["visibleLinks"])-set(state_before_links)))
+                aria_transition=(aria_before not in {"true","1"} and expanded in {"true","1"})
+                panel_transition=(not panel_before and panel_visible)
+                verified_expanded=bool(aria_transition or panel_transition or added_links)
+                if not verified_expanded:
                     result["submenu_states"].append({"label":item.get("label"),"depth":depth,
                         "parent_path":parent_labels,"status":"inconclusive",
-                        "reason":"Click completed but no expanded disclosure state was observable."})
-                    record_outcome("inconclusive","submenu_state_unverified",
-                        "A discovered disclosure did not expose a verifiable expanded state.")
+                        "reason":"Click did not produce positive expansion evidence; collapse, unchanged state, and link removal are not expansion."})
+                    record_outcome("inconclusive","submenu_expansion_not_verified",
+                        "No directional expansion transition was observed; automation outcome was not treated as a site defect.")
                     return
                 safe_label=re.sub(r"[^a-zA-Z0-9_-]+","_",item.get("label","")).strip("_")[:36] or "submenu"
                 filename=f"mobile_navigation_submenu_{depth}_{len(result['submenu_states'])+1}_{safe_label}.png"
@@ -353,8 +360,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                         await expand_branch(child,depth+1,parent_labels+[item.get("label","")])
                 # Restore the parent state after all descendants have been inspected.
                 current=await locator.get_attribute("aria-expanded")
-                if current in {"true","1"} or (item.get("probe_id") and
-                    (panel_visible or links_changed) and item.get("label")):
+                if current in {"true","1"} or verified_expanded:
                     await locator.click(timeout=2500); await page.wait_for_timeout(150)
             except Exception as exc:
                 result["submenu_states"].append({"label":item.get("label"),"depth":depth,
@@ -385,6 +391,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             const handler=typeof el.onclick==='function'||el.hasAttribute('onclick')||
               [...el.attributes].some(a=>/^on(click|pointerup|touchend)$/i.test(a.name));
             const label=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
+            if (/^(back|previous|return|close|dismiss|menu)(\\b|\\s)/i.test(label)) return false;
             const target=href.startsWith('#')?document.getElementById(href.slice(1)):null;
             const hiddenTarget=!!target&&(target.hidden||getComputedStyle(target).display==='none'||
               getComputedStyle(target).visibility==='hidden');
