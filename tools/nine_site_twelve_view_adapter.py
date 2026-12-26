@@ -22,6 +22,7 @@ from playwright.async_api import async_playwright
 
 from nim_text_evidence_adapter import build_text_evidence, compact_evidence_packet
 from mobile_emulation import mobile_context_options, mobile_emulation_metadata, mobile_viewport_geometry
+from phase1_capture_diagnostics import collect_phase1_layout_diagnostics, collect_intermediate_profiles
 
 VIEWS = (
     "desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
@@ -841,6 +842,15 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
         embedded_layout["retry_layout_stability"] = retry_stability
         embedded_layout = await wait_for_embedded_layout(page, viewport_name)
         embedded_layout["initial_wait_status"] = "not_present_timeout"
+    # Phase 1 baseline measurements are collected on this exact page/context
+    # that produces the scored screenshots, after the page has settled.
+    phase1_profile = {
+        "name": "baseline_desktop_1440" if viewport_name == "desktop" else "baseline_mobile_390",
+        "form_factor": "desktop" if viewport_name == "desktop" else "mobile",
+        "expected_viewport": dict(dimensions),
+    }
+    phase1_measurements = await collect_phase1_layout_diagnostics(page, phase1_profile)
+    phase1_measurements["profile"]["emulation"] = expected_emulation
     bootstrap_sri = await audit_bootstrap_sri(page)
     metrics = await page.evaluate("""() => ({
       url: location.href, title: document.title,
@@ -855,6 +865,7 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
           documentY: Math.round(rect.y + scrollY)};
       })
     })""")
+    metrics["phase1_layout_diagnostics"] = phase1_measurements
     metrics["layout_stability"] = layout_stability
     metrics["embedded_layout_readiness"] = embedded_layout
     metrics["viewport_geometry"] = viewport_geometry
@@ -980,6 +991,12 @@ async def capture_site(url: str, output: Path) -> dict:
         try:
             desktop = await capture_viewport(browser, url, "desktop", output)
             mobile = await capture_viewport(browser, url, "mobile", output)
+            intermediate = await collect_intermediate_profiles(browser, mobile["metrics"]["url"],
+                guard_public_requests, [
+                    {"name":"mobile_narrow_360","form_factor":"mobile","expected_viewport":{"width":360,"height":800}},
+                    {"name":"mobile_wide_430","form_factor":"mobile","expected_viewport":{"width":430,"height":932}},
+                    {"name":"tablet_touch_768","form_factor":"tablet","expected_viewport":{"width":768,"height":1024}},
+                ])
             desktop["metrics"]["bootstrap_interaction_audit"] = await audit_bootstrap_interaction(
                 browser, url, "desktop"
             )
@@ -1001,11 +1018,34 @@ async def capture_site(url: str, output: Path) -> dict:
     inventory = {item["view"] for item in captures}
     if inventory != set(VIEWS):
         raise RuntimeError(f"Capture inventory mismatch: {sorted(inventory)}")
-    return {
+    capture_fingerprint = hashlib.sha256(json.dumps(
+        [{"file":item["file"],"sha256":item.get("sha256")} for item in captures],
+        sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()
+    phase1_profiles = [
+        desktop["metrics"]["phase1_layout_diagnostics"],
+        mobile["metrics"]["phase1_layout_diagnostics"],
+        *intermediate,
+    ]
+    phase1 = {
+        "schema_version":"phase1-layout-diagnostics-v1",
+        "capture_fingerprint":capture_fingerprint,
+        "captured_at":datetime.now(timezone.utc).isoformat(),
+        "diagnostic_only":True,"scoring_eligibility":"diagnostic_only",
+        "independent_verification":"pending",
+        "status":"observed" if all(x.get("measurement_status")=="observed" for x in phase1_profiles) else "partial",
+        "profiles":phase1_profiles,
+        "capture_binding":"Baseline desktop/mobile measurements were collected on the same Playwright pages and contexts used for scored screenshots; additional responsive widths were collected in the same browser process and capture run.",
+        "scoring_boundary":"Excluded from provider prompts and all scoring/aggregation inputs.",
+    }
+    (output / "phase1-layout-diagnostics.json").write_text(
+        json.dumps(phase1,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+    manifest = {
         "schema_version": SCHEMA_VERSION,
         "captured_at": datetime.now(timezone.utc).isoformat(),
         "requested_url": url,
         "final_url": mobile["metrics"]["url"],
+        "capture_fingerprint":capture_fingerprint,
+        "phase1_layout_diagnostics":phase1,
         "desktop": desktop, "mobile": mobile,
         "capture_profiles": {"desktop": desktop["emulation_profile"],
                              "mobile": mobile["emulation_profile"]},
@@ -1013,6 +1053,9 @@ async def capture_site(url: str, output: Path) -> dict:
                               "mobile": mobile["metrics"]["viewport_geometry"]},
         "views": captures,
     }
+    (output / "capture-manifest.json").write_text(
+        json.dumps(manifest,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+    return manifest
 
 
 def main() -> int:
