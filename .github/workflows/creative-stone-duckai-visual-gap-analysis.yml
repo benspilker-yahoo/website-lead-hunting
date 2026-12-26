@@ -65,48 +65,28 @@ jobs:
             --source-run-id "$SOURCE_RUN_ID" \
             --source-artifact-name "$SOURCE_ARTIFACT_NAME"
 
-      - name: Send all 16 screenshots to Duck.ai and capture transport evidence
+      - name: Review four isolated screenshot groups in four Duck.ai conversations
         id: duckai
         shell: bash
         run: |
-          mapfile -t images < <(find "$OUTPUT_DIR/images" -maxdepth 1 -type f -name '*.jpg' | sort)
-          if [[ "${#images[@]}" -ne 16 ]]; then
-            echo "Expected 16 desktop/mobile viewport and full-page screenshots; found ${#images[@]}." >&2
-            exit 1
-          fi
-          image_args=()
-          for image in "${images[@]}"; do image_args+=(--image-file "$image"); done
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          root=Path("$OUTPUT_DIR")
+          files=sorted((root/"images").glob("*.jpg"))
+          if len(files)!=16:
+              raise SystemExit(f"Expected 16 screenshots, found {len(files)}")
+          PY
           mkdir -p "$OUTPUT_DIR/duckai"
-          if xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
-            python tools/duckai_file_playwright_anonymous_ci.py \
-              --stage-name "creative_stone_visual_gap_analysis_20261225" \
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+            python tools/run_duckai_four_conversations.py \
+              --output-dir "$OUTPUT_DIR" \
+              --runner tools/duckai_file_playwright_anonymous_ci.py \
               --input-file "$OUTPUT_DIR/prompt.txt" \
               --instructions-file "$OUTPUT_DIR/instructions.txt" \
               --context-file "$OUTPUT_DIR/candidate-context.json" \
-              --output-file "$OUTPUT_DIR/response.md" \
-              --metadata-output-file "$OUTPUT_DIR/metadata.json" \
-              --success-screenshot "$OUTPUT_DIR/duckai/duckai-response.png" \
-              --error-screenshot "$OUTPUT_DIR/duckai/duckai-error.png" \
-              --network-log \
-              --network-log-file "$OUTPUT_DIR/duckai/network.log" \
-              --user-data-dir "tmp/creative-stone-duckai-gap-analysis-profile" \
-              --no-response-followup \
-              --wait-seconds 180 \
-              --timeout-ms 240000 \
-              --post-response-wait-seconds 3 \
-              --response-settle-seconds 3 \
-              --max-settle-wait-seconds 45 \
-              --chunks 3 \
-              --chunk-mode rubric_then_evidence \
-              "${image_args[@]}" \
-              > "$OUTPUT_DIR/duckai/runner.log" 2>&1; then
-            rc=0
-          else
-            rc=$?
-          fi
-          echo "runner_exit_code=$rc" >> "$GITHUB_OUTPUT"
-          echo "Duck.ai runner exit code: $rc"
-          exit "$rc"
+              --source-run-id "$SOURCE_RUN_ID" \
+              > "$OUTPUT_DIR/duckai/runner.log" 2>&1
 
       - name: Build separate evaluator record and compare findings
         if: always()
