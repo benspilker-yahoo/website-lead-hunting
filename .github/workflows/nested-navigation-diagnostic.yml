@@ -1,0 +1,64 @@
+name: Nested navigation diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Public website URL to inspect
+        required: true
+        type: string
+      max_candidates:
+        description: Maximum submenu candidates to test
+        required: true
+        default: "12"
+        type: choice
+        options: ["4","8","12","16"]
+      max_depth:
+        description: Maximum nested depth
+        required: true
+        default: "4"
+        type: choice
+        options: ["2","3","4","5"]
+permissions:
+  contents: read
+concurrency:
+  group: nested-navigation-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+      options: --user root
+    steps:
+      - name: Checkout Yahoo test branch
+        uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+      - name: Install OCR runtime
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends tesseract-ocr
+          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract
+      - name: Compile diagnostic and verify imports
+        run: |
+          python -m py_compile tools/mobile_navigation_interaction_capture.py tools/nested_navigation_diagnostic.py
+      - name: Run isolated nested-navigation diagnostic
+        env:
+          TARGET_URL: ${{ inputs.url }}
+          MAX_CANDIDATES: ${{ inputs.max_candidates }}
+          MAX_DEPTH: ${{ inputs.max_depth }}
+        run: |
+          python tools/nested_navigation_diagnostic.py \
+            --url "$TARGET_URL" \
+            --max-candidates "$MAX_CANDIDATES" \
+            --max-depth "$MAX_DEPTH" \
+            --output-dir nested-navigation-artifacts
+      - name: Upload focused evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nested-navigation-diagnostic-${{ github.run_id }}
+          path: nested-navigation-artifacts/
+          if-no-files-found: warn
+          retention-days: 14
