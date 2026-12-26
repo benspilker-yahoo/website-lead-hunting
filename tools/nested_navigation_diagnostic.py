@@ -147,7 +147,7 @@ async def run(args) -> dict:
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
       "main_menu":{"status":"not_attempted","candidate_inventory":[],"attempts":[]},"limits":[
-      "The diagnostic stops if the actual browser viewport is not 390 x 844.",
+      "The diagnostic verifies a 390 x 844 responsive layout viewport; if the site lacks a viewport meta tag, it records that fact and injects one only in the isolated browser.",
       "Main-menu activation must be verified before submenu discovery begins.",
       "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",
       "OCR is cropped to the verified navigation panel; repeated panel observations are deduplicated."]}
@@ -155,15 +155,50 @@ async def run(args) -> dict:
       browser=await p.chromium.launch()
       context=await browser.new_context(viewport=EXPECTED_VIEWPORT,device_scale_factor=1,is_mobile=True,has_touch=True)
       page=await context.new_page()
+      # Capture the page's native viewport state before any diagnostic-only
+      # normalization. A missing meta viewport causes mobile Chromium to use a
+      # wide layout viewport and scale it to the device screen.
+      await page.add_init_script("""() => {
+        const existing=document.querySelector('meta[name="viewport"]');
+        window.__navdiagViewportMetaOriginal={
+          present:!!existing,content:existing?.getAttribute('content')||null,
+          layout:{width:innerWidth,height:innerHeight},
+          visual:window.visualViewport?{width:window.visualViewport.width,height:window.visualViewport.height,scale:window.visualViewport.scale}:null
+        };
+        window.__navdiagViewportMetaInjected=false;
+        const ensure=()=>{
+          if(!document.head)return false;
+          if(!document.querySelector('meta[name="viewport"]')){
+            const meta=document.createElement('meta');meta.name='viewport';
+            meta.content='width=device-width, initial-scale=1';
+            document.head.appendChild(meta);window.__navdiagViewportMetaInjected=true;
+          }
+          return true;
+        };
+        if(!ensure()){
+          const observer=new MutationObserver(()=>{if(ensure())observer.disconnect();});
+          observer.observe(document,{childList:true,subtree:true});
+        }
+      }""")
       try:
         await page.set_viewport_size(EXPECTED_VIEWPORT)
         await page.goto(args.url,wait_until="domcontentloaded",timeout=args.navigation_timeout*1000)
         await page.set_viewport_size(EXPECTED_VIEWPORT)
+        await page.wait_for_function("() => !!document.querySelector('meta[name=viewport]')",timeout=3000)
         await page.wait_for_timeout(700)
         configured=page.viewport_size
-        actual=await page.evaluate("() => ({width:innerWidth,height:innerHeight})")
+        metrics=await page.evaluate("""() => ({
+          layout:{width:innerWidth,height:innerHeight},
+          visual:window.visualViewport?{width:Math.round(window.visualViewport.width),height:Math.round(window.visualViewport.height),scale:window.visualViewport.scale}:null,
+          original:window.__navdiagViewportMetaOriginal||null,
+          meta:{present:!!document.querySelector('meta[name="viewport"]'),
+            content:document.querySelector('meta[name="viewport"]')?.getAttribute('content')||null,
+            injected_for_diagnostic:!!window.__navdiagViewportMetaInjected}
+        })""")
+        actual=metrics["layout"]
         report["viewport"]={"expected":EXPECTED_VIEWPORT,"configured":configured,"actual":actual,
-                            "verification":validate_viewport(actual)}
+          "device_visual_viewport":metrics["visual"],"native_before_normalization":metrics["original"],
+          "viewport_meta":metrics["meta"],"verification":validate_viewport(actual)}
         if not report["viewport"]["verification"]["matches"]:
           report["status"]="viewport_mismatch";return report
         await page.evaluate("() => window.scrollTo({top:0,left:0,behavior:'instant'})")
