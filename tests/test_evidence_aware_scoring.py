@@ -139,7 +139,8 @@ class EvidenceAwareScoringTests(unittest.TestCase):
             "replicate": 1, "factors": self.factors(),
             "cue_answers": {"no_hero_image": "no", "hero_business_relevance_mismatch": "no",
                 "hero_composition_fragmented": "no", "hero_embedded_text_dominant": "no",
-                "hero_promo_overlay": "no", "dated_nav_buttons": "no", "image_text_obstruction": "no"},
+                "hero_promo_overlay": "no", "dated_nav_buttons": "no", "image_text_obstruction": "no",
+                "generic_stock_photo": "not_visible"},
             "cue_evidence": {"hero_business_relevance_mismatch":
                 f'Desktop caption: "{desktop_caption}"; Mobile caption: "{mobile_caption}".'},
         }
@@ -168,6 +169,92 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(hero["evidence_gate"]["status"], "passed")
         self.assertEqual(hero["evidence_gate"]["basis"],
                          "current_run_desktop_mobile_caption_ocr_dom_context")
+
+    def test_clean_hero_bridge_promotes_uncertain_factor_when_required_cues_pass(self):
+        # NIM may abstain on the aggregate factor even though the deterministic
+        # current-run evidence and every observable cue are complete.
+        desktop_caption = "a stone patio and pool"
+        mobile_caption = "an outdoor stone patio and pool"
+        replicate = {
+            "replicate": 1, "factors": self.factors(),
+            "cue_answers": {
+                "no_hero_image": "no", "hero_business_relevance_mismatch": "no",
+                "hero_composition_fragmented": "no", "hero_embedded_text_dominant": "no",
+                "hero_promo_overlay": "no", "dated_nav_buttons": "no",
+                "image_text_obstruction": "no", "generic_stock_photo": "not_visible",
+            },
+            "cue_evidence": {"hero_business_relevance_mismatch":
+                f'Desktop caption: "{desktop_caption}"; Mobile caption: "{mobile_caption}".'},
+        }
+        replicate["factors"]["hero_imagery"] = {
+            "state": "uncertain", "severity": None, "evidence": "NIM abstained."
+        }
+        signals = {
+            "hero_visual_evidence": {"status": "captioned", "images": [
+                {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": desktop_caption, "status": "complete"}]},
+                {"viewport": "mobile", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": mobile_caption, "status": "complete"}]},
+            ]},
+            "image_evidence_review": {"hero_imagery": {"by_viewport": {
+                "desktop": {"status": "observed", "ocr_status": "complete",
+                            "rendered_area_percent_of_viewport": 70,
+                            "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                           "matched_context_terms": ["stone"]}},
+                "mobile": {"status": "observed", "ocr_status": "complete",
+                           "rendered_area_percent_of_viewport": 30,
+                           "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                          "matched_context_terms": ["outdoor", "stone"]}},
+            }}},
+        }
+        apply_evidence_gates([replicate], signals)
+        hero = replicate["factors"]["hero_imagery"]
+        self.assertEqual(hero["state"], "assessed")
+        self.assertEqual(hero["severity"], "none")
+        self.assertEqual(hero["evidence_gate"]["status"], "passed")
+        self.assertEqual(hero["evidence_gate"]["basis"],
+                         "current_run_desktop_mobile_caption_ocr_dom_context")
+        self.assertEqual(replicate["cue_answers"]["generic_stock_photo"], "not_visible")
+
+    def test_hero_bridge_preserves_abstention_for_unresolved_observable_cue(self):
+        desktop_caption = "a stone patio and pool"
+        mobile_caption = "an outdoor stone patio and pool"
+        replicate = {
+            "replicate": 1, "factors": self.factors(),
+            "cue_answers": {
+                "no_hero_image": "no", "hero_business_relevance_mismatch": "no",
+                "hero_composition_fragmented": "not_visible", "hero_embedded_text_dominant": "no",
+                "hero_promo_overlay": "no", "dated_nav_buttons": "no",
+                "image_text_obstruction": "no",
+            },
+            "cue_evidence": {"hero_business_relevance_mismatch":
+                f'Desktop caption: "{desktop_caption}"; Mobile caption: "{mobile_caption}".'},
+        }
+        replicate["factors"]["hero_imagery"] = {"state": "uncertain", "severity": None}
+        signals = {
+            "hero_visual_evidence": {"status": "captioned", "images": [
+                {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": desktop_caption, "status": "complete"}]},
+                {"viewport": "mobile", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": mobile_caption, "status": "complete"}]},
+            ]},
+            "image_evidence_review": {"hero_imagery": {"by_viewport": {
+                "desktop": {"status": "observed", "ocr_status": "complete",
+                            "rendered_area_percent_of_viewport": 70,
+                            "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                           "matched_context_terms": ["stone"]}},
+                "mobile": {"status": "observed", "ocr_status": "complete",
+                           "rendered_area_percent_of_viewport": 30,
+                           "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                          "matched_context_terms": ["stone"]}},
+            }}},
+        }
+        apply_evidence_gates([replicate], signals)
+        hero = replicate["factors"]["hero_imagery"]
+        self.assertEqual(hero["state"], "uncertain")
+        self.assertEqual(hero["evidence_gate"]["status"], "blocked")
+        self.assertEqual(hero["evidence_gate"]["reason"],
+                         "hero_imagery_current_run_evidence_incomplete")
 
     def test_clean_hero_stays_uncertain_when_mobile_evidence_is_missing(self):
         replicate = {
