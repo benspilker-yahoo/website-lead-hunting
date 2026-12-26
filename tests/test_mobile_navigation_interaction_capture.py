@@ -52,6 +52,10 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["submenu_states"][0]["status"], "expanded")
             self.assertEqual(result["submenu_states"][1]["label"], "Hardscape")
             self.assertEqual(result["navigation_depth"], 2)
+            self.assertIn("touch_target_geometry", result["menu_control"])
+            target_geometry=result["submenu_states"][0]["touch_target_geometry"]
+            self.assertGreater(target_geometry["physical_screen_bounds"]["width"],0)
+            self.assertIn("hit_test_grid",target_geometry)
             self.assertEqual(result["close_behavior"]["status"], "dismissed")
             self.assertEqual(result["close_behavior"]["method"], "explicit_control")
             self.assertTrue(result["diagnostic_only"])
