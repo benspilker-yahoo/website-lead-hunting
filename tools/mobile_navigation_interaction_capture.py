@@ -179,9 +179,9 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             if identity in seen: return
             seen.add(identity)
             if item.get("id"):
-                locator=page.locator('[id="'+item["id"].replace('"','\\"')+'"]')
+                locator=page.locator("[id="+json.dumps(item["id"])+"]")
             elif item.get("controls"):
-                locator=page.locator('[aria-controls="'+item["controls"].replace('"','\\"')+'"]')
+                locator=page.locator("[aria-controls="+json.dumps(item["controls"])+"]")
             elif item.get("label"):
                 locator=page.get_by_role("button",name=item["label"],exact=True)
             else:
