@@ -180,7 +180,7 @@ async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
     report={"schema_version":"nested-navigation-diagnostic-v6","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
-      "url":args.url,"submenu_states":[],"candidate_inventory":[],"status":"inconclusive",
+      "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
       "main_menu":{"status":"not_attempted","candidate_inventory":[],"attempts":[]},"limits":[
       "Page layout dimensions are recorded, never used as a pass/fail gate. Device visual viewport and page layout viewport are reported separately.",
@@ -404,7 +404,7 @@ async def run(args) -> dict:
         rejected=sum(x.get("status")=="rejected_navigation" for x in report["submenu_states"])
         report["summary"]={"candidates_tested":tested,"expanded_panels":expanded,"inconclusive_candidates":uncertain,
           "ordinary_navigation_rejected":rejected,"duplicate_panel_observations":sum(x.get("status")=="duplicate_panel_observation" for x in report["submenu_states"]),
-          "ocr_states":sum(bool(x.get("ocr")) for x in report["submenu_states"])}
+          "ocr_states":sum(bool(x.get("ocr")) for x in report["submenu_states"]),"mobile_menu_verified":report["mobile_interaction_evidence"]["mobile_menu_verified"],"dom_expansions_verified":sum(bool(x.get("dom_expansion_verified")) for x in report["submenu_states"])}
         report["status"]="completed" if expanded and not uncertain else "partial" if expanded or uncertain or rejected else "no_submenu_verified"
         return report
       finally:await context.close();await browser.close()
