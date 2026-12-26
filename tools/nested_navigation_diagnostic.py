@@ -100,7 +100,10 @@ async def discover_main_menu_candidates(page) -> list[dict]:
         const svg=e.tagName==='SVG'||!!e.querySelector('svg'),handler=typeof e.onclick==='function'||e.hasAttribute('onclick');
         const pointer=getComputedStyle(e).cursor==='pointer';
         const r=e.getBoundingClientRect(),compact=r.width<=100&&r.height<=100;
-        let score=explicit?100:semantic?85:handler?65:(svg&&pointer&&compact)?55:0;
+        // Generic desktop links and hover affordances cannot stand in for a mobile menu.
+        const mobileToggle=explicit||(semantic&&compact&&(e.hasAttribute('aria-expanded')||e.hasAttribute('aria-controls')||e.hasAttribute('aria-haspopup')));
+        if(!mobileToggle)continue;
+        let score=explicit?100:90;
         if(!score)continue;
         const probe='mainmenu-'+out.length+'-'+Math.round(r.x)+'-'+Math.round(r.y);e.setAttribute('data-mainmenu-probe',probe);
         out.push({probe,label:text||'[icon control]',tag:e.tagName,score,signals:{explicit,semantic,svg,handler,pointer},
@@ -257,7 +260,9 @@ async def run(args) -> dict:
       "Page layout dimensions are recorded, never used as a pass/fail gate. Device visual viewport and page layout viewport are reported separately.",
       "Navigation visibility is evaluated against the actual visual viewport, not assumptions about document or layout dimensions.",
       "The site's original viewport declaration is recorded, then normalized only in the isolated browser when necessary.",
-      "Main-menu activation must be verified before submenu discovery begins.",
+      "A genuine responsive mobile-menu toggle must be discovered; desktop horizontal navigation is never an acceptable fallback.",
+      "The mobile menu must open through a touch tap with observable expansion evidence before submenu discovery begins.",
+      "Desktop dropdowns are supporting evidence only and cannot establish mobile navigation behavior.",
       "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",
       "After the parent menu is verified, nested list triggers are hovered in place; ordinary anchor destinations are never clicked.",
       "OCR is cropped to the verified navigation panel; repeated panel observations are deduplicated."]}
@@ -321,13 +326,17 @@ async def run(args) -> dict:
         before=await page_snapshot(page)
         await page.screenshot(path=str(outdir/"mobile_navigation_collapsed.png"),full_page=False,animations="disabled")
         candidates=await discover_main_menu_candidates(page)
+        report["responsive_mobile_layout"]={"status":"mobile_menu_toggle_found" if candidates else "not_verified",
+          "device_viewport":device_viewport,"layout_viewport":actual,
+          "desktop_horizontal_navigation_is_not_a_fallback":True,"candidate_count":len(candidates)}
         report["main_menu"]["candidate_inventory"]=[{k:v for k,v in c.items() if k!="probe"} for c in candidates]
         for c in candidates:
           locator=page.locator('[data-mainmenu-probe='+json.dumps(c["probe"])+']')
           if await locator.count()!=1:continue
-          attempt={"label":c["label"],"tag":c["tag"],"score":c["score"],"signals":c["signals"]}
+          attempt={"label":c["label"],"tag":c["tag"],"score":c["score"],"signals":c["signals"],
+            "activation_method":"touch_tap","responsive_mobile_toggle_candidate":True}
           try:
-            await locator.click(timeout=2200);await page.wait_for_timeout(350)
+            await locator.tap(timeout=2200);await page.wait_for_timeout(450)
             after=await page_snapshot(page)
             aria=await locator.get_attribute("aria-expanded")
             panel=await controlled_panel_visible(page,c)
@@ -335,7 +344,9 @@ async def run(args) -> dict:
             attempt.update(decision);report["main_menu"]["attempts"].append(attempt)
             if decision["status"]=="opened":
               report["main_menu"].update({"status":"verified_open","selected_control":attempt,
-                "expanded_labels":after["visible_links"],"navigation_root":after["root"]})
+                "activation_method":"touch_tap","expanded_labels":after["visible_links"],"navigation_root":after["root"]})
+              report["responsive_mobile_layout"]["status"]="verified_mobile_menu_open"
+              report["mobile_interaction_evidence"]["main_menu_touch_activation"]="verified"
               break
             # Only retry another candidate when the URL is unchanged and the page still resembles baseline.
             if after["url"]!=before["url"]:
@@ -343,61 +354,11 @@ async def run(args) -> dict:
           except Exception as exc:
             attempt.update({"status":"inconclusive","reason":"click_error:"+type(exc).__name__})
             report["main_menu"]["attempts"].append(attempt)
-        # Fallback for sites that keep their primary navigation visible in a
-        # horizontal row at narrow widths. Do not mistake clipping/overflow
-        # for a missing mobile menu: probe real top-level submenu affordances.
-        if report["main_menu"]["status"]!="verified_open":
-          horizontal=await discover_horizontal_navigation_candidates(page)
-          report["main_menu"]["horizontal_navigation"]={k:v for k,v in horizontal.items() if k!="items"}
-          report["main_menu"]["horizontal_navigation"]["candidate_inventory"]=horizontal.get("items",[])
-          for item in horizontal.get("items",[]):
-            locator=page.locator('[data-horizontal-nav-probe='+json.dumps(item["probe"])+']')
-            if await locator.count()!=1:continue
-            before_item=await page_snapshot(page)
-            attempt={"pattern":"visible_horizontal_navigation","label":item["label"],
-              "tag":item["tag"],"has_child_panel":item["has_child_panel"],
-              "horizontally_overflowing":horizontal.get("horizontally_overflowing",False)}
-            try:
-              await locator.hover(timeout=1800);await page.wait_for_timeout(300)
-              after_item=await page_snapshot(page)
-              aria=await locator.get_attribute("aria-expanded")
-              panel=await controlled_panel_visible(page,{"controls":item.get("controls","")})
-              decision=classify_main_menu_attempt(before_item["url"],after_item["url"],
-                before_item["visible_links"],after_item["visible_links"],aria,panel)
-              attempt.update(decision)
-              if decision["status"]=="opened":
-                report["main_menu"]["status"]="verified_open"
-                report["main_menu"]["selected_control"]=attempt
-                report["main_menu"]["navigation_root"]=after_item["root"]
-                report["main_menu"]["expanded_labels"]=after_item["visible_links"]
-                break
-              # Touch-oriented fallback: click only non-navigating controls or
-              # fragment links, and still require observable expansion evidence.
-              href=await locator.get_attribute("href")
-              if item["tag"]!="A" or (href or "").startswith("#"):
-                await locator.click(timeout=1800);await page.wait_for_timeout(300)
-                after_click=await page_snapshot(page)
-                aria=await locator.get_attribute("aria-expanded")
-                panel=await controlled_panel_visible(page,{"controls":item.get("controls","")})
-                decision=classify_main_menu_attempt(before_item["url"],after_click["url"],
-                  before_item["visible_links"],after_click["visible_links"],aria,panel)
-                attempt.update(decision)
-                if decision["status"]=="opened":
-                  report["main_menu"]["status"]="verified_open"
-                  report["main_menu"]["selected_control"]=attempt
-                  report["main_menu"]["navigation_root"]=after_click["root"]
-                  report["main_menu"]["expanded_labels"]=after_click["visible_links"]
-                  break
-                if after_click["url"]!=before_item["url"]:
-                  attempt["status"]="rejected_navigation"
-              report["main_menu"]["attempts"].append(attempt)
-              if attempt.get("status")=="rejected_navigation":
-                break
-            except Exception as exc:
-              attempt.update({"status":"inconclusive","reason":"interaction_error:"+type(exc).__name__})
-              report["main_menu"]["attempts"].append(attempt)
+        # Desktop-style horizontal navigation is deliberately not accepted
+        # as a substitute for responsive mobile-menu activation.
         if report["main_menu"]["status"]!="verified_open":
           report["main_menu"]["status"]="not_verified";report["status"]="main_menu_not_verified";return report
+        report["mobile_interaction_evidence"]["mobile_menu_verified"]=True
         await page.screenshot(path=str(outdir/"mobile_navigation_expanded.png"),full_page=False,animations="disabled")
         opened=await page_snapshot(page)
         if not opened["root"]:
