@@ -28,13 +28,17 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
         <nav id="mobile-menu" hidden>
           <a href="#home">Home</a>
           <button id="services-toggle" aria-controls="services-menu" aria-expanded="false">Services</button>
-          <div id="services-menu" hidden><a href="#pavers">Pavers</a><a href="#walls">Walls</a></div>
+          <div id="services-menu" hidden><a href="#pavers">Pavers</a><button id="hardscape-toggle" aria-controls="hardscape-menu" aria-expanded="false">Hardscape</button><div id="hardscape-menu" hidden><a href="#retaining">Retaining walls</a></div></div>
+          <button id="close-menu" aria-label="Close menu">Close</button>
         </nav>
         <script>
           const menu=document.querySelector('#mobile-menu'), toggle=document.querySelector('#menu-toggle');
           toggle.addEventListener('click',()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden));});
           const services=document.querySelector('#services-menu'), st=document.querySelector('#services-toggle');
           st.addEventListener('click',()=>{services.hidden=!services.hidden;st.setAttribute('aria-expanded',String(!services.hidden));});
+          const hardscape=document.querySelector('#hardscape-menu'), ht=document.querySelector('#hardscape-toggle');
+          ht.addEventListener('click',()=>{hardscape.hidden=!hardscape.hidden;ht.setAttribute('aria-expanded',String(!hardscape.hidden));});
+          document.querySelector('#close-menu').addEventListener('click',()=>{menu.hidden=true;toggle.setAttribute('aria-expanded','false');});
           document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.hidden=true;toggle.setAttribute('aria-expanded','false');}});
         </script>
         """)
@@ -46,8 +50,10 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any(name.startswith("mobile_navigation_submenu_") for name in names))
             self.assertEqual(result["submenu_states"][0]["label"], "Services")
             self.assertEqual(result["submenu_states"][0]["status"], "expanded")
-            self.assertEqual(result["navigation_depth"], 1)
+            self.assertEqual(result["submenu_states"][1]["label"], "Hardscape")
+            self.assertEqual(result["navigation_depth"], 2)
             self.assertEqual(result["close_behavior"]["status"], "dismissed")
+            self.assertEqual(result["close_behavior"]["method"], "explicit_control")
             self.assertTrue(result["diagnostic_only"])
             self.assertFalse(result["provider_prompt_inclusion"])
             self.assertFalse(result["score_aggregation_inclusion"])
