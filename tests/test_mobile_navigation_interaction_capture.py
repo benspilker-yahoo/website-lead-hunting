@@ -174,7 +174,7 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
           aria-expanded="false">☰</button></header>
         <nav id="mobile-menu" hidden>
           <a id="legacy-services" href="#services-panel"
-             onclick="document.querySelector('#services-panel').hidden = !document.querySelector('#services-panel').hidden">Services</a>
+             onclick="event.preventDefault(); document.querySelector('#services-panel').hidden = !document.querySelector('#services-panel').hidden">Services</a>
           <div id="services-panel" hidden><a href="#pavers">Pavers</a></div>
         </nav>
         <script>
