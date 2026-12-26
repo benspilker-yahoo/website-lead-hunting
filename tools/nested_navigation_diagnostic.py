@@ -226,7 +226,11 @@ async def controlled_panel_visible(page, candidate: dict) -> bool:
     return await page.evaluate("""raw=>{
       const id=raw.replace(/^#/,'').replace(/^.*#/,''),el=document.getElementById(id);
       if(!el)return false;const r=el.getBoundingClientRect(),s=getComputedStyle(el);
-      return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!el.hidden;
+      const hasMenuContent=!!el.querySelector('a[href],[role="menuitem"],[role="navigation"],[role="menu"],button');
+      const menuLike=el.matches('nav,[role="navigation"],[role="menu"],[role="dialog"]')||
+        /menu|navigation|drawer|offcanvas/i.test([el.id,el.className||'',el.getAttribute('aria-label')||''].join(' '));
+      return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&
+        Number(s.opacity||1)>0&&!el.hidden&&hasMenuContent&&menuLike;
     }""",raw)
 
 async def panel_snapshot(page, probe: str, expected_panel_probe: str | None = None) -> dict:
