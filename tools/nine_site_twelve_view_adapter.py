@@ -867,8 +867,6 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
       })
     })""")
     metrics["phase1_layout_diagnostics"] = phase1_measurements
-    if viewport_name == "mobile":
-        metrics["mobile_navigation_interaction"] = await capture_mobile_navigation_interaction(page, output / "mobile-navigation")
     metrics["layout_stability"] = layout_stability
     metrics["embedded_layout_readiness"] = embedded_layout
     metrics["viewport_geometry"] = viewport_geometry
@@ -942,6 +940,12 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
         note: 'Mutation/ResizeObserver diagnostic. Records are bounded and may include unrelated dynamic content; correlate timestamps and element geometry with the first height transition.'};
     }""")
     metrics["layout_dom_audit"]["installation_verification"] = observer_installation
+    # Run interaction-only menu probing after all scored viewport screenshots are saved.
+    # A menu that resists Escape can therefore never contaminate baseline scored views.
+    if viewport_name == "mobile":
+        metrics["mobile_navigation_interaction"] = await capture_mobile_navigation_interaction(
+            page, output / "mobile-navigation"
+        )
     metrics["desktop_height_drift"] = {
         "initial_height_px": int(metrics["scrollHeight"]),
         "prewarm_height_px": int((layout_stability.get("height_samples") or [{}])[-1].get("after_scroll_px") or metrics["scrollHeight"]),
