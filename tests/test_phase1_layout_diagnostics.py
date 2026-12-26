@@ -14,14 +14,18 @@ from mobile_emulation import mobile_user_agent
 from playwright.sync_api import sync_playwright
 
 
-def _measure(browser, html, width=390, height=844, *, mobile=True, profile_name="fixture"):
+def _measure(browser, html, width=390, height=844, *, mobile=True, profile_name="fixture",
+             form_factor=None, has_touch=None):
+    form_factor = form_factor or ("mobile" if mobile else "desktop")
+    touch_enabled = mobile if has_touch is None else has_touch
     options = {
         "viewport": {"width": width, "height": height},
         "is_mobile": mobile,
-        "has_touch": mobile,
+        "has_touch": touch_enabled,
     }
-    if mobile:
+    if mobile or form_factor == "tablet":
         options["screen"] = {"width": width, "height": height}
+    if mobile:
         options["user_agent"] = mobile_user_agent(browser.version)
     context = browser.new_context(**options)
     page = context.new_page()
@@ -33,9 +37,9 @@ def _measure(browser, html, width=390, height=844, *, mobile=True, profile_name=
     page.set_content(f"<!doctype html><html><head>{viewport_meta}</head><body>{html}</body></html>")
     result = _phase1_layout_measurements(page, {
         "name": profile_name,
-        "form_factor": "mobile" if mobile else "desktop",
+        "form_factor": form_factor,
         "expected_viewport": {"width": width, "height": height},
-        "has_touch": mobile,
+        "has_touch": touch_enabled,
     })
     return context, page, result
 
@@ -70,6 +74,31 @@ def test_phase1_breakpoint_negative_fluid_layout_has_no_overflow():
         assert result["measurement_status"] == "observed"
         assert result["breakpoint"]["hasHorizontalOverflow"] is False
         context.close()
+        browser.close()
+
+
+def test_phase1_intermediate_mobile_and_tablet_profiles_validate_css_viewports():
+    html = """<meta name="viewport" content="width=device-width, initial-scale=1">
+    <main><h1>Responsive fixture</h1><button style="width:48px;height:48px">Action</button></main>"""
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        profiles = [
+            (360, 800, True, "mobile", True),
+            (430, 932, True, "mobile", True),
+            (768, 1024, False, "tablet", True),
+        ]
+        for width, height, mobile, form_factor, touch in profiles:
+            context, page, result = _measure(
+                browser, html, width, height, mobile=mobile,
+                form_factor=form_factor, has_touch=touch,
+            )
+            assert result["measurement_status"] == "observed", {
+                "profile": result["profile"], "metadata": result["viewport_metadata"]
+            }
+            assert result["profile"]["actual"]["layoutClientWidth"] == width
+            assert result["viewport_metadata"]["metaMatches"] is True
+            assert result["touch_targets"]["status"] == "observed"
+            context.close()
         browser.close()
 
 
