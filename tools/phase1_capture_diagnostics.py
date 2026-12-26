@@ -136,3 +136,21 @@ async def collect_intermediate_profiles(browser, url: str, public_guard, profile
         finally:
             await context.close()
     return results
+
+
+def build_phase1_replicate_artifact(replicate_id: int, diagnostics: dict) -> dict:
+    """Create a replicate-addressable wrapper without adding diagnostics to score records."""
+    fingerprint = str(diagnostics.get("capture_fingerprint") or "")
+    if not fingerprint or diagnostics.get("diagnostic_only") is not True:
+        raise ValueError("A diagnostic-only artifact with a capture fingerprint is required.")
+    return {
+        "schema_version":"phase1-layout-diagnostics-replicate-v1",
+        "replicate_id":replicate_id,
+        "capture_fingerprint":fingerprint,
+        "diagnostic_only":True,
+        "scoring_eligibility":"diagnostic_only",
+        "independent_verification":"pending",
+        "profiles":diagnostics.get("profiles") or [],
+        "capture_binding":diagnostics.get("capture_binding"),
+        "note":"Replicate-specific wrapper around the exact capture-session diagnostic artifact. Measurements are not provider or scoring inputs.",
+    }
