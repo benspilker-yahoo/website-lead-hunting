@@ -35,7 +35,7 @@ def main():
   cid=f"isolated-guest-session-{key}-{a.source_run_id}"
   allresp.append(f"## Independent conversation: {page}\nScreenshots: "+", ".join(sorted(names))+"\n\n"+response)
   allatt.extend(attachments)
-  metas.append({"page_group":page,"conversation_id":cid,"status":"completed","image_count":4,"images":sorted(names),"fresh_browser_profile":True,"thread_reused":False,"rubric_version":"v28","response_file":str(out),"metadata_file":str(mp)})
+  metas.append({"page_group":page,"conversation_key":cid,"status":"completed","image_count":4,"images":sorted(names),"fresh_browser_profile":True,"thread_reused":False,"rubric_version":"v28","response_file":str(out),"metadata_file":str(mp)})
   if net.is_file(): nets.append(f"\n===== {page} isolated conversation =====\n"+net.read_text(encoding="utf-8",errors="replace"))
  (root/"response.md").write_text("\n\n".join(allresp)+"\n",encoding="utf-8")
  dump(root/"metadata.json",{"provider":"Duck.ai","conversation_groups":metas,"image_attachments":allatt,"conversation_count":4,"image_count":len(allatt),"all_conversations_isolated":len({x["conversation_id"] for x in metas})==4,"rubric_version":"v28"})
