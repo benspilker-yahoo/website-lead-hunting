@@ -211,6 +211,14 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             record_outcome("inconclusive","toggle_not_unique",
                 "The selected menu control could not be uniquely resolved for a safe click.")
             return result
+        target_id=(chosen.get("controls") or "").strip().replace("#","")
+        target_visible_before=False
+        if target_id and await page.locator("#"+target_id).count()==1:
+            target_visible_before=await page.locator("#"+target_id).evaluate("""el=>{
+              const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+              return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&
+                Number(s.opacity||1)>0&&!el.hidden;
+            }""")
         try:
             await toggle.tap(timeout=3000)
             await page.wait_for_timeout(350)
@@ -220,17 +228,13 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             return result
 
         opened = await inventory()
-        target_visible_before=False
         target_visible_after=False
-        target_id=(chosen.get("controls") or "").strip().replace("#","")
         if target_id and await page.locator("#"+target_id).count()==1:
-            target=page.locator("#"+target_id)
-            target_visible_before=await target.evaluate("""el=>{
+            target_visible_after=await page.locator("#"+target_id).evaluate("""el=>{
               const r=el.getBoundingClientRect(),s=getComputedStyle(el);
               return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&
                 Number(s.opacity||1)>0&&!el.hidden;
             }""")
-            target_visible_after=target_visible_before
         # Main-menu activation follows the same strict rule as nested controls:
         # only a newly visible control-owned panel with an unchanged URL counts.
         state_change = bool(opened["url"]==before["url"] and target_id and
