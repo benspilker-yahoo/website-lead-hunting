@@ -443,6 +443,8 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
             raise FileNotFoundError(f"OCR input view missing: {path}")
         per_view[view] = _image_features(path)
     dom = _dom_evidence(url, list(per_view))
+    from navigation_quality_evidence import collect_navigation_quality_evidence
+    navigation_quality_evidence = collect_navigation_quality_evidence(dom, per_view)
     page_flow = {}
     hero_media = {"status": "unknown"}
     for viewport, snapshot in dom.items():
@@ -583,7 +585,10 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         "screenshots_sent_to_nim": False,
         "views": per_view,
         "browser_dom_ground_truth": dom,
+        "navigation_quality_evidence": navigation_quality_evidence,
         "interpretation_rules": [
+            "Navigation evidence includes full DOM menu hierarchy (including hidden descendants), nested depth, disclosure semantics, menu geometry, computed styling cues, and header/navigation OCR. Treat style cues as descriptive, not proof of a dated design.",
+            "A single submenu is not automatically a usability defect. Consider depth, unclear hierarchy, excessive mobile menu area/density, control semantics, and OCR-confirmed labels; distinguish observed DOM facts from inferred user impact.",
             "Use OCR words and normalized boxes to assess text hierarchy, density, and visible text placement.",
             "Regional OCR crops overlap intentionally; repeated words across crops are duplicate observations, not repeated page content. Cite the parent view and crop_id when using regional evidence.",
             "Prefer higher-confidence crop observations when OCR passes disagree; treat low-confidence or isolated OCR tokens as tentative and corroborate them with DOM text or another view.",
@@ -709,6 +714,7 @@ def compact_evidence_packet(packet: dict) -> dict:
         "browser_dom_ground_truth": compact_dom,
         "interpretation_rules": packet.get("interpretation_rules") or [],
         "derived_visual_signals": packet.get("derived_visual_signals") or {},
+        "navigation_quality_evidence": packet.get("navigation_quality_evidence") or {},
         "factor_evidence_bridge": packet.get("factor_evidence_bridge") or {},
         "interaction_functional_audit": packet.get("interaction_functional_audit") or {},
         "ocr_structural_checks": packet.get("ocr_structural_checks") or {},
@@ -913,6 +919,11 @@ def _cue_prompt() -> str:
         "Return cue_answers and cue_evidence with every cue ID exactly once, plus design_freshness_justification, "
         "project_timing, mobile_overflow, image_text_obstruction, and large_blank_section_gap. "
         "Every yes, no, and not_visible answer needs a concise evidence note naming the view and the specific OCR/DOM/CV fact. "
+        "NAVIGATION QUALITY DIAGNOSTIC: use navigation_quality_evidence and browser_dom_ground_truth.navigation_inventory. " 
+        "Report mobile nested-navigation state, maximum depth, nested item count, disclosure clarity, visible menu-area ratio, link density, and OCR-confirmed labels. " 
+        "One clearly labeled submenu is not automatically a defect. Multiple nested levels, confusing category-versus-destination hierarchy, large full-screen lists, poor active/expanded states, or difficult dismissal may support a navigation usability concern. " 
+        "Assess dated-looking navigation only from combinations of independent measured cues (for example gradient surfaces plus bevel/shadow/image-based controls and repetitive full-width rows); color, uppercase text, a single shadow, or minimal styling alone is not proof of age. " 
+        "Keep these findings diagnostic; do not invent a new factor, points, or deductions. Map supported concerns only to existing rubric cues and avoid double-counting the same defect. " 
         "The cue inventory is: " + json.dumps(questions, ensure_ascii=False) +
         "\nSupplemental required objects: project_timing={top_examples:none|one|multiple|unclear,"
         "mid_new_gallery:yes|no|unclear,substantial_content_precedes:yes|no|unclear,evidence:string}; "
