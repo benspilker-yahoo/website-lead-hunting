@@ -1443,7 +1443,9 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             # answered NO. Keep semantic photo relevance and image quality
             # uncertain whenever their decisive visual cue is not observable.
             critical_unknowns = {
-                "hero_imagery": {"generic_stock_photo"},
+                # Stock-photo provenance is not observable from OCR/DOM or
+                # fallible captions alone; it is not a required unknown for an
+                # otherwise fully evidenced hero-presence/relevance assessment.
                 "image_quality": {"blurry_images", "inconsistent_imagery"},
             }
             if not positives and any(cue_answers.get(cid) == "not_visible"

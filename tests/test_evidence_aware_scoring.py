@@ -104,8 +104,9 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
         design = replicate["factors"]["design_freshness"]
-        self.assertEqual(design["state"], "uncertain")
-        self.assertEqual(design["evidence_gate"]["reason"], "no_affirmative_modern_design_evidence")
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["severity"], "none")
+        self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
 
     def test_clean_design_stays_uncertain_when_modern_evidence_is_too_thin(self):
         cues = {"modern_hierarchy_coherent": "yes", "modern_typography_coherent": "yes"}
@@ -131,6 +132,67 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
         self.assertEqual(replicate["factors"]["design_freshness"]["state"], "uncertain")
+    def test_clean_hero_requires_current_run_desktop_mobile_caption_ocr_and_context(self):
+        desktop_caption = "a pool with a stone patio and stonework"
+        mobile_caption = "an outdoor pool with a stone patio"
+        replicate = {
+            "replicate": 1, "factors": self.factors(),
+            "cue_answers": {"no_hero_image": "no", "hero_business_relevance_mismatch": "no",
+                "hero_composition_fragmented": "no", "hero_embedded_text_dominant": "no",
+                "hero_promo_overlay": "no", "dated_nav_buttons": "no", "image_text_obstruction": "no"},
+            "cue_evidence": {"hero_business_relevance_mismatch":
+                f'Desktop caption: "{desktop_caption}"; Mobile caption: "{mobile_caption}".'},
+        }
+        signals = {
+            "hero_visual_evidence": {"status": "captioned", "images": [
+                {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": desktop_caption, "status": "complete"}]},
+                {"viewport": "mobile", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": mobile_caption, "status": "complete"}]},
+            ]},
+            "image_evidence_review": {"hero_imagery": {"by_viewport": {
+                "desktop": {"status": "observed", "ocr_status": "complete",
+                            "rendered_area_percent_of_viewport": 79.7,
+                            "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                           "matched_context_terms": ["stone"]}},
+                "mobile": {"status": "observed", "ocr_status": "complete",
+                           "rendered_area_percent_of_viewport": 32.35,
+                           "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                          "matched_context_terms": ["stone", "outdoor"]}},
+            }}},
+        }
+        apply_evidence_gates([replicate], signals)
+        hero = replicate["factors"]["hero_imagery"]
+        self.assertEqual(hero["state"], "assessed")
+        self.assertEqual(hero["severity"], "none")
+        self.assertEqual(hero["evidence_gate"]["status"], "passed")
+        self.assertEqual(hero["evidence_gate"]["basis"],
+                         "current_run_desktop_mobile_caption_ocr_dom_context")
+
+    def test_clean_hero_stays_uncertain_when_mobile_evidence_is_missing(self):
+        replicate = {
+            "replicate": 1, "factors": self.factors(),
+            "cue_answers": {"no_hero_image": "no", "hero_business_relevance_mismatch": "no"},
+            "cue_evidence": {"hero_business_relevance_mismatch": 'Desktop caption: "a stone patio".'},
+        }
+        signals = {
+            "hero_visual_evidence": {"status": "captioned", "images": [
+                {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": "a stone patio", "status": "complete"}]},
+            ]},
+            "image_evidence_review": {"hero_imagery": {"by_viewport": {
+                "desktop": {"status": "observed", "ocr_status": "complete",
+                            "rendered_area_percent_of_viewport": 50,
+                            "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                           "matched_context_terms": ["stone"]}},
+            }}},
+        }
+        apply_evidence_gates([replicate], signals)
+        hero = replicate["factors"]["hero_imagery"]
+        self.assertEqual(hero["state"], "uncertain")
+        self.assertEqual(hero["evidence_gate"]["reason"],
+                         "hero_imagery_current_run_evidence_incomplete")
+
     def test_generic_clean_label_without_evidence_becomes_uncertain(self):
         replicate = {"replicate": 1, "factors": self.factors()}
         replicate["factors"]["readability"]["evidence"] = "Evidence packet contained no positive cue."
@@ -217,7 +279,33 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         interaction = {"state": "not_applicable", "severity": None,
                        "not_applicable_eligible": True,
                        "functional_behavior_tested": False}
+        replicate["cue_answers"].update({
+            "no_hero_image": "no", "hero_business_relevance_mismatch": "no",
+            "hero_composition_fragmented": "no", "hero_embedded_text_dominant": "no",
+            "hero_promo_overlay": "no", "dated_nav_buttons": "no",
+            "image_text_obstruction": "no",
+        })
+        desktop_caption = "a pool with a stone patio"
+        mobile_caption = "an outdoor pool with a stone patio"
+        replicate["cue_evidence"]["hero_business_relevance_mismatch"] = (
+            f'Desktop caption: "{desktop_caption}"; Mobile caption: "{mobile_caption}".')
         calibrated_signals = {
+            "hero_visual_evidence": {"status": "captioned", "images": [
+                {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": desktop_caption, "status": "complete"}]},
+                {"viewport": "mobile", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": mobile_caption, "status": "complete"}]},
+            ]},
+            "image_evidence_review": {"hero_imagery": {"by_viewport": {
+                "desktop": {"status": "observed", "ocr_status": "complete",
+                            "rendered_area_percent_of_viewport": 60,
+                            "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                           "matched_context_terms": ["stone"]}},
+                "mobile": {"status": "observed", "ocr_status": "complete",
+                           "rendered_area_percent_of_viewport": 30,
+                           "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                          "matched_context_terms": ["stone", "outdoor"]}},
+            }}},
             "image_region_metrics": {"quality_validation": {"status": "calibrated"}},
             "measured_design_style": {
                 "calibration": {"status": "validated"},
@@ -229,6 +317,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
             },
         }
         apply_evidence_gates([replicate], calibrated_signals, interaction)
+        self.assertEqual(replicate["factors"]["hero_imagery"]["state"], "assessed")
         self.assertIn("interactions", replicate["evidence_coverage"]["not_applicable_factors"])
         self.assertTrue(replicate["evidence_coverage"]["score_eligible"])
 
@@ -337,7 +426,8 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
         design = replicate["factors"]["design_freshness"]
-        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
         self.assertEqual(design["evidence_gate"]["reason"], "no_affirmative_modern_design_evidence")
 
     def test_factor_weights_remain_external_and_unchanged(self):

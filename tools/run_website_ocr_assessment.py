@@ -691,6 +691,32 @@ def main():
         elif hero_text_packet.get("status")=="captioned":
             cue_answers["no_hero_image"]="no"
             cue_evidence["no_hero_image"]="A prominent first-viewport image was cropped and captioned locally; see hero_visual_evidence for subject captions, OCR, and rendered geometry. No image bytes were sent to NIM."
+        # Stock-photo provenance cannot be established by OCR/DOM or captions.
+        # Keep it explicitly unassessed instead of allowing a text-only guess to
+        # block an otherwise evidence-complete hero-presence/relevance judgment.
+        cue_answers["generic_stock_photo"]="not_visible"
+        cue_evidence["generic_stock_photo"]=(
+            "Not observable from OCR, DOM, or local captions alone; no stock-photo "
+            "provenance or human reference evidence was supplied."
+        )
+        hero_factor_validation=hero_imagery_evidence.build_hero_factor_assessment(
+            hero_text_packet,image_evidence_review)
+        if hero_factor_validation.get("status")=="assessed":
+            if cue_answers.get("hero_business_relevance_mismatch")!="yes":
+                cue_answers["hero_business_relevance_mismatch"]="no"
+                cue_evidence["hero_business_relevance_mismatch"]=hero_factor_validation["evidence"]
+            hero_positive_cues=[
+                "no_hero_image","hero_promo_overlay","dated_nav_buttons",
+                "image_text_obstruction","hero_business_relevance_mismatch",
+                "hero_composition_fragmented","hero_embedded_text_dominant",
+            ]
+            if not any(cue_answers.get(cue_id)=="yes" for cue_id in hero_positive_cues):
+                response.setdefault("answers",{})["hero_imagery"]={
+                    "choice":"none","confidence":None,"probabilities":{},
+                    "evidence":hero_factor_validation["evidence"],
+                }
+                response.setdefault("factor_severities",{})["hero_imagery"]="none"
+        response["hero_evidence_validation"]=hero_factor_validation
         dom_snapshots=packet.get("browser_dom_ground_truth") or {}
         mobile_snapshot=dom_snapshots.get("mobile") or {}
         # Resolve visual questions when local CV/DOM measurements are decisive.
@@ -1158,6 +1184,7 @@ def main():
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
             "evidence_delivery_audit":response.get("evidence_delivery_audit"),
             "focused_factor_recheck":response.get("focused_factor_recheck"),
+            "hero_evidence_validation":response.get("hero_evidence_validation"),
             "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
         }
         replicates.append(item)
@@ -1232,6 +1259,7 @@ def main():
             "design_freshness_justification":response.get("design_freshness_justification") or "",
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
             "evidence_delivery_audit":response.get("evidence_delivery_audit"),
+            "hero_evidence_validation":response.get("hero_evidence_validation"),
             "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
         }
         retry_evidence_gate_results=apply_evidence_gates([retry_item],derived_signals,interaction_evidence)

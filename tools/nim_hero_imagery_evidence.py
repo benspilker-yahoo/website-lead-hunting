@@ -81,6 +81,66 @@ def has_quoted_caption_evidence(hero_evidence: dict, evidence_note: str) -> bool
                 return True
     return False
 
+def build_hero_factor_assessment(hero_visual_evidence: dict,
+                                 image_evidence_review: dict) -> dict:
+    """Validate observable hero presence/relevance from local OCR and caption evidence.
+
+    This does not classify stock-photo provenance or aesthetic quality. It only
+    resolves the observable presence/relevance questions when both desktop and
+    mobile evidence are complete and independently correlated with page context.
+    """
+    visual = hero_visual_evidence or {}
+    review = (image_evidence_review or {}).get("hero_imagery") or {}
+    if visual.get("status") != "captioned":
+        return {"status": "insufficient", "reason": "hero_not_fully_captioned"}
+    sources = {str(item.get("viewport")): item for item in visual.get("images") or []}
+    measured = review.get("by_viewport") or {}
+    evidence = {}
+    for viewport in ("desktop", "mobile"):
+        source = sources.get(viewport) or {}
+        row = measured.get(viewport) or {}
+        captions = [item for item in source.get("captions") or []
+                    if item.get("status") == "complete" and str(item.get("caption") or "").strip()]
+        whole = next((item for item in captions if item.get("region") == "whole"), None)
+        relevance = row.get("service_relevance_evidence") or {}
+        matched = relevance.get("matched_context_terms") or []
+        area = row.get("rendered_area_percent_of_viewport")
+        if (source.get("capture_status") != "complete"
+                or source.get("caption_status") != "complete"
+                or row.get("status") != "observed"
+                or not whole
+                or row.get("ocr_status") != "complete"
+                or not isinstance(area, (int, float)) or area < 4
+                or relevance.get("state") != "service_context_alignment_detected"
+                or not matched):
+            return {"status": "insufficient", "reason": "desktop_mobile_evidence_not_conclusive",
+                    "viewport": viewport}
+        evidence[viewport] = {
+            "caption": str(whole.get("caption")).strip(),
+            "rendered_area_percent": area,
+            "ocr_word_box_area_percent": row.get("ocr_word_box_area_percent"),
+            "matched_context_terms": list(matched),
+        }
+    return {
+        "status": "assessed", "severity": "none",
+        "basis": "current_run_desktop_mobile_caption_ocr_dom_context",
+        "supporting_viewports": evidence,
+        "evidence": (
+            "Current-run desktop and mobile hero regions were both rendered, locally captioned, "
+            "OCR-processed, and measured against the page's service context. "
+            f'Desktop caption: "{evidence["desktop"]["caption"]}" '
+            f'(rendered area {evidence["desktop"]["rendered_area_percent"]}% of viewport; '
+            f'OCR word-box coverage {evidence["desktop"]["ocr_word_box_area_percent"]}%). '
+            f'Mobile caption: "{evidence["mobile"]["caption"]}" '
+            f'(rendered area {evidence["mobile"]["rendered_area_percent"]}% of viewport; '
+            f'OCR word-box coverage {evidence["mobile"]["ocr_word_box_area_percent"]}%). '
+            "Both captions have measured lexical alignment with visible business/service terms. "
+            "This supports hero presence and relevance only; stock-photo provenance and aesthetic "
+            "quality are not inferred from OCR/DOM/captions."
+        ),
+    }
+
+
 def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_name: str,
                                  captioner: Callable[[Image.Image], str] | None = None) -> dict:
     """Find first-viewport hero media, crop it locally, and convert pixels to text."""

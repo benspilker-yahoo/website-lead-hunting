@@ -60,6 +60,14 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('"hero_imagery":hero_visual_evidence.get("status")', source)
         self.assertNotIn('"hero_imagery":hero_text_packet.get("status")', source)
 
+    def test_runner_uses_local_hero_assessment_and_does_not_score_stock_provenance(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("build_hero_factor_assessment", source)
+        self.assertIn('cue_answers["generic_stock_photo"]="not_visible"', source)
+        self.assertIn('"hero_evidence_validation":response.get("hero_evidence_validation")', source)
+        adapter = (ROOT / "tools" / "nim_text_evidence_adapter.py").read_text(encoding="utf-8")
+        self.assertNotIn('"hero_imagery": {"generic_stock_photo"}', adapter)
+
     def test_runner_requires_verbatim_local_hero_caption_for_yes_or_no_relevance(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("initial_hero_choice in {\"yes\",\"no\"}", source)

@@ -108,7 +108,11 @@ def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signa
         and visual_validation.get("image_payloads_sent") is True
         and bool(visual_validation.get("reference_id"))
     )
-    sufficient = (image_informed and len(supported_dimensions) >= 3
+    # The active production path is intentionally text-only: rendered image
+    # pixels are analyzed locally, while NIM receives OCR/DOM/CV measurements.
+    # Requiring image bytes to be sent to NIM would make this evidence gate
+    # impossible to satisfy and would contradict the privacy/transport contract.
+    sufficient = (len(supported) >= 3 and len(supported_dimensions) >= 3
                   and len(areas) >= 2 and covered >= 4)
     return {"status": "sufficient" if sufficient else
                         "insufficient_text_only_not_visual_validation" if not image_informed else "insufficient",
@@ -118,6 +122,77 @@ def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signa
             "required_named_area_count": 2, "required_dimension_count": 4,
             "image_informed_validation": image_informed,
             "image_informed_validation_status": visual_validation.get("status", "unavailable")}
+
+
+def _hero_clean_evidence_validation(derived_signals: dict, cue_answers: dict,
+                                  cue_evidence: dict) -> dict:
+    """Require current-run desktop/mobile hero, caption, OCR, and context evidence."""
+    visual = derived_signals.get("hero_visual_evidence") or {}
+    review = (derived_signals.get("image_evidence_review") or {}).get("hero_imagery") or {}
+    if visual.get("status") != "captioned":
+        return {"status": "blocked", "reason": "hero_visual_capture_not_captioned"}
+    if str(cue_answers.get("no_hero_image", "")).casefold() != "no":
+        return {"status": "blocked", "reason": "hero_presence_not_confirmed"}
+    if str(cue_answers.get("hero_business_relevance_mismatch", "")).casefold() != "no":
+        return {"status": "blocked", "reason": "hero_business_relevance_not_resolved"}
+    required_clean_cues = (
+        "hero_composition_fragmented", "hero_embedded_text_dominant",
+        "hero_promo_overlay", "dated_nav_buttons", "image_text_obstruction",
+    )
+    unresolved = [cue_id for cue_id in required_clean_cues
+                  if str(cue_answers.get(cue_id, "")).casefold() != "no"]
+    if unresolved:
+        return {"status": "blocked", "reason": "hero_visual_cues_unresolved",
+                "unresolved_cues": unresolved}
+    sources = {str(item.get("viewport")): item for item in visual.get("images") or []}
+    reviewed = review.get("by_viewport") or {}
+    relevance_note = str(cue_evidence.get("hero_business_relevance_mismatch") or "").casefold()
+    supporting = {}
+    for viewport in ("desktop", "mobile"):
+        source = sources.get(viewport) or {}
+        measured = reviewed.get(viewport) or {}
+        captions = [item for item in source.get("captions") or []
+                    if item.get("status") == "complete" and str(item.get("caption") or "").strip()]
+        whole = next((item for item in captions if item.get("region") == "whole"), None)
+        area = measured.get("rendered_area_percent_of_viewport")
+        if (source.get("capture_status") != "complete"
+                or source.get("caption_status") != "complete"
+                or measured.get("status") != "observed"
+                or not whole
+                or measured.get("ocr_status") != "complete"
+                or not isinstance(area, (int, float)) or area < 4
+                or str(whole.get("caption")).casefold() not in relevance_note):
+            return {"status": "blocked", "reason": "desktop_mobile_hero_evidence_incomplete",
+                    "viewport": viewport}
+        relevance = measured.get("service_relevance_evidence") or {}
+        matched = relevance.get("matched_context_terms") or []
+        if relevance.get("state") != "service_context_alignment_detected" or not matched:
+            return {"status": "blocked", "reason": "hero_context_alignment_not_measured",
+                    "viewport": viewport}
+        supporting[viewport] = {
+            "caption": str(whole.get("caption")).strip(),
+            "rendered_area_percent": area,
+            "ocr_word_box_area_percent": measured.get("ocr_word_box_area_percent"),
+            "matched_context_terms": list(matched),
+            "ocr_status": measured.get("ocr_status"),
+            "rendered_box_px": measured.get("rendered_box_px"),
+        }
+    note = (
+        "Current-run desktop and mobile hero regions were both rendered, locally captioned, "
+        "OCR-processed, and measured against the page's service context. "
+        f'Desktop caption: "{supporting["desktop"]["caption"]}" '
+        f'(rendered area {supporting["desktop"]["rendered_area_percent"]}% of viewport; '
+        f'OCR word-box coverage {supporting["desktop"]["ocr_word_box_area_percent"]}%). '
+        f'Mobile caption: "{supporting["mobile"]["caption"]}" '
+        f'(rendered area {supporting["mobile"]["rendered_area_percent"]}% of viewport; '
+        f'OCR word-box coverage {supporting["mobile"]["ocr_word_box_area_percent"]}%). '
+        "Both captions have measured lexical alignment with visible business/service terms. "
+        "All other observable hero cues were explicitly reviewed with no detected defect. "
+        "This supports hero presence and relevance only; stock-photo provenance and aesthetic quality "
+        "are not inferred from OCR/DOM/captions."
+    )
+    return {"status": "passed", "basis": "current_run_desktop_mobile_caption_ocr_dom_context",
+            "supporting_viewports": supporting, "evidence": note}
 
 
 def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
@@ -235,6 +310,23 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                     value, "clean_result_without_cue_level_evidence",
                     "A clean factor result requires affirmative evidence that the relevant checks were observable; an empty or generic no-positive-cue response is not proof of absence.",
                 )
+
+        hero = factors.get("hero_imagery")
+        if hero and hero.get("state") == "assessed" and hero.get("severity") == "none":
+            hero_validation = _hero_clean_evidence_validation(
+                derived_signals, cue_answers, cue_evidence)
+            if hero_validation.get("status") != "passed":
+                _uncertain(
+                    hero, "hero_imagery_current_run_evidence_incomplete",
+                    "A clean hero result requires observed desktop and mobile hero regions, complete local captions and OCR, measured service-context alignment, and explicit NO decisions for the other observable hero cues. Stock-photo provenance is not inferred from text-only evidence.",
+                )
+            else:
+                hero["evidence_gate"] = {
+                    "status": "passed",
+                    "basis": hero_validation["basis"],
+                    "supporting_viewports": hero_validation["supporting_viewports"],
+                }
+                hero["evidence"] = hero_validation["evidence"]
 
         readability = factors.get("readability")
         if readability and readability.get("state") == "assessed":

@@ -91,6 +91,37 @@ class HeroEvidenceTests(unittest.TestCase):
             "The caption a stone patio is relevant."
         ))
 
+    def test_builds_assessable_hero_summary_from_desktop_mobile_local_evidence(self):
+        visual = {"status": "captioned", "images": [
+            {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+             "captions": [{"region": "whole", "caption": "a pool with a stone patio", "status": "complete"}]},
+            {"viewport": "mobile", "capture_status": "complete", "caption_status": "complete",
+             "captions": [{"region": "whole", "caption": "an outdoor pool with a stone patio", "status": "complete"}]},
+        ]}
+        review = {"hero_imagery": {"by_viewport": {
+            "desktop": {"status": "observed", "ocr_status": "complete",
+                        "rendered_area_percent_of_viewport": 79.7,
+                        "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                       "matched_context_terms": ["stone"]}},
+            "mobile": {"status": "observed", "ocr_status": "complete",
+                       "rendered_area_percent_of_viewport": 32.35,
+                       "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                      "matched_context_terms": ["stone", "outdoor"]}},
+        }}}
+        result = evidence.build_hero_factor_assessment(visual, review)
+        self.assertEqual(result["status"], "assessed")
+        self.assertEqual(result["severity"], "none")
+        self.assertIn("a pool with a stone patio", result["evidence"])
+        self.assertIn("an outdoor pool with a stone patio", result["evidence"])
+
+    def test_hero_assessment_abstains_without_two_viewport_context_alignment(self):
+        visual = {"status": "captioned", "images": [
+            {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+             "captions": [{"region": "whole", "caption": "a pool with a stone patio", "status": "complete"}]},
+        ]}
+        result = evidence.build_hero_factor_assessment(visual, {"hero_imagery": {"by_viewport": {}}})
+        self.assertEqual(result["status"], "insufficient")
+
     def test_landscape_hero_uses_overlapping_panel_captions(self):
         image = Image.new("RGB", (1440, 797), "white")
         regions = evidence._caption_regions(image)

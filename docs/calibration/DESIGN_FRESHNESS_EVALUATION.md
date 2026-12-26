@@ -46,6 +46,11 @@ modern evidence.
   cite Area: and Measurement: in its evidence note.
 - Insufficient dimensions, missing measurements, or unsupported aesthetic
   claims remain uncertain. They are not converted to clean.
+- The text-only path does not require image bytes to be sent to NIM. Local
+  rendered-image analysis may contribute captions/OCR/CV observations, while
+  the clean-design gate validates three independently supported modern cues,
+  at least two named areas, and measurements in at least four dimensions.
+  This makes the gate satisfiable without violating the no-image-payload rule.
 - Existing severity-to-points mapping, factor weights, total score thresholds,
   and aggregation policy are unchanged.
 
