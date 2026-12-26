@@ -433,11 +433,11 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
             "activation_method":"hover_only_supporting_desktop_evidence",
             "mobile_evidence_credit":False,"screenshots":[]}
     try:
-        await page.wait_for_function(() => [...document.querySelectorAll('a[href]')].some(a => {
+        await page.wait_for_function("""() => [...document.querySelectorAll('a[href]')].some(a => {
           try { return new URL(a.href).pathname.replace(/\/$/,'') === '/services' &&
             (a.innerText||a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase() === 'services'; }
           catch (_) { return false; }
-        }), {timeout:10000})
+        })""", timeout=10000)
         await page.evaluate("""() => {
           for(const a of document.querySelectorAll('a[href]')){
             let path='';try{path=new URL(a.href).pathname.replace(/\/$/,'');}catch(_){}
@@ -482,7 +482,7 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
             result.update(status="services_panel_not_revealed")
             return result
         await page.evaluate("""() => {
-          const a=document.querySelector('a[data-run32-services="true"]');
+          const a=document.querySelector('a[data-run33-services="true"]');
           const panel=a?.closest('li')&&[...a.closest('li').children].find(x=>x!==a&&x.matches('ul,ol'));
           if(panel)panel.setAttribute('data-run33-services-panel','true');
         }""")
@@ -505,7 +505,7 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
             if(text==='pavers' && href==='javascript:;') a.setAttribute('data-run33-pavers','true');
           }
         }""")
-        pavers=page.locator('[data-run32-services-panel="true"] a[data-run33-pavers="true"]')
+        pavers=page.locator('[data-run33-services-panel="true"] a[data-run33-pavers="true"]')
         result["pavers_control_count"]=await pavers.count()
         if await pavers.count()!=1:
             result.update(status="nested_pavers_control_not_unique")
@@ -545,11 +545,11 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
             result.update(status="pavers_child_panel_not_revealed")
             return result
         await page.evaluate("""() => {
-          const a=document.querySelector('[data-run32-pavers="true"]');
+          const a=document.querySelector('[data-run33-pavers="true"]');
           const li=a?.closest('li'),panel=li&&[...li.children].find(x=>x!==a&&x.matches('ul,ol'));
           if(panel)panel.setAttribute('data-run33-pavers-panel','true');
         }""")
-        child_loc=page.locator('[data-run32-pavers-panel="true"]')
+        child_loc=page.locator('[data-run33-pavers-panel="true"]')
         cbox=await child_loc.bounding_box()
         pv=await page.evaluate("""() => ({x:visualViewport?.offsetLeft||0,y:visualViewport?.offsetTop||0,
           width:visualViewport?.width||innerWidth,height:visualViewport?.height||innerHeight})""")
