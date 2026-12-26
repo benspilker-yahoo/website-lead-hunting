@@ -102,6 +102,7 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
         await self.page.set_content("""
         <header>
           <div id="custom-menu-trigger" data-target="#custom-mobile-menu"
+               onclick="document.querySelector('#custom-mobile-menu').hidden = !document.querySelector('#custom-mobile-menu').hidden"
                style="cursor:pointer;width:48px;height:48px">
             <svg width="24" height="24" viewBox="0 0 24 24"><path d="M2 5h20M2 12h20M2 19h20"/></svg>
           </div>
@@ -110,11 +111,6 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
           <a href="#services">Services</a>
           <button id="custom-submenu" aria-expanded="false">More services</button>
         </div>
-        <script>
-          const trigger=document.querySelector('#custom-menu-trigger');
-          const panel=document.querySelector('#custom-mobile-menu');
-          trigger.addEventListener('click',()=>{panel.hidden=!panel.hidden;});
-        </script>
         """)
         with tempfile.TemporaryDirectory() as tmp:
             result = await capture_mobile_navigation_interaction(self.page, Path(tmp))
