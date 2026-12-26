@@ -75,7 +75,7 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         self.assertIn("collect_navigation_quality_evidence(\n        dom, per_view, mobile_navigation_interaction",adapter)
         self.assertIn("adapter.build_text_evidence(screenshot_dir,tuple(VIEWS),final_url,manifest)",runner)
         self.assertIn('"mobile_navigation_interaction":packet.get("mobile_navigation_interaction") or {}',runner)
-        self.assertIn("collect_navigation_quality_evidence(dom, per_view)",adapter)
+        self.assertIn("collect_navigation_quality_evidence(\n        dom, per_view, mobile_navigation_interaction",adapter)
         self.assertIn('"navigation_quality_evidence": packet.get("navigation_quality_evidence") or {}',adapter)
         self.assertIn("NAVIGATION QUALITY DIAGNOSTIC",adapter)
         self.assertIn('"navigation_quality_evidence":navigation_quality_evidence',runner)
