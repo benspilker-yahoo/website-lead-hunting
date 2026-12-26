@@ -1,0 +1,29 @@
+name: v25-nav5 isolated scoring tests
+
+on:
+  push:
+    branches:
+      - duckai-chatgpt
+    paths:
+      - "tools/visual_factor_scoring_v25_nav5.py"
+      - "tests/test_visual_factor_scoring_v25_nav5.py"
+      - ".github/workflows/v25-nav5-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-nav5-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out test branch
+        uses: actions/checkout@v4
+        with:
+          ref: duckai-chatgpt
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run isolated amendment regression tests
+        run: python -m unittest discover -s tests -p "test_visual_factor_scoring_v25_nav5.py" -v
