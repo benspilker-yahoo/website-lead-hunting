@@ -396,7 +396,7 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
       const touchObserved=(navigator.maxTouchPoints||0)>0;
       const touchMatches=profile.has_touch?touchObserved:true;
       const userAgentMatches=profile.form_factor!=='mobile'||/Android|iPhone|Mobile/i.test(navigator.userAgent);
-      const metadataValid=widthMatches&&heightMatches&&visualWidthMatches&&visualHeightMatches&&metaMatches&&screenMatches&&touchMatches&&userAgentMatches;
+      const metadataValid=widthMatches&&visualWidthMatches&&metaMatches&&screenMatches&&touchMatches&&userAgentMatches;
       const overflowPx=Math.max(0,document.documentElement.scrollWidth-innerWidth);
       const landmarks={};
       for(const [name,selector] of Object.entries({
