@@ -38,7 +38,7 @@ def main():
   metas.append({"page_group":page,"conversation_key":cid,"status":"completed","image_count":4,"images":sorted(names),"fresh_browser_profile":True,"thread_reused":False,"rubric_version":"v28","response_file":str(out),"metadata_file":str(mp)})
   if net.is_file(): nets.append(f"\n===== {page} isolated conversation =====\n"+net.read_text(encoding="utf-8",errors="replace"))
  (root/"response.md").write_text("\n\n".join(allresp)+"\n",encoding="utf-8")
- dump(root/"metadata.json",{"provider":"Duck.ai","conversation_groups":metas,"image_attachments":allatt,"conversation_count":4,"image_count":len(allatt),"all_conversations_isolated":len({x["conversation_id"] for x in metas})==4,"rubric_version":"v28"})
+ dump(root/"metadata.json",{"provider":"Duck.ai","conversation_groups":metas,"image_attachments":allatt,"conversation_count":4,"image_count":len(allatt),"all_conversations_isolated":len({x["conversation_key"] for x in metas})==4,"rubric_version":"v28"})
  (root/"duckai"/"network.log").parent.mkdir(parents=True,exist_ok=True)
  (root/"duckai"/"network.log").write_text("\n".join(nets),encoding="utf-8")
  print(json.dumps({"conversations":len(metas),"images":len(allatt),"groups":metas},indent=2))
