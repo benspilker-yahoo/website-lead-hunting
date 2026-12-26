@@ -709,34 +709,51 @@ async def inspect_mobile_services_touch(page, outdir: Path) -> dict:
             const css={x:r.x,y:r.y,width:r.width,height:r.height};
             const physical={x:(r.x-ox)*scale,y:(r.y-oy)*scale,width:r.width*scale,height:r.height*scale};
             const viewport={x:0,y:0,width:screen.width,height:screen.height};
-            let visible=intersect(physical,viewport),ancestorClips=[];
+            const viewportVisible=intersect(physical,viewport);
+            let visible={...viewportVisible},ancestorClips=[];
             for(let p=e.parentElement;p&&p!==document.documentElement;p=p.parentElement){
-              const ps=getComputedStyle(p),pr=p.getBoundingClientRect();
+              const ps=getComputedStyle(p);
               const clipsX=/(hidden|clip|auto|scroll)/.test(ps.overflowX);
               const clipsY=/(hidden|clip|auto|scroll)/.test(ps.overflowY);
               if(!clipsX&&!clipsY)continue;
-              const clip={x:(pr.x-ox)*scale,y:(pr.y-oy)*scale,
-                width:pr.width*scale,height:pr.height*scale};
-              const before={...visible};
-              const next=intersect(visible,clip);
+              // Overflow clips to the ancestor padding box, not its border box.
+              const pr=p.getBoundingClientRect();
+              const clip={x:(pr.x+p.clientLeft-ox)*scale,y:(pr.y+p.clientTop-oy)*scale,
+                width:p.clientWidth*scale,height:p.clientHeight*scale};
+              const before={...visible},next={...visible};
               if(clipsX){next.x=Math.max(before.x,clip.x);const right=Math.min(before.x+before.width,clip.x+clip.width);next.width=Math.max(0,right-next.x);}
               if(clipsY){next.y=Math.max(before.y,clip.y);const bottom=Math.min(before.y+before.height,clip.y+clip.height);next.height=Math.max(0,bottom-next.y);}
               visible=next;
               ancestorClips.push({tag:p.tagName.toLowerCase(),id:p.id||null,className:String(p.className||'').slice(0,100),
-                overflowX:ps.overflowX,overflowY:ps.overflowY,clip_bounds:clip});
+                overflowX:ps.overflowX,overflowY:ps.overflowY,clip_padding_box:clip});
             }
-            const visibleArea=area(visible),totalArea=area(physical);
+            const visibleArea=area(visible),viewportVisibleArea=area(viewportVisible),totalArea=area(physical);
             const cx=physical.x+physical.width/2,cy=physical.y+physical.height/2;
             const hit=document.elementFromPoint((cx/scale)+ox,(cy/scale)+oy);
             const hitTarget=!!hit&&(hit===e||e.contains(hit));
+            const grid=[];
+            const sampleBounds=visible;
+            for(let row=0;row<5;row++)for(let col=0;col<5;col++){
+              const px=sampleBounds.x+sampleBounds.width*(col+.5)/5;
+              const py=sampleBounds.y+sampleBounds.height*(row+.5)/5;
+              const node=document.elementFromPoint((px/scale)+ox,(py/scale)+oy);
+              grid.push({row,col,physical_point:{x:+px.toFixed(2),y:+py.toFixed(2)},
+                hit:node?.tagName?.toLowerCase()||null,
+                target_or_descendant:!!node&&(node===e||e.contains(node))});
+            }
+            const hitCount=grid.filter(x=>x.target_or_descendant).length;
             return {label,found:true,tag:e.tagName.toLowerCase(),text:(e.innerText||e.textContent||'').replace(/\\s+/g,' ').trim(),
               href:e.getAttribute('href'),css_layout_bounds:css,physical_screen_bounds:physical,
-              visible_physical_bounds:visible,physical_screen_size:screen,
-              clipped_by_visual_viewport:visibleArea<totalArea-0.5,
-              clipped_area_fraction:totalArea?Number((1-visibleArea/totalArea).toFixed(4)):null,
+              viewport_visible_physical_bounds:viewportVisible,visible_physical_bounds:visible,physical_screen_size:screen,
+              clipped_by_visual_viewport:viewportVisibleArea<totalArea-0.5,
+              viewport_clipped_area_fraction:totalArea?Number((1-viewportVisibleArea/totalArea).toFixed(4)):null,
+              clipped_by_ancestor_overflow:visibleArea<viewportVisibleArea-0.5,
+              ancestor_clipped_area_fraction:viewportVisibleArea?Number((1-visibleArea/viewportVisibleArea).toFixed(4)):null,
               touch_target_physical_size:{width:Number(physical.width.toFixed(2)),height:Number(physical.height.toFixed(2))},
               meets_44px_minimum:{width:physical.width>=44,height:physical.height>=44,both:physical.width>=44&&physical.height>=44},
               center_hit_test:{hit:hit?hit.tagName.toLowerCase():null,target_or_descendant:hitTarget},
+              visible_area_hit_test_grid:{rows:5,columns:5,points:grid,target_hits:hitCount,total_points:grid.length,
+                target_hit_fraction:Number((hitCount/grid.length).toFixed(2))},
               visible:getComputedStyle(e).display!=='none'&&getComputedStyle(e).visibility!=='hidden'&&Number(s.opacity||1)>0,
               computed:{display:s.display,visibility:s.visibility,opacity:s.opacity,pointerEvents:s.pointerEvents,
                 position:s.position,zIndex:s.zIndex,overflowX:s.overflowX,overflowY:s.overflowY},
@@ -766,7 +783,7 @@ async def inspect_mobile_services_touch(page, outdir: Path) -> dict:
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v15","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v16","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
@@ -780,7 +797,7 @@ async def run(args) -> dict:
       "The mobile menu must open through a touch tap with observable expansion evidence before submenu discovery begins.",
       "Desktop dropdowns are supporting evidence only and cannot establish mobile navigation behavior.",
       "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",
-      "After the parent menu is verified, nested list triggers are hovered in place; ordinary anchor destinations are never clicked.",
+      "The focused SERVICES/PAVERS touch diagnostic records actual visible hit-test coverage across each control and separates visual-viewport clipping from axis-specific ancestor overflow clipping.",
       "OCR is cropped to the verified navigation panel; repeated panel observations are deduplicated."]}
     async with async_playwright() as p:
       browser=await p.chromium.launch()
