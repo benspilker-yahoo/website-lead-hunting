@@ -12,6 +12,7 @@ class FocusedFactorRecheckRetryContractTests(unittest.TestCase):
         self.assertIn('request_kind="focused_required_factor_evidence"', source)
         self.assertIn("review.parse_json_object(", source)
         self.assertIn("focused_errors.append(error)", source)
+        self.assertIn('"retry_errors":focused_errors', source)
         self.assertIn('"status":"retrying" if focused_attempt<2 else "failed"', source)
         self.assertIn('"attempts":min(3,len(focused_errors)+1)', source)
 
