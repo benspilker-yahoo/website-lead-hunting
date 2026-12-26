@@ -1,6 +1,6 @@
 import unittest
 from nested_navigation_diagnostic import (
-    compare_ocr_dom, classify_observation, reconcile_panel_evidence, validate_viewport, classify_main_menu_attempt,
+    compare_ocr_dom, classify_observation, reconcile_panel_evidence, validate_viewport, classify_main_menu_attempt, validate_panel_capture_stability,
 )
 
 class ViewportCompatibilityTests(unittest.TestCase):
@@ -87,6 +87,27 @@ class ScreenshotPanelReconciliationTests(unittest.TestCase):
     def test_unverified_control_association_is_inconclusive(self):
         result=reconcile_panel_evidence("panel-pavers","panel-pavers",{"width":120,"height":80},(120,80),{"words":[{"text":"Retaining"},{"text":"Walls"},{"text":"Outdoor"},{"text":"Living"}]},["Retaining Walls","Outdoor Living"],["Services"],False)
         self.assertEqual(result["status"],"inconclusive")
+
+    def test_capture_stability_requires_same_visible_child_panel(self):
+        panel={"probe":"child-pavers","association_verified":True,"visible":True,
+               "bounds":{"x":120,"y":80,"width":180,"height":140}}
+        result=validate_panel_capture_stability(panel,dict(panel))
+        self.assertTrue(result["stable"])
+
+    def test_capture_that_collapses_to_parent_is_inconclusive(self):
+        before={"probe":"child-pavers","association_verified":True,"visible":True,
+                "bounds":{"x":120,"y":80,"width":180,"height":140}}
+        after={"probe":"parent-services","association_verified":True,"visible":True,
+               "bounds":{"x":0,"y":0,"width":300,"height":237}}
+        result=validate_panel_capture_stability(before,after)
+        self.assertFalse(result["stable"])
+        self.assertFalse(result["same_panel_probe"])
+
+    def test_capture_that_hides_child_panel_is_inconclusive(self):
+        panel={"probe":"child-pavers","association_verified":True,"visible":True,
+               "bounds":{"x":120,"y":80,"width":180,"height":140}}
+        result=validate_panel_capture_stability(panel,dict(panel,visible=False))
+        self.assertFalse(result["stable"])
 
 
 class SubmenuEvidenceTests(unittest.TestCase):
