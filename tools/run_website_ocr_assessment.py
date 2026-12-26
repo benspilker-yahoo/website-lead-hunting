@@ -408,6 +408,9 @@ def main():
         navigation_review = json.loads(review_path.read_text(encoding="utf-8"))
         if not isinstance(navigation_review, dict):
             raise SystemExit("Nested-navigation review must be a JSON object.")
+        review_site = str(navigation_review.get("site_url") or "").strip()
+        if not review_site or urlsplit(review_site).hostname != urlsplit(requested_url).hostname:
+            raise SystemExit("Nested-navigation review is missing a matching site_url scope.")
         audit["nested_mobile_navigation_assessment"] = navigation_review
     if set(packet.get("views") or {}) != set(VIEWS):
         raise RuntimeError("Twelve-view evidence coverage failed: "+json.dumps({"expected":list(VIEWS),"actual":sorted((packet.get("views") or {}).keys())}))
