@@ -166,18 +166,16 @@
   "factor_reconciliation_guidance": {
     "design_freshness": "Independent review supports investigating the current negative finding; it does not establish the precise 60-point deduction.",
     "readability": "Preserve current contrast measurements separately from this review's content-clarity observations.",
-    "layout_mobile": "Do not fill or change this factor using this record; mobile inspection is explicitly pending.",
+    "layout_mobile": "Retain run 89's minor severity and 5-point deduction: the aligned Android 390px capture confirms no horizontal overflow on Home, Services, Portfolio, or Estimate. The original scored evidence enumerated 12 mobile interactive targets below 44x44 CSS px. The independent 38-53 under-44 counts are broader inventories containing inline and non-primary links and are not directly comparable. The 332px overflow at 768px was measured under a non-mobile UA with desktop-width viewport metadata; retain it as a separate tablet diagnostic, not a scored mobile failure absent a matching rubric/profile.",
     "hero_imagery": "Record relevance as positive qualitative evidence, but do not infer image-quality or originality scores.",
     "broken_images": "Keep run 89's image-load evidence as the source of truth unless a separate network inspection contradicts it.",
     "image_quality": "Potential positive signal from portfolio depth, but actual image quality remains unassessed.",
     "interactions": "Potential positive signal from form depth and contact visibility; actual functionality remains untested."
   },
   "next_actions": [
-    "Perform pixel-level desktop inspection at a recorded viewport for the homepage, services, portfolio, and estimate form.",
-    "Perform mobile inspection at 390x844 and tablet inspection at 768x1024, recording actual CSS viewport and document geometry.",
-    "Inspect representative portfolio images and homepage hero for quality, crop, repetition, and authenticity signals.",
-    "Test estimate-form keyboard access, validation, CAPTCHA accessibility, submission, and confirmation without sending a real lead.",
-    "Compare independent observations with run 89 factor evidence and record disagreements without altering v25 weights, thresholds, or historical scores."
+    "If tablet responsiveness is in scope, repeat 768px inspection with a documented tablet device profile and viewport metadata before treating the overflow as a device-level defect.",
+    "If control-level remediation evidence is needed, classify only primary interactive controls and form fields by role, target bounds, and function; do not count every inline text link as a touch-target failure.",
+    "Keep run 89's score and v25 criteria unchanged unless a new formal scored assessment produces rubric-qualified contradictory evidence."
   ],
   "source_pages": [
     "https://www.creativestoneandwoodwork.com/",
@@ -188,7 +186,7 @@
     "https://www.creativestoneandwoodwork.com/free-estimate"
   ],
   "responsive_visual_inspection": {
-    "status": "captured_preliminary_visual_measurements",
+    "status": "reconciled_aligned_mobile_capture",
     "run": {
       "workflow": "Creative Stone independent visual inspection",
       "run_id": 51886610648,
@@ -322,10 +320,111 @@
       "interactions": "The estimate form is functionally rich in structure, but touch target sizes, CAPTCHA accessibility, keyboard focus indicators, and actual submission behavior remain concerns."
     },
     "limitations": [
-      "The browser run did not submit forms or send customer data.",
-      "The mobile layout-width anomaly requires confirmation using visualViewport scale and viewport-meta content from the follow-up run.",
-      "The browser inspection did not open every portfolio lightbox image or submit a real estimate.",
-      "These observations are independent evidence, not a replacement score or a basis to alter v25."
-    ]
+      "The aligned mobile inspection is read-only and did not submit forms or send customer data.",
+      "The 768px tablet-sized viewport used a non-mobile Linux user agent and desktop-width viewport metadata; it is a diagnostic configuration, not a verified Android tablet profile.",
+      "The under-44 counts include broad visible DOM controls and links; they must not be treated as counts of rubric-qualified touch-target failures without role-aware review.",
+      "The inspection does not establish whether every link or form control completes its intended behavior."
+    ],
+    "aligned_mobile_followup": {
+      "status": "completed_capture_profile_aligned",
+      "run": {
+        "workflow": "Creative Stone independent visual inspection",
+        "run_id": 51887359242,
+        "run_url": "https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51887359242",
+        "conclusion": "success",
+        "commit_sha": "c0f079bb8b03ebcc299caecd939e3d1285697a0e",
+        "artifact_id": 17888196657,
+        "artifact_url": "https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51887359242/artifacts/17888196657",
+        "artifact_name": "creative-stone-independent-visual-inspection-51887359242"
+      },
+      "capture_scope": {
+        "pages": [
+          "home",
+          "services",
+          "portfolio",
+          "estimate"
+        ],
+        "viewports": {
+          "desktop": "1440x1000",
+          "tablet": "768x1024",
+          "mobile": "390x844"
+        },
+        "mobile_profile": "Android 14 mobile UA, userAgentData.mobile=true, touch enabled; aligned with tools/mobile_emulation.py",
+        "tablet_profile": "768x1024 viewport with non-mobile Linux UA; not an Android/tablet-device emulation",
+        "form_submission": "not_performed",
+        "score_computed": false
+      },
+      "measured_geometry": {
+        "desktop": {
+          "all_four_pages": true,
+          "viewport_width_px": 1440,
+          "document_width_px": 1440,
+          "horizontal_overflow_px": 0
+        },
+        "tablet": {
+          "all_four_pages": true,
+          "viewport_width_px": 768,
+          "document_width_px": 1100,
+          "horizontal_overflow_px": 332,
+          "viewport_meta_content": "width=1160, maximum-scale=1.0",
+          "interpretation": "The 768px viewport was captured with a non-mobile UA and desktop-width viewport metadata. This is a real overflow in that test configuration, but it is not equivalent to a verified Android/mobile breakpoint failure and is not directly scored as the 390px mobile criterion."
+        },
+        "mobile": {
+          "all_four_pages": true,
+          "viewport_width_px": 390,
+          "inner_width_px": 390,
+          "visual_viewport_width_px": 390,
+          "visual_viewport_scale": 1,
+          "document_width_px": 390,
+          "horizontal_overflow_px": 0,
+          "viewport_meta_content": "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no",
+          "interpretation": "The aligned Android mobile capture confirms a true 390px CSS layout with no horizontal overflow on all four pages. This supersedes the earlier desktop-UA capture that reported a 1160px mobile layout."
+        }
+      },
+      "undersized_control_reconciliation": {
+        "benchmark": "44x44 CSS px screening benchmark; inspection flags a control when either rendered width or height is below 44px.",
+        "mobile_counts_by_page": {
+          "home": {
+            "controls": 49,
+            "under44": 38
+          },
+          "services": {
+            "controls": 48,
+            "under44": 48
+          },
+          "portfolio": {
+            "controls": 68,
+            "under44": 38
+          },
+          "estimate": {
+            "controls": 54,
+            "under44": 53
+          }
+        },
+        "interpretation": "These counts are a broad DOM inventory of visible anchors, buttons, form fields, and role-based controls. They are not counts of 44px-target failures under the assessment rubric: many are inline text links, service-area/footer links, decorative/social links, or nonfunctional javascript links. The estimate page does contain numerous genuinely interactive form fields around 37px high; the original run 89 scoring evidence independently identified 12 mobile interactive targets below 44x44 and classified layout_mobile as minor.",
+        "representative_observations": [
+          "Phone CTA rendered 150x32px; social icon links 32x15px; menu/back links 114x37px and 97x37px.",
+          "Portfolio pagination links rendered 38x33px.",
+          "Estimate form fields commonly rendered approximately 173x37px or 348x37px; 20 visible main-form fields were below 44px high in the earlier independent measurement.",
+          "Many service-area and footer text links have 12-15px line boxes; these are not automatically equivalent to primary touch controls."
+        ],
+        "handling": "Retain the original rubric-specific finding of minor severity. Use the newer counts as a control inventory for manual classification, not as a replacement severity calculation."
+      },
+      "layout_mobile_factor_reconciliation": {
+        "formal_run_89_evidence": {
+          "state": "assessed",
+          "severity": "minor",
+          "source": "screenshots",
+          "evidence": "Measured mobile interactive targets smaller than 44x44 CSS px; 12 targets were enumerated in the factor evidence."
+        },
+        "independent_aligned_evidence": {
+          "mobile_overflow": "none at 390px across all four pages",
+          "undersized_control_inventory": "present; requires role-aware filtering and does not contradict the 12-item scoring evidence",
+          "tablet_overflow": "332px in a non-mobile-UA/desktop-viewport-meta configuration"
+        },
+        "conclusion": "The independent evidence supports retaining the existing 5-point layout_mobile deduction (minor). It does not support increasing the deduction: the aligned 390px Android mobile layout has no horizontal overflow, and the broader under-44 inventory overcounts inline and non-primary links. The 768px overflow is recorded as a separate tablet/desktop-UA diagnostic, not treated as a mobile-factor failure without a matching tablet criterion/profile.",
+        "score_effect": "No score change. Run 89 remains 70/100, Medium; original report, v25 weights, thresholds, and historical evidence remain unchanged."
+      }
+    }
   }
 }
