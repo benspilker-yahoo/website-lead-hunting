@@ -4,6 +4,7 @@ All cases use synthetic local HTML. Findings remain diagnostic-only and are not
 passed into NIM or the active scorer.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -24,7 +25,12 @@ def _measure(browser, html, width=390, height=844, *, mobile=True, profile_name=
         options["user_agent"] = mobile_user_agent(browser.version)
     context = browser.new_context(**options)
     page = context.new_page()
-    page.set_content(html)
+    # Viewport metadata must be in the document head to affect mobile layout width.
+    meta_match = re.search(r'<meta\s+name=["\']viewport["\'][^>]*>', html, re.I)
+    viewport_meta = meta_match.group(0) if meta_match else ""
+    if meta_match:
+        html = html[:meta_match.start()] + html[meta_match.end():]
+    page.set_content(f"<!doctype html><html><head>{viewport_meta}</head><body>{html}</body></html>")
     result = _phase1_layout_measurements(page, {
         "name": profile_name,
         "form_factor": "mobile" if mobile else "desktop",
@@ -40,7 +46,7 @@ def test_phase1_breakpoint_positive_overflow_is_measured_at_valid_mobile_width()
     with sync_playwright() as p:
         browser = p.chromium.launch()
         context, page, result = _measure(browser, html, 390, 844)
-        assert result["measurement_status"] == "observed", json.dumps(result["viewport_metadata"], sort_keys=True)
+        assert result["measurement_status"] == "observed", json.dumps({"metadata": result["viewport_metadata"], "actual": result["profile"]["actual"]}, sort_keys=True)
         assert result["viewport_metadata"]["valid"] is True
         assert result["breakpoint"]["hasHorizontalOverflow"] is True
         assert result["breakpoint"]["horizontalOverflowPx"] >= 500
