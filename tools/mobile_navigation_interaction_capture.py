@@ -220,20 +220,23 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             return result
 
         opened = await inventory()
-        target_visible=False
+        target_visible_before=False
+        target_visible_after=False
         target_id=(chosen.get("controls") or "").strip().replace("#","")
         if target_id and await page.locator("#"+target_id).count()==1:
-            target_visible=await page.locator("#"+target_id).evaluate("""el=>{
+            target=page.locator("#"+target_id)
+            target_visible_before=await target.evaluate("""el=>{
               const r=el.getBoundingClientRect(),s=getComputedStyle(el);
               return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&
                 Number(s.opacity||1)>0&&!el.hidden;
             }""")
-        state_change = opened["url"]==before["url"] and (
-            len(opened["visibleLinks"])>len(before["visibleLinks"]) or
-            await toggle.get_attribute("aria-expanded") in {"true","1"} or target_visible or
-            bool(await page.locator('[role="menu"]:visible,[aria-modal="true"]:visible').count()))
+            target_visible_after=target_visible_before
+        # Main-menu activation follows the same strict rule as nested controls:
+        # only a newly visible control-owned panel with an unchanged URL counts.
+        state_change = bool(opened["url"]==before["url"] and target_id and
+                            target_visible_after and not target_visible_before)
         if not state_change:
-            if not before["visibleLinks"] and not opened["visibleLinks"] and chosen.get("score",0)>=5 and (
+            if opened["url"]==before["url"] and not before["visibleLinks"] and not opened["visibleLinks"] and chosen.get("score",0)>=5 and (
                 chosen.get("signals",{}).get("semantic") or chosen.get("signals",{}).get("explicit")):
                 result["status"]="confirmed_unusable"
                 record_outcome("negative","menu_did_not_open",
