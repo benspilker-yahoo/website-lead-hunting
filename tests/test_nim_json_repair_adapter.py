@@ -49,7 +49,7 @@ def test_actual_adapter_requests_separate_repair_and_preserves_findings(monkeypa
         return {"model": "test/nim-repair"}, json.dumps(expected)
 
     monkeypatch.setattr(adapter, "_post_text", fake_post_text)
-    monkeypatch.setattr(adapter, "CURRENT_API_KEY", "controlled-test-key")
+    monkeypatch.setattr(adapter, "CURRENT_API_KEY", "controlled-test-key", raising=False)
 
     parsed = adapter._parse_json(original, evidence_schema)
 
