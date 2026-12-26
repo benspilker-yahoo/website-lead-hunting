@@ -23,6 +23,10 @@ on:
         default: "3"
         type: choice
         options: ["1", "2", "3"]
+      navigation_review_path:
+        description: Optional repository-relative human-reviewed nested-navigation evidence JSON
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -96,8 +100,11 @@ jobs:
           directives = {}
           for raw_line in Path(".github/website-ocr-pilot-trigger").read_text(encoding="utf-8").splitlines():
               key, separator, value = raw_line.strip().partition(":")
-              if separator and key.strip().lower() in ("target business", "target url"):
+              if separator and key.strip().lower() in ("target business", "target url", "navigation review"):
                   directives[key.strip().lower()] = value.strip()
+          review_path = directives.get("navigation review", "")
+          if review_path and (Path(review_path).is_absolute() or ".." in Path(review_path).parts):
+              raise SystemExit("Navigation review must be a repository-relative path without parent traversal.")
 
           name = directives.get("target business", "")
           url = directives.get("target url", "")
@@ -114,6 +121,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("url=" + url + chr(10))
               output.write("business=" + name + chr(10))
+              output.write("navigation_review_path=" + review_path + chr(10))
           print(f"Resolved target business: {name}")
           print(f"Resolved target URL: {url}")
           PY
@@ -124,15 +132,21 @@ jobs:
           BUSINESS_NAME: ${{ steps.target.outputs.business || inputs.business || 'All Pro Septic' }}
           SITE_LOCATION: ${{ inputs.location || '' }}
           REPLICATE_COUNT: ${{ inputs.replicates || '3' }}
+          NAVIGATION_REVIEW_PATH: ${{ steps.target.outputs.navigation_review_path || inputs.navigation_review_path || '' }}
         run: |
-          python tools/run_website_ocr_assessment.py \
-            --url "$SITE_URL" \
-            --business "$BUSINESS_NAME" \
-            --location "$SITE_LOCATION" \
-            --replicates "$REPLICATE_COUNT" \
-            --run-dir website-ocr-artifacts/capture \
-            --output website-ocr-artifacts/report.json \
+          ARGS=(
+            --url "$SITE_URL"
+            --business "$BUSINESS_NAME"
+            --location "$SITE_LOCATION"
+            --replicates "$REPLICATE_COUNT"
+            --run-dir website-ocr-artifacts/capture
+            --output website-ocr-artifacts/report.json
             --evaluator-root evaluator-v25
+          )
+          if [ -n "$NAVIGATION_REVIEW_PATH" ]; then
+            ARGS+=(--navigation-review "$NAVIGATION_REVIEW_PATH")
+          fi
+          python tools/run_website_ocr_assessment.py "${ARGS[@]}"
       - name: Build evidence-gap matrix and non-activating interaction audit
         if: always() && hashFiles('website-ocr-artifacts/report.json') != ''
         env:
