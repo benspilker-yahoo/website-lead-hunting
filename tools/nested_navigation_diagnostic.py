@@ -162,32 +162,46 @@ async def panel_snapshot(page, probe: str, expected_panel_probe: str | None = No
       const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>1&&r.height>1&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&e.getAttribute('aria-hidden')!=='true';};
       const panelProbe=panel.getAttribute('data-navdiag-panel-probe');
       const identityMatches=!!panelProbe&&panelProbe===expectedPanelProbe;
+      const associationKind=id?'aria_or_data_controlled_panel':panel.parentElement===owner?'direct_child_of_control_owner':panel.parentElement===el.parentElement?'sibling_panel':'unproven_relationship';
+      const associationVerified=identityMatches&&(associationKind!=='unproven_relationship');
       const labels=[...panel.querySelectorAll('a[href],[role="menuitem"],button,li')].filter(vis).map(e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim()).filter(Boolean);
-      const r=panel.getBoundingClientRect();return {related:identityMatches,identity_matches:identityMatches,visible:vis(panel),labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panelProbe||(panel.id?'id:'+panel.id:panel.tagName+':'+String(panel.className||'')),probe:panelProbe,expected_probe:expectedPanelProbe};
+      const r=panel.getBoundingClientRect();return {related:associationVerified,identity_matches:identityMatches,association_verified:associationVerified,association_kind:associationKind,control_probe:probe,visible:vis(panel),labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panelProbe||(panel.id?'id:'+panel.id:panel.tagName+':'+String(panel.className||'')),probe:panelProbe,expected_probe:expectedPanelProbe};
     }""",{"probe":probe,"expectedPanelProbe":expected_panel_probe})
 
 def reconcile_panel_evidence(expected_probe: str, actual_probe: str | None, bounds: dict | None,
-                            screenshot_size: tuple[int, int] | None, ocr: dict, labels: list[str]) -> dict:
+                            screenshot_size: tuple[int, int] | None, ocr: dict, labels: list[str],
+                            parent_labels: list[str] | None = None, association_verified: bool = False) -> dict:
     comparison=compare_ocr_dom(ocr,labels)
-    if not expected_probe or actual_probe != expected_probe:
-        return {"status":"inconclusive","reason":"Screenshot target and DOM panel identity do not match.",
-                "identity_matches":False,"ocr_dom_comparison":comparison}
+    parent_comparison=compare_ocr_dom(ocr,parent_labels or [])
+    base={"identity_matches":bool(expected_probe and actual_probe==expected_probe),
+          "association_verified":bool(association_verified),
+          "ocr_dom_comparison":comparison,"parent_ocr_dom_comparison":parent_comparison}
+    if not expected_probe or actual_probe != expected_probe or not association_verified:
+        return {"status":"inconclusive","reason":"The screenshot target is not independently proven to be the child panel associated with this control.",**base}
     if not bounds or not screenshot_size or bounds.get("width",0)<=0 or bounds.get("height",0)<=0:
-        return {"status":"inconclusive","reason":"Exact panel bounds or screenshot dimensions are unavailable.",
-                "identity_matches":True,"ocr_dom_comparison":comparison}
+        return {"status":"inconclusive","reason":"Exact panel bounds or screenshot dimensions are unavailable.",**base}
     expected=(round(bounds["width"]),round(bounds["height"]))
     actual=(int(screenshot_size[0]),int(screenshot_size[1]))
     dimensions_match=abs(expected[0]-actual[0])<=2 and abs(expected[1]-actual[1])<=2
     if not dimensions_match:
-        return {"status":"inconclusive","reason":"Captured screenshot dimensions do not match the associated panel bounds.",
-                "identity_matches":True,"bounds_match":False,"expected_screenshot_size":expected,
-                "actual_screenshot_size":actual,"ocr_dom_comparison":comparison}
-    if labels and comparison["matched_label_count"]==0:
-        return {"status":"inconclusive","reason":"OCR found no labels matching the DOM labels for this panel.",
-                "identity_matches":True,"bounds_match":True,"ocr_dom_comparison":comparison}
-    return {"status":"reconciled","identity_matches":True,"bounds_match":True,
+        return {"status":"inconclusive","reason":"Captured screenshot dimensions do not match the associated child-panel bounds.",
+                **base,"bounds_match":False,"expected_screenshot_size":expected,"actual_screenshot_size":actual}
+    child_matches=comparison["matching_dom_labels"]
+    parent_matches=parent_comparison["matching_dom_labels"]
+    distinctive=[x for x in child_matches if normalize(x) not in {normalize(p) for p in (parent_labels or [])}]
+    distinctive_tokens={t for x in distinctive for t in normalize(x).split()}
+    if len(distinctive)<2 or len(distinctive_tokens)<2:
+        return {"status":"inconclusive","reason":"OCR must match at least two distinctive child-panel labels.",**base,"bounds_match":True,
+                "distinctive_child_labels":distinctive,"parent_labels_matched":parent_matches}
+    if len(parent_matches)>=len(distinctive):
+        return {"status":"inconclusive","reason":"OCR matches the parent panel as strongly as or more strongly than the child panel.",**base,
+                "bounds_match":True,"distinctive_child_labels":distinctive,"parent_labels_matched":parent_matches,
+                "parent_panel_dominates":True}
+    return {"status":"reconciled","identity_matches":True,"association_verified":True,"bounds_match":True,
             "expected_screenshot_size":expected,"actual_screenshot_size":actual,
-            "ocr_dom_comparison":comparison}
+            "distinctive_child_labels":distinctive,"parent_labels_matched":parent_matches,
+            "parent_panel_dominates":False,"ocr_dom_comparison":comparison,
+            "parent_ocr_dom_comparison":parent_comparison}
 
 
 def classify_observation(before_url: str, after_url: str, before_root: str, after_root: str,
@@ -380,8 +394,9 @@ async def run(args) -> dict:
               const probe='navdiag-'+out.length+'-'+Math.round(trigger.getBoundingClientRect().x)+'-'+Math.round(trigger.getBoundingClientRect().y);
               const panelProbe='navdiag-panel-'+Math.round(panel.getBoundingClientRect().x)+'-'+Math.round(panel.getBoundingClientRect().y)+'-'+out.length;
               trigger.setAttribute('data-navdiag-probe',probe);panel.setAttribute('data-navdiag-panel-probe',panelProbe);
+              const parentLabels=lis.map(parentLi=>{const parentTrigger=[...parentLi.children].find(x=>x.matches('a,button,[role="button"],[aria-expanded],[aria-haspopup]'))||parentLi.querySelector(':scope > a,:scope > button');return parentTrigger?label(parentTrigger):'';}).filter(Boolean);
               out.push({probe,panel_probe:panelProbe,label:text,relation:explicit?'explicit_submenu_control':'owned_nested_list',
-                panel_key:panelProbe,tag:trigger.tagName,href,
+                panel_key:panelProbe,parent_panel_labels:[...new Set(parentLabels)],tag:trigger.tagName,href,
                 explicit_toggle:explicit,aria_expanded:trigger.getAttribute('aria-expanded')});
             }
             return out;
@@ -425,7 +440,7 @@ async def run(args) -> dict:
                   screenshot_size=captured.size
                 ocr=ocr_menu_region(shot,{"x":0,"y":0,"width":screenshot_size[0],"height":screenshot_size[1]})
                 reconciliation=reconcile_panel_evidence(c["panel_probe"],pa.get("probe"),panel_box,
-                  screenshot_size,ocr,pa["labels"])
+                  screenshot_size,ocr,pa["labels"],c.get("parent_panel_labels",[]),pa.get("association_verified",False))
                 state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,
                   screenshot_target_probe=c["panel_probe"],screenshot_panel_bounds=panel_box,
                   screenshot_dimensions={"width":screenshot_size[0],"height":screenshot_size[1]},
