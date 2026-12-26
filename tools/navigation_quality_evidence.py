@@ -130,20 +130,22 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
             rejected_expanded_count += 1
             continue
         panel = item.get("controlled_panel") or {}
-        key = (tuple(item.get("parent_path") or []),
+        key = (item.get("replicate_id"),
+               tuple(item.get("parent_path") or []),
                str(item.get("label") or "").casefold(),
                str(panel.get("id") or ""))
         unique_states.setdefault(key, item)
     expanded_states = list(unique_states.values())
     crosscheck = mobile_interaction.get("ocr_dom_crosscheck") or {}
-    ocr_records = {x.get("screenshot"): x for x in (crosscheck.get("screenshots") or [])
+    ocr_records = {(x.get("screenshot_directory") or "", x.get("screenshot")): x
+                   for x in (crosscheck.get("screenshots") or [])
                    if isinstance(x, dict) and x.get("screenshot")}
     capture_fingerprint = mobile_interaction.get("capture_fingerprint")
     crosscheck_bound = bool(capture_fingerprint and crosscheck.get("capture_fingerprint") == capture_fingerprint)
     reconciled_states = []
     ocr_rejected_state_count = 0
     for item in expanded_states:
-        ocr = ocr_records.get(item.get("screenshot")) or {}
+        ocr = ocr_records.get((item.get("screenshot_directory") or "", item.get("screenshot"))) or {}
         ocr_matches = (crosscheck_bound and ocr.get("status") == "matching"
                        and ocr.get("parent_path") == (item.get("parent_path") or []))
         if ocr_matches:
@@ -159,11 +161,48 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
         else:
             ocr_rejected_state_count += 1
     expanded_states = reconciled_states
-    nested_states = [x for x in expanded_states if int(x.get("depth") or 0) >= 2]
+    replicate_observations = mobile_interaction.get("replicate_observations") or []
+    replicate_ids = [x.get("replicate_id") for x in replicate_observations
+                     if isinstance(x, dict) and x.get("replicate_id") is not None]
+    replicate_fingerprints = [x.get("capture_fingerprint") for x in replicate_observations
+                              if isinstance(x, dict) and x.get("capture_fingerprint")]
+    three_independent_replicates = bool(
+        len(replicate_observations) == 3
+        and len(set(replicate_ids)) == 3
+        and len(set(replicate_fingerprints)) == 3
+        and all(x.get("independent_capture") is True for x in replicate_observations)
+        and all(x.get("panel_ocr_reconciled") is True for x in replicate_observations)
+    )
+    path_sets = []
+    for observation in replicate_observations:
+        path_sets.append({
+            (tuple(x.get("parent_path") or []),
+             str(x.get("label") or "").casefold(),
+             str(x.get("controlled_panel_id") or ""))
+            for x in observation.get("verified_nested_paths") or []
+        })
+    common_paths = set.intersection(*path_sets) if len(path_sets) == 3 else set()
+    any_paths = set.union(*path_sets) if path_sets else set()
+    if three_independent_replicates and common_paths:
+        replicate_status = "consistent"
+    elif three_independent_replicates and not any_paths:
+        replicate_status = "no_nested_path_observed"
+    elif len(replicate_observations) == 3:
+        replicate_status = "inconsistent"
+    else:
+        replicate_status = "pending"
+    common_path_states = [
+        x for x in expanded_states
+        if (tuple(x.get("parent_path") or []),
+            str(x.get("label") or "").casefold(),
+            str((x.get("controlled_panel") or {}).get("id") or "")) in common_paths
+        and int(x.get("depth") or 0) >= 2
+    ]
+    nested_states = common_path_states
     touch_method = mobile_interaction.get("activation_method") == "playwright_touchscreen_tap"
     nested_interaction = {
-        "status": "verified" if nested_states and touch_method else
-                  "single_level_only" if expanded_states and touch_method else
+        "status": "verified" if nested_states and touch_method and replicate_status == "consistent" else
+                  "single_level_only" if expanded_states and touch_method and replicate_status == "no_nested_path_observed" else
                   "inconclusive" if mobile_interaction else "not_available",
         "activation_method": mobile_interaction.get("activation_method"),
         "menu_control": mobile_interaction.get("menu_control") or {},
@@ -187,10 +226,12 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
             for x in nested_states[:20]
         ],
         "replicate_consistency": {
-            "status": "pending",
+            "status": replicate_status,
             "required_independent_replicates": 3,
-            "observed_replicates": len(mobile_interaction.get("replicate_observations") or []),
-            "note": "A single capture can verify an interaction within its session; cross-replicate consistency is not claimed until three independently captured observations are supplied."
+            "observed_replicates": len(replicate_observations),
+            "consistent_nested_path_count": len(common_paths),
+            "independent_capture_fingerprints": len(set(replicate_fingerprints)),
+            "note": "A nested path is verified only when the same parent path, control label, and controlled panel ID are independently observed and panel-OCR-reconciled in all three browser reload captures."
         },
         "ocr_dom_crosscheck": mobile_interaction.get("ocr_dom_crosscheck") or {},
         "capture_fingerprint": mobile_interaction.get("capture_fingerprint"),
