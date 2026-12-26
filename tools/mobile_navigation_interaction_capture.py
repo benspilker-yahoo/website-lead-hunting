@@ -23,7 +23,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
         "scoring_eligibility": "diagnostic_only",
         "provider_prompt_inclusion": False,
         "score_aggregation_inclusion": False,
-        "viewport": await page.evaluate("() => ({width:innerWidth,height:innerHeight})"),
+        "viewport": await page.evaluate("() => ({width:innerWidth,height:innerHeight,visual_viewport:{width:visualViewport?.width||innerWidth,height:visualViewport?.height||innerHeight,scale:visualViewport?.scale||1,offsetLeft:visualViewport?.offsetLeft||0,offsetTop:visualViewport?.offsetTop||0}})"),
         "initial_state": None,
         "menu_control": None,
         "expanded_state": None,
