@@ -95,6 +95,30 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["outcomes"]["negative"][0]["code"], "menu_did_not_open")
             self.assertFalse(result["outcomes"]["inconclusive"])
 
+    async def test_hash_navigation_with_global_link_delta_is_not_a_verified_submenu(self):
+        await self.page.set_content("""
+        <header><button id="menu-toggle" aria-label="Menu" aria-controls="mobile-menu"
+          aria-expanded="false">Menu</button></header>
+        <nav id="mobile-menu" hidden>
+          <a id="services" href="#services-panel" onclick="document.querySelector('#services-panel').hidden=false">Services</a>
+          <div id="services-panel" hidden><a href="#detail">Detail</a></div>
+        </nav>
+        <script>
+          const menu=document.querySelector('#mobile-menu');
+          document.querySelector('#menu-toggle').addEventListener('click',()=>{
+            menu.hidden=false; document.querySelector('#menu-toggle').setAttribute('aria-expanded','true');
+          });
+        </script>
+        """)
+        with tempfile.TemporaryDirectory() as tmp:
+            result=await capture_mobile_navigation_interaction(self.page,Path(tmp))
+        self.assertFalse(any(x.get("status")=="expanded" and x.get("label")=="Services"
+                             for x in result["submenu_states"]))
+        self.assertTrue(any(x.get("status")=="inconclusive" and x.get("label")=="Services"
+                            for x in result["submenu_states"]))
+        self.assertTrue(any(x.get("code")=="submenu_expansion_not_verified"
+                            for x in result["outcomes"]["inconclusive"]))
+
     async def test_missing_toggle_is_inconclusive_not_a_defect(self):
         await self.page.set_content("<nav><a href='#home'>Home</a></nav>")
         with tempfile.TemporaryDirectory() as tmp:
