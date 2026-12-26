@@ -392,6 +392,7 @@ async def run(args) -> dict:
             except Exception as exc:
               state.update(status="inconclusive",reason="interaction_error:"+type(exc).__name__)
             report["submenu_states"].append(state)
+        await inspect(1, [])
         expanded=sum(x.get("status")=="expanded" for x in report["submenu_states"])
         uncertain=sum(x.get("status")=="inconclusive" for x in report["submenu_states"])
         rejected=sum(x.get("status")=="rejected_navigation" for x in report["submenu_states"])
