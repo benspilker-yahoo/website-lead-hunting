@@ -60,6 +60,13 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('"hero_imagery":hero_visual_evidence.get("status")', source)
         self.assertNotIn('"hero_imagery":hero_text_packet.get("status")', source)
 
+    def test_runner_requires_verbatim_local_hero_caption_for_yes_or_no_relevance(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("initial_hero_choice in {\"yes\",\"no\"}", source)
+        self.assertIn("hero_imagery_evidence.has_quoted_caption_evidence(hero_text_packet,initial_hero_note)", source)
+        self.assertIn('cue_id=="hero_business_relevance_mismatch" and choice in {"yes","no"}', source)
+        self.assertIn("hero_imagery_evidence.has_quoted_caption_evidence(hero_text_packet,note)", source)
+
     def test_runner_preserves_twelve_view_and_text_only_contract(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("if crop.size == 0:", source)
