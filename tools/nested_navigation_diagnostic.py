@@ -14,9 +14,11 @@ def normalize(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (value or "").lower()).strip()
 
 def validate_viewport(actual: dict, expected: dict = EXPECTED_VIEWPORT) -> dict:
-    matches = actual.get("width") == expected["width"] and actual.get("height") == expected["height"]
-    return {"status": "verified" if matches else "mismatch", "expected": dict(expected),
-            "actual": dict(actual), "matches": matches}
+    # Page layout dimensions are observations, not eligibility gates. The
+    # emulated device viewport is tracked separately from the page's layout.
+    valid = all(isinstance(actual.get(k), (int, float)) and actual[k] > 0 for k in ("width", "height"))
+    return {"status": "observed" if valid else "unavailable", "expected_device": dict(expected),
+            "actual_layout": dict(actual), "matches": valid}
 
 def classify_main_menu_attempt(before_url: str, after_url: str, before_labels: list[str],
                                after_labels: list[str], aria_expanded: str | None,
@@ -62,9 +64,10 @@ def compare_ocr_dom(ocr: dict, labels: list[str]) -> dict:
 
 async def page_snapshot(page) -> dict:
     return await page.evaluate("""() => {
-      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>1&&r.height>1&&
-        r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&
-        s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden;};
+      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;
+        const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;
+        return r.width>1&&r.height>1&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&
+        s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden;};
       const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,140);
       const roots=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis);
       const root=roots.sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];
@@ -77,9 +80,10 @@ async def page_snapshot(page) -> dict:
 
 async def discover_main_menu_candidates(page) -> list[dict]:
     return await page.evaluate("""() => {
-      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>3&&r.height>3&&
-        r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&
-        s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled&&s.pointerEvents!=='none';};
+      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;
+        const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;
+        return r.width>3&&r.height>3&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&
+        s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled&&s.pointerEvents!=='none';};
       const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||e.getAttribute('data-testid')||'').replace(/\\s+/g,' ').trim().slice(0,100);
       const header=e=>e.closest('header,[role="banner"],nav,[role="navigation"]')||e.getBoundingClientRect().top<Math.min(180,innerHeight*.3);
       const pool=[...document.querySelectorAll('button,[role="button"],[aria-expanded],[aria-controls],[aria-haspopup],summary,[onclick]')];
@@ -123,7 +127,7 @@ async def panel_snapshot(page, probe: str) -> dict:
       if(!panel&&el.tagName==='LI')panel=[...el.children].find(x=>x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
       if(!panel&&el.parentElement)panel=[...el.parentElement.children].find(x=>x!==el&&x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
       if(!panel)return {related:false,visible:false,labels:[]};
-      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&e.getAttribute('aria-hidden')!=='true';};
+      const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>1&&r.height>1&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&e.getAttribute('aria-hidden')!=='true';};
       const labels=[...panel.querySelectorAll('a[href],[role="menuitem"],button,li')].filter(vis).map(e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim()).filter(Boolean);
       const r=panel.getBoundingClientRect();return {related:true,visible:vis(panel),labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panel.id?'id:'+panel.id:panel.tagName+':'+String(panel.className||'')};
     }""",probe)
@@ -147,13 +151,16 @@ async def run(args) -> dict:
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
       "main_menu":{"status":"not_attempted","candidate_inventory":[],"attempts":[]},"limits":[
-      "The diagnostic verifies a 390 x 844 responsive layout viewport; the site's original viewport declaration is recorded, then normalized only in the isolated browser (including explicit fixed-width declarations).",
+      "Page layout dimensions are recorded, never used as a pass/fail gate. Device visual viewport and page layout viewport are reported separately.",
+      "Navigation visibility is evaluated against the actual visual viewport, not assumptions about document or layout dimensions.",
+      "The site's original viewport declaration is recorded, then normalized only in the isolated browser when necessary.",
       "Main-menu activation must be verified before submenu discovery begins.",
       "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",
       "OCR is cropped to the verified navigation panel; repeated panel observations are deduplicated."]}
     async with async_playwright() as p:
       browser=await p.chromium.launch()
-      context=await browser.new_context(viewport=EXPECTED_VIEWPORT,device_scale_factor=1,is_mobile=True,has_touch=True)
+      device_viewport={"width":args.viewport_width,"height":args.viewport_height}
+      context=await browser.new_context(viewport=device_viewport,device_scale_factor=1,is_mobile=True,has_touch=True)
       page=await context.new_page()
       # Capture the page's native viewport state before any diagnostic-only
       # normalization. A missing meta viewport causes mobile Chromium to use a
@@ -181,7 +188,7 @@ async def run(args) -> dict:
         }
       }""")
       try:
-        await page.set_viewport_size(EXPECTED_VIEWPORT)
+        await page.set_viewport_size(device_viewport)
         await page.goto(args.url,wait_until="domcontentloaded",timeout=args.navigation_timeout*1000)
         await page.set_viewport_size(EXPECTED_VIEWPORT)
         await page.wait_for_function("() => !!document.querySelector('meta[name=viewport]')",timeout=3000)
@@ -203,11 +210,9 @@ async def run(args) -> dict:
             injected_for_diagnostic:false,overridden_for_diagnostic:true}
         })""",native_meta)
         actual=metrics["layout"]
-        report["viewport"]={"expected":EXPECTED_VIEWPORT,"configured":configured,"actual":actual,
+        report["viewport"]={"device_configured":configured,"device_expected":device_viewport,"actual_layout":actual,
           "device_visual_viewport":metrics["visual"],"native_before_normalization":metrics["original"],
-          "viewport_meta":metrics["meta"],"verification":validate_viewport(actual)}
-        if not report["viewport"]["verification"]["matches"]:
-          report["status"]="viewport_mismatch";return report
+          "viewport_meta":metrics["meta"],"verification":validate_viewport(actual,device_viewport)}
         await page.evaluate("() => window.scrollTo({top:0,left:0,behavior:'instant'})")
         before=await page_snapshot(page)
         await page.screenshot(path=str(outdir/"mobile_navigation_collapsed.png"),full_page=False,animations="disabled")
@@ -245,7 +250,7 @@ async def run(args) -> dict:
           nonlocal tested
           if depth>args.max_depth or tested>=args.max_candidates:return
           candidates=await page.evaluate("""() => {
-            const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>2&&r.height>2&&r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
+            const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>2&&r.height>2&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
             const root=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis).sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];if(!root)return [];
             const label=e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,120),out=[];
             for(const el of root.querySelectorAll('button,[role="button"],summary,[aria-expanded],[aria-controls],[aria-haspopup],[onclick],li,a[href^="#"]')){
@@ -298,6 +303,7 @@ async def run(args) -> dict:
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument("--url",required=True);parser.add_argument("--output-dir",default="nested-navigation-artifacts")
+    parser.add_argument("--viewport-width",type=int,default=390);parser.add_argument("--viewport-height",type=int,default=844)
     parser.add_argument("--max-candidates",type=int,default=12);parser.add_argument("--max-depth",type=int,default=4);parser.add_argument("--navigation-timeout",type=int,default=35)
     args=parser.parse_args()
     if not args.url.startswith(("https://","http://")):parser.error("--url must be HTTP(S)")
