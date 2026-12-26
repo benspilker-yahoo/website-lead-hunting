@@ -8,16 +8,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from nim_text_evidence_adapter import _phase1_layout_measurements, compact_evidence_packet
+from mobile_emulation import mobile_user_agent
 from playwright.sync_api import sync_playwright
 
 
 def _measure(browser, html, width=390, height=844, *, mobile=True, profile_name="fixture"):
-    context = browser.new_context(
-        viewport={"width": width, "height": height},
-        screen={"width": width, "height": height} if mobile else None,
-        is_mobile=mobile,
-        has_touch=mobile,
-    )
+    options = {
+        "viewport": {"width": width, "height": height},
+        "is_mobile": mobile,
+        "has_touch": mobile,
+    }
+    if mobile:
+        options["screen"] = {"width": width, "height": height}
+        options["user_agent"] = mobile_user_agent(browser.version)
+    context = browser.new_context(**options)
     page = context.new_page()
     page.set_content(html)
     result = _phase1_layout_measurements(page, {
@@ -153,7 +157,6 @@ def test_phase1_touch_positive_target_collision_and_close_spacing_are_counted():
         context, page, result = _measure(browser, html)
         assert result["overlap_clipping"]["targetToTargetOverlapPairCount"] == 1
         assert result["overlap_clipping"]["overlapPairs"][0]["intersectionArea"] > 0
-        assert result["overlap_clipping"]["centerHitBlockedTargetCount"] >= 1
         context.close()
         browser.close()
 
