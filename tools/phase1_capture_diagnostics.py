@@ -10,9 +10,10 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
       const round = n => Math.round(Number(n || 0) * 100) / 100;
       const visible = el => {
         const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+        // Inventory the whole rendered document, not only the initial viewport.
+        // Hit testing below is restricted to points that are currently in view.
         return r.width > 0 && r.height > 0 && s.display !== 'none' &&
-          s.visibility !== 'hidden' && Number(s.opacity) > 0 &&
-          r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+          s.visibility !== 'hidden' && Number(s.opacity) > 0;
       };
       const rect = el => {
         const r = el.getBoundingClientRect();
@@ -28,7 +29,8 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
         if (seen.has(el) || !visible(el)) continue;
         if (getComputedStyle(el).cursor === 'pointer') { candidates.push(el); seen.add(el); }
       }
-      const targets = candidates.filter(visible).slice(0,500).map((el,index) => {
+      const visibleCandidates = candidates.filter(visible);
+      const targets = visibleCandidates.slice(0,500).map((el,index) => {
         const r = rect(el), x = r.x + r.width/2, y = r.y + r.height/2;
         const hit = document.elementFromPoint(Math.max(0,Math.min(innerWidth-1,x)),
           Math.max(0,Math.min(innerHeight-1,y)));
@@ -95,7 +97,11 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
         viewport_meta:{present:!!viewportMeta,content:viewportMeta?.content||null},
         document:{scroll_width:document.documentElement.scrollWidth,scroll_height:document.documentElement.scrollHeight,
           horizontal_overflow_px:Math.max(0,document.documentElement.scrollWidth-innerWidth)},
-        landmarks,interactive_target_count:targets.length,interactive_targets:targets,
+        landmarks,interactive_target_count:targets.length,
+        interactive_target_inventory_total:visibleCandidates.length,
+        interactive_target_sample_truncated:visibleCandidates.length>500,
+        interactive_target_inventory_scope:"all_rendered_document_controls",
+        interactive_targets:targets,
         overlap_count:overlaps.length,overlap_samples:overlaps.slice(0,160),
         close_spacing_count:gaps.length,close_spacing_samples:gaps.slice(0,160),
         touch_target_summary:{at_least_44x44:targets.filter(x=>x.hitbox_at_least_44x44).length,
