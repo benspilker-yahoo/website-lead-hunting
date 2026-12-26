@@ -25,8 +25,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run_analysis: ${{ steps.filter.outputs.run_analysis }}
+    steps:
+      - name: Check whether this push changed the explicit trigger file
+        id: filter
+        shell: bash
+        run: |
+          python - <<'PY'
+import json
+import os
+from pathlib import Path
+event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+paths = []
+for commit in event.get("commits", []):
+    paths.extend(commit.get("added", []))
+    paths.extend(commit.get("modified", []))
+    paths.extend(commit.get("removed", []))
+should_run = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" or ".github/creative-stone-duckai-gap-analysis-trigger" in paths
+with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+    output.write("run_analysis=" + str(should_run).lower() + "\n")
+print("DuckAI visual gap analysis requested:", should_run)
+PY
+
   visual-gap-analysis:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(toJson(github.event), '.github/creative-stone-duckai-gap-analysis-trigger') }}
+    needs: gate
+    if: needs.gate.outputs.run_analysis == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container:
