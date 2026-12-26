@@ -112,6 +112,7 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
                   "single_level_only" if expanded_states and touch_method else
                   "inconclusive" if mobile_interaction else "not_available",
         "activation_method": mobile_interaction.get("activation_method"),
+        "menu_control": mobile_interaction.get("menu_control") or {},
         "touch_activation_verified": bool(expanded_states and touch_method),
         "nested_expansion_verified": bool(nested_states and touch_method),
         "navigation_depth": mobile_interaction.get("navigation_depth"),
@@ -120,6 +121,7 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
             {"label": x.get("label"), "depth": x.get("depth"),
              "parent_path": x.get("parent_path") or [],
              "visible_navigation_labels": (x.get("visible_navigation_labels") or [])[:40],
+             "touch_target_geometry": x.get("touch_target_geometry") or {},
              "screenshot": x.get("screenshot")}
             for x in nested_states[:20]
         ],
