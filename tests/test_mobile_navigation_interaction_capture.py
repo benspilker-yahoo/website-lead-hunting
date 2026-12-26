@@ -112,6 +112,13 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
           <button id="custom-submenu" aria-controls="custom-submenu-panel" aria-expanded="false">More services</button>
           <div id="custom-submenu-panel" hidden><a href="#detail">Detail</a></div>
         </div>
+
+        <script>
+          const nested=document.querySelector('#custom-submenu');
+          const nestedPanel=document.querySelector('#custom-submenu-panel');
+          nested.addEventListener('click',()=>{nestedPanel.hidden=!nestedPanel.hidden;
+            nested.setAttribute('aria-expanded',String(!nestedPanel.hidden));});
+        </script>
         """)
         with tempfile.TemporaryDirectory() as tmp:
             result = await capture_mobile_navigation_interaction(self.page, Path(tmp))
