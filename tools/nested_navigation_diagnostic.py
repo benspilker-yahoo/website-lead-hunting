@@ -626,6 +626,36 @@ async def inspect_mobile_services_touch(page, outdir: Path) -> dict:
           a.setAttribute('data-run35-services','true');
         }""")
         locator=page.locator('a[data-run35-services="true"]')
+        # Compare SERVICES' actual hit-test coverage before and after its panel opens.
+        # The closed measurement is captured before any touch; the open measurement
+        # is captured immediately after the parent panel becomes visible.
+        async def measure_services_phase(phase: str) -> dict:
+            return await page.evaluate("""(phase) => {
+              const a=document.querySelector('a[data-run35-services="true"]');
+              if(!a)return {phase,found:false};
+              const vv=visualViewport,scale=vv?.scale||1,ox=vv?.offsetLeft||0,oy=vv?.offsetTop||0;
+              const r=a.getBoundingClientRect();
+              const physical={x:(r.x-ox)*scale,y:(r.y-oy)*scale,width:r.width*scale,height:r.height*scale};
+              const screen={width:Math.round((vv?.width||innerWidth)*scale),height:Math.round((vv?.height||innerHeight)*scale)};
+              const intersect=(x,y,w,h,b)=>{const left=Math.max(x,b.x),top=Math.max(y,b.y),right=Math.min(x+w,b.x+b.width),bottom=Math.min(y+h,b.y+b.height);return {x:left,y:top,width:Math.max(0,right-left),height:Math.max(0,bottom-top)};};
+              const viewportVisible=intersect(physical.x,physical.y,physical.width,physical.height,{x:0,y:0,...screen});
+              let visible={...viewportVisible},clips=[];
+              for(let p=a.parentElement;p&&p!==document.documentElement;p=p.parentElement){const s=getComputedStyle(p),cx=/(hidden|clip|auto|scroll)/.test(s.overflowX),cy=/(hidden|clip|auto|scroll)/.test(s.overflowY);if(!cx&&!cy)continue;
+                const q=p.getBoundingClientRect(),clip={x:(q.x+p.clientLeft-ox)*scale,y:(q.y+p.clientTop-oy)*scale,width:p.clientWidth*scale,height:p.clientHeight*scale};
+                const old={...visible};if(cx){const left=Math.max(old.x,clip.x),right=Math.min(old.x+old.width,clip.x+clip.width);visible.x=left;visible.width=Math.max(0,right-left);}if(cy){const top=Math.max(old.y,clip.y),bottom=Math.min(old.y+old.height,clip.y+clip.height);visible.y=top;visible.height=Math.max(0,bottom-top);}
+                clips.push({tag:p.tagName.toLowerCase(),overflowX:s.overflowX,overflowY:s.overflowY,clip_padding_box:clip});}
+              const points=[];for(let row=0;row<5;row++)for(let col=0;col<5;col++){const x=visible.x+visible.width*(col+.5)/5,y=visible.y+visible.height*(row+.5)/5,node=document.elementFromPoint(x/scale+ox,y/scale+oy);points.push({row,col,hit:node?.tagName?.toLowerCase()||null,target_or_descendant:!!node&&(node===a||a.contains(node))});}
+              const hits=points.filter(p=>p.target_or_descendant).length,area=b=>b.width*b.height,total=area(physical),vp=area(viewportVisible),vis=area(visible);
+              return {phase,found:true,control:{text:(a.innerText||a.textContent||'').trim(),href:a.getAttribute('href')},
+                physical_screen_bounds:Object.fromEntries(['x','y','width','height'].map(k=>[k,+physical[k].toFixed(2)])),
+                viewport_visible_bounds:Object.fromEntries(['x','y','width','height'].map(k=>[k,+viewportVisible[k].toFixed(2)])),
+                ancestor_visible_bounds:Object.fromEntries(['x','y','width','height'].map(k=>[k,+visible[k].toFixed(2)])),
+                viewport_clipped_fraction:total?+(1-vp/total).toFixed(4):null,ancestor_clipped_fraction:vp?+(1-vis/vp).toFixed(4):null,
+                ancestor_clips:clips,hit_test_grid:{rows:5,columns:5,target_hits:hits,total_points:25,target_hit_fraction:+(hits/25).toFixed(2),points},
+                center_hit_test:(()=>{const n=document.elementFromPoint((physical.x+physical.width/2)/scale+ox,(physical.y+physical.height/2)/scale+oy);return {hit:n?.tagName?.toLowerCase()||null,target_or_descendant:!!n&&(n===a||a.contains(n))};})(),
+                viewport:{device_screen:screen,layout:{width:innerWidth,height:innerHeight},visual:{width:vv?.width||innerWidth,height:vv?.height||innerHeight,scale,offsetLeft:ox,offsetTop:oy}}};
+            }""",phase)
+        result["services_hit_test_closed"]=await measure_services_phase("menu_closed_before_touch")
         await locator.tap(timeout=3000)
         await page.wait_for_timeout(500)
         state=await page.evaluate("""() => {
@@ -641,6 +671,7 @@ async def inspect_mobile_services_touch(page, outdir: Path) -> dict:
             labels,touch_events:window.__navdiagServicesTouchEvents||[]};
         }""")
         result["after_services_touch"]=state
+        result["services_hit_test_open"]=await measure_services_phase("services_panel_open_after_touch")
         if state["url"]!=info.get("url",state["url"]):
             result.update(status="navigation_occurred_unexpectedly")
             return result
@@ -783,7 +814,7 @@ async def inspect_mobile_services_touch(page, outdir: Path) -> dict:
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v16","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v17","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
