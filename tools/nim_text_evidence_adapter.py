@@ -730,7 +730,7 @@ def _extract_copyright_years(text: str) -> list[int]:
     return sorted(set(found))
 
 
-def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> tuple[dict, dict]:
+def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str, capture_manifest: dict | None = None) -> tuple[dict, dict]:
     per_view = {}
     for view in views:
         path = capture_dir / f"{view}.jpg"
@@ -739,7 +739,10 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
         per_view[view] = _image_features(path)
     dom = _dom_evidence(url, list(per_view))
     from navigation_quality_evidence import collect_navigation_quality_evidence
-    navigation_quality_evidence = collect_navigation_quality_evidence(dom, per_view)
+    mobile_navigation_interaction = ((capture_manifest or {}).get("mobile_navigation_interaction") or {})
+    navigation_quality_evidence = collect_navigation_quality_evidence(
+        dom, per_view, mobile_navigation_interaction
+    )
     page_flow = {}
     hero_media = {"status": "unknown"}
     for viewport, snapshot in dom.items():
@@ -902,9 +905,11 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
             "interpretation": "Raw responsive, overlap/clipping, and touch-target measurements only. No NIM interpretation or scoring contribution.",
         },
         "navigation_quality_evidence": navigation_quality_evidence,
+        "mobile_navigation_interaction": mobile_navigation_interaction,
         "interpretation_rules": [
             "Navigation evidence includes full DOM menu hierarchy (including hidden descendants), nested depth, disclosure semantics, menu geometry, computed styling cues, and header/navigation OCR. Treat style cues as descriptive, not proof of a dated design.",
             "A single submenu is not automatically a usability defect. Consider depth, unclear hierarchy, excessive mobile menu area/density, control semantics, and OCR-confirmed labels; distinguish observed DOM facts from inferred user impact.",
+            "Use mobile_navigation_interaction only as verified when same-session touchscreen taps produced observed expansion transitions and its screenshot/OCR cross-check is reconciled; report nested paths and physical usability evidence, but do not infer a defect from depth alone.",
             "Use OCR words and normalized boxes to assess text hierarchy, density, and visible text placement.",
             "Regional OCR crops overlap intentionally; repeated words across crops are duplicate observations, not repeated page content. Cite the parent view and crop_id when using regional evidence.",
             "Prefer higher-confidence crop observations when OCR passes disagree; treat low-confidence or isolated OCR tokens as tentative and corroborate them with DOM text or another view.",
@@ -1044,6 +1049,7 @@ def compact_evidence_packet(packet: dict) -> dict:
         "interpretation_rules": packet.get("interpretation_rules") or [],
         "derived_visual_signals": packet.get("derived_visual_signals") or {},
         "navigation_quality_evidence": packet.get("navigation_quality_evidence") or {},
+        "mobile_navigation_interaction": packet.get("mobile_navigation_interaction") or {},
         "factor_evidence_bridge": packet.get("factor_evidence_bridge") or {},
         "interaction_functional_audit": packet.get("interaction_functional_audit") or {},
         "ocr_structural_checks": packet.get("ocr_structural_checks") or {},
