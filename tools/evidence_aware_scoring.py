@@ -322,6 +322,10 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
         if hero and hero.get("state") in {"assessed", "uncertain"} and hero.get("severity") in {None, "none"}:
             hero_validation = _hero_clean_evidence_validation(
                 derived_signals, cue_answers, cue_evidence)
+            replicate["hero_evidence_validation"] = {
+                **(replicate.get("hero_evidence_validation") or {}),
+                **hero_validation,
+            }
             if hero_validation.get("status") != "passed":
                 _uncertain(
                     hero, "hero_imagery_current_run_evidence_incomplete",
