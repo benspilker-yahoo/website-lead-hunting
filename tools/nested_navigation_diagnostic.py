@@ -402,22 +402,29 @@ async def run(args) -> dict:
             loc=page.locator('[data-navdiag-probe='+json.dumps(c["probe"])+']')
             state={"label":c["label"],"depth":depth,"parent_path":parent_path,
               "panel_key":c["panel_key"],"control_relation":c["relation"],
-              "interaction":"hover_then_toggle_only_if_explicit","mobile_touch_activation":"not_verified"}
+              "interaction":"touch_first_for_explicit_submenu_toggles","mobile_touch_activation":"not_verified"}
             try:
               # Keep the already-open parent menu intact. A normal anchor is
               # never clicked: hover the actual child trigger and inspect its
               # owned nested list. Click is reserved for explicit toggle controls.
-              await loc.hover(timeout=2500);await page.wait_for_timeout(450)
-              after_hover=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"],c["panel_probe"])
-              decision=classify_observation(before_nav["url"],after_hover["url"],
-                before_nav["root"],after_hover["root"],pb,pa,seen_panels)
-              if decision["status"]!="expanded" and c["explicit_toggle"] and c["tag"]!="A":
-                await loc.click(timeout=1800);await page.wait_for_timeout(350)
-                after_toggle=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"])
+              # Nested controls are tested with touch, not desktop hover. Only
+              # explicit toggles or non-navigating controls may be tapped.
+              href=(c.get("href") or "").strip()
+              if c["explicit_toggle"] and (c["tag"]!="A" or not href or href.startswith("#")):
+                await loc.tap(timeout=2200);await page.wait_for_timeout(450)
+                after_toggle=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"],c["panel_probe"])
                 decision=classify_observation(before_nav["url"],after_toggle["url"],
                   before_nav["root"],after_toggle["root"],pb,pa,seen_panels)
-                state["interaction"]="hover_then_touch_safe_explicit_toggle"
+                state["interaction"]="touch_tap_explicit_submenu_toggle"
                 if decision["status"]=="expanded":state["mobile_touch_activation"]="verified_for_this_submenu_control"
+              else:
+                # A normal destination link is never clicked. Hover is retained
+                # only as supporting evidence, not as mobile activation proof.
+                await loc.hover(timeout=1800);await page.wait_for_timeout(300)
+                after_hover=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"],c["panel_probe"])
+                decision=classify_observation(before_nav["url"],after_hover["url"],
+                  before_nav["root"],after_hover["root"],pb,pa,seen_panels)
+                state["interaction"]="hover_supporting_evidence_only"
               state.update(decision)
               if decision["status"]=="expanded":
                 shot=outdir/f"submenu_{depth}_{tested}_{re.sub(r'[^a-zA-Z0-9_-]+','_',c['label'])[:30] or 'submenu'}.png"
