@@ -133,6 +133,7 @@ jobs:
           SITE_LOCATION: ${{ inputs.location || '' }}
           REPLICATE_COUNT: ${{ inputs.replicates || '3' }}
           NAVIGATION_REVIEW_PATH: ${{ steps.target.outputs.navigation_review_path || inputs.navigation_review_path || '' }}
+        shell: bash
         run: |
           ARGS=(
             --url "$SITE_URL"
