@@ -1,0 +1,63 @@
+{
+  "schema_version": "nested-mobile-navigation-human-review-v1",
+  "status": "confirmed",
+  "reviewer_type": "human",
+  "issue_id": "mobile-nav:services:pavers:pavers",
+  "impact_evidence": "The visitor must open SERVICES, then PAVERS, then a second PAVERS level to reach the child destinations. Repeating the PAVERS label across parent and child levels creates an unnecessary drill-down and makes the destination hierarchy harder to understand.",
+  "additional_navigation_effort_confirmed": true,
+  "historical_interaction_verification": {
+    "status": "verified",
+    "activation_method": "playwright_touchscreen_tap",
+    "touch_activation_verified": true,
+    "nested_expansion_verified": true,
+    "verified_nested_paths": [
+      {
+        "path": [
+          "SERVICES",
+          "PAVERS",
+          "PAVERS"
+        ],
+        "child_count": 7
+      }
+    ],
+    "replicate_consistency": {
+      "status": "consistent",
+      "independent_capture_fingerprints": 2
+    },
+    "viewport": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "independent_evidence": [
+    {
+      "type": "touch_interaction",
+      "run_id": "run-37",
+      "ref": "Run 37: touchscreen activation verified SERVICES then PAVERS expansion at 390x844."
+    },
+    {
+      "type": "panel_ocr_dom_reconciliation",
+      "run_id": "run-38",
+      "ref": "Run 38: nested PAVERS child panel captured; 25/25 hit-test samples reached the PAVERS target."
+    },
+    {
+      "type": "human_visual_confirmation",
+      "run_id": "human-review-2026-12-26",
+      "ref": "User visually confirmed that a second PAVERS level exists inside PAVERS."
+    }
+  ],
+  "distinct_root_cause": true,
+  "not_viewport_scaling_only": true,
+  "not_same_as_touch_target_defect": true,
+  "deduplication_review": {
+    "status": "passed",
+    "existing_layout_issue_id": "mobile-touch-target-sizing",
+    "nested_navigation_issue_id": "mobile-nav:services:pavers:pavers",
+    "same_root_cause": false,
+    "excluded_separate_issue_ids": [
+      "mobile-viewport-scaling-1160",
+      "mobile-touch-target-sizing"
+    ],
+    "rationale": "The additional navigation effort is caused by the repeated nested category path. The existing five-point layout_mobile deduction concerns undersized touch targets; desktop-width viewport scaling is a separate diagnostic. Neither is counted again as nested-navigation evidence."
+  }
+}
