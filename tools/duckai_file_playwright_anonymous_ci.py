@@ -458,12 +458,16 @@ def run() -> int:
             if args.chunk_mode == "rubric_then_evidence":
                 if args.chunks < 3:
                     raise ValueError("rubric_then_evidence requires at least --chunks 3 for bounded context delivery.")
+                if not image_files:
+                    raise ValueError("rubric_then_evidence requires screenshot files.")
                 acknowledgements = []
                 response_text = ""
                 run_metadata = {}
-                for index, (label, message) in enumerate(assessment_messages, start=1):
-                    is_final = index == len(assessment_messages)
-                    chunk_response, chunk_metadata = run_stage_once(
+                # First establish the rubric and compact audit context in one
+                # conversation. The final context fragment is held until the
+                # final evidence turn so its instructions accompany the review.
+                for index, (label, message) in enumerate(assessment_messages[:-1], start=1):
+                    chunk_response, _ = run_stage_once(
                         page=page,
                         timeout_ms=args.timeout_ms,
                         prompt_text=message,
@@ -474,30 +478,74 @@ def run() -> int:
                         allow_retry=False,
                         stage_name=f"{args.stage_name}_{label.replace(' ', '_')}",
                         error_screenshot=error_screenshot,
-                        image_files=image_files if is_final else [],
-                        expect_review_score=bool((args.expect_factor_scorecard or args.expect_review_score) and is_final),
+                        image_files=[],
+                        expect_review_score=False,
                         provider="Duck.ai",
                         allow_new_chat_fallback=False,
                         allow_response_followup=False,
                     )
-                    if is_final:
-                        response_text, run_metadata = chunk_response, chunk_metadata
+                    expected_ack = f"ACK {index}/{len(assessment_messages)}"
+                    if expected_ack not in chunk_response.upper():
+                        raise RuntimeError(
+                            f"Duck.ai did not acknowledge {label} in the same chat; "
+                            "remaining context and screenshots were not sent."
+                        )
+                    acknowledgements.append(expected_ack)
+
+                image_batches = [image_files[i:i + 3] for i in range(0, len(image_files), 3)]
+                if any(len(batch) > 3 for batch in image_batches):
+                    raise RuntimeError("Duck.ai image batch exceeded its three-image limit.")
+                all_attachments = []
+                for batch_index, batch in enumerate(image_batches, start=1):
+                    is_final_batch = batch_index == len(image_batches)
+                    if is_final_batch:
+                        message = assessment_messages[-1][1]
                     else:
-                        expected_ack = f"ACK {index}/{len(assessment_messages)}"
-                        if expected_ack not in chunk_response.upper():
+                        message = (
+                            f"Evidence image batch {batch_index}/{len(image_batches)}. "
+                            "Inspect and retain these screenshots as visual evidence for the Creative Stone review. "
+                            "Do not provide findings yet. Reply exactly: "
+                            f"ACK IMAGE {batch_index}/{len(image_batches)}."
+                        )
+                    batch_response, batch_metadata = run_stage_once(
+                        page=page,
+                        timeout_ms=args.timeout_ms,
+                        prompt_text=message,
+                        wait_seconds=args.wait_seconds,
+                        post_response_wait_seconds=args.post_response_wait_seconds,
+                        response_settle_seconds=args.response_settle_seconds,
+                        max_settle_wait_seconds=args.max_settle_wait_seconds,
+                        allow_retry=False,
+                        stage_name=f"{args.stage_name}_evidence_batch_{batch_index}",
+                        error_screenshot=error_screenshot,
+                        image_files=batch,
+                        expect_review_score=bool((args.expect_factor_scorecard or args.expect_review_score) and is_final_batch),
+                        provider="Duck.ai",
+                        allow_new_chat_fallback=False,
+                        allow_response_followup=False,
+                    )
+                    all_attachments.extend(batch_metadata.get("image_attachments") or [])
+                    if is_final_batch:
+                        response_text, run_metadata = batch_response, batch_metadata
+                    else:
+                        expected_ack = f"ACK IMAGE {batch_index}/{len(image_batches)}"
+                        if expected_ack not in batch_response.upper():
                             raise RuntimeError(
-                                f"Duck.ai did not acknowledge {label} in the same chat; "
-                                "remaining candidate context and screenshots were not sent."
+                                f"Duck.ai did not acknowledge screenshot batch {batch_index}; "
+                                "the remaining screenshots were not sent."
                             )
                         acknowledgements.append(expected_ack)
+                run_metadata["image_attachments"] = all_attachments
                 run_metadata.update({
                     "chunk_mode": args.chunk_mode,
-                    "chunks": len(assessment_messages),
+                    "context_chunks": len(assessment_messages),
+                    "evidence_batches": len(image_batches),
+                    "images_per_evidence_batch": 3,
                     "rubric_version": ASSESSMENT_VERSION,
                     "chunk_payload_chars": [len(message) for _, message in assessment_messages],
                     "total_chunked_payload_chars": sum(len(message) for _, message in assessment_messages),
                     "rubric_acknowledged": "ACK 1/" + str(len(assessment_messages)) in acknowledgements,
-                    "context_acknowledgements": acknowledgements[1:],
+                    "context_acknowledgements": acknowledgements,
                     "evidence_image_count": len(image_files),
                     "page_refreshed": bool(args.refresh_before_send),
                     "thread_reused": True,
