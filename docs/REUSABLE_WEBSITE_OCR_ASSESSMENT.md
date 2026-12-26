@@ -120,6 +120,14 @@ The runner derives interaction applicability from desktop and mobile DOM control
 
 Each run emits `factor-review-packet.json` alongside the main evidence. It assigns stable evidence IDs to the six design-freshness dimensions and lists full-resolution image assets with dimensions, technical metrics, captions, and separate semantic/aesthetic evidence. Small unlabeled utility glyphs remain in the raw inventory but are excluded from content-image quality review. The packet intentionally contains no human labels or factor scores.
 
+## Touch-verified nested mobile navigation
+
+The reusable twelve-view capture now runs the existing mobile navigation interaction collector in the same mobile Playwright session, after the scored screenshots have been saved. The collector uses touchscreen taps for the menu and nested disclosures, records the parent path and visible labels, captures collapsed/expanded/nested screenshots, and retains the OCR/DOM reconciliation and capture fingerprint.
+
+The reusable runner passes this evidence into the navigation-quality collector and the text-only NIM packet. NIM is instructed to distinguish actual touch-verified expansion from hidden DOM descendants and to judge visitor effort rather than treating menu depth alone as a defect. Failed or ambiguous activation and unreconciled panel evidence remain inconclusive. Screenshot bytes remain local and are not sent to NIM.
+
+The diagnostic remains mapped to the existing layout_mobile factor and is excluded from automatic score aggregation. The proposed additional five-point contribution for a confirmed nested-navigation usability defect remains inactive until a separate rubric/scorer change is approved and regression-tested.
+
 ## Readability severity reconciliation
 
 The OCR rubric now distinguishes defect presence from user impact:
