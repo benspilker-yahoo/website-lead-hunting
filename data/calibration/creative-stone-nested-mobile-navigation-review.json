@@ -59,5 +59,6 @@
       "mobile-touch-target-sizing"
     ],
     "rationale": "The additional navigation effort is caused by the repeated nested category path. The existing five-point layout_mobile deduction concerns undersized touch targets; desktop-width viewport scaling is a separate diagnostic. Neither is counted again as nested-navigation evidence."
-  }
+  },
+  "site_url": "https://www.creativestoneandwoodwork.com/"
 }
