@@ -50,7 +50,7 @@ jobs:
             tests/test_interaction_functional_audit.py \
             tests/test_visual_factor_scoring.py \
             tests/test_phase1_capture_integration.py \
-            tests/test_mobile_navigation_interaction_capture.py
+
 
   browser-contracts:
     runs-on: ubuntu-24.04
@@ -74,4 +74,5 @@ jobs:
           python -m pytest -q -ra \
             tests/test_phase0_browser_fixtures.py \
             tests/test_phase1_layout_diagnostics.py \
-            tests/test_dom_snapshot_browser_contract.py
+            tests/test_dom_snapshot_browser_contract.py \\
+            tests/test_mobile_navigation_interaction_capture.py
