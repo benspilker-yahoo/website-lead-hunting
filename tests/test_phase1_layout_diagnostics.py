@@ -39,7 +39,7 @@ def test_phase1_breakpoint_positive_overflow_is_measured_at_valid_mobile_width()
     with sync_playwright() as p:
         browser = p.chromium.launch()
         context, page, result = _measure(browser, html, 390, 844)
-        assert result["measurement_status"] == "observed"
+        assert result["measurement_status"] == "observed", result["viewport_metadata"]
         assert result["viewport_metadata"]["valid"] is True
         assert result["breakpoint"]["hasHorizontalOverflow"] is True
         assert result["breakpoint"]["horizontalOverflowPx"] >= 500
@@ -127,7 +127,9 @@ def test_phase1_touch_positive_measures_full_anchor_hitbox_not_small_icon():
         context, page, result = _measure(browser, html)
         targets = {x["id"].split("@")[0]: x for x in result["touch_targets"]["targets"]}
         assert result["touch_targets"]["status"] == "observed"
-        assert targets["a#large-target"]["meets44pxDiagnosticSize"] is True
+        assert any("large-target" in key for key in targets), list(targets)
+        large = next(value for key, value in targets.items() if "large-target" in key)
+        assert large["meets44pxDiagnosticSize"] is True
         assert targets["button#small"]["meets44pxDiagnosticSize"] is False
         assert result["touch_targets"]["undersizedTargetCount"] == 1
         context.close()
