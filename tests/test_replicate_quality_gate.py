@@ -127,6 +127,29 @@ class ReplicateQualityGateTests(unittest.TestCase):
         self.assertFalse(coverage["conditional_retry_counts_as_baseline"])
         self.assertFalse(result["evidence_completeness"]["scoring_eligible"])
 
+    def test_complete_fourth_replicate_replaces_incomplete_baseline_slot(self):
+        core = {
+            "hero_imagery": assessed("minor"),
+            "design_freshness": assessed("minor"),
+            "readability": assessed("none"),
+            "layout_mobile": assessed("moderate"),
+            "broken_images": assessed("none"),
+        }
+        first = dict(core)
+        failed = dict(core)
+        failed["hero_imagery"] = uncertain()
+        third = dict(core)
+        replacement = dict(core)
+        rows = [rep(1, first), rep(2, failed), rep(3, third),
+                {"replicate": 4, "replicate_type": "conditional_quality_retry", "factors": replacement}]
+        aggregate = aggregate_factor_replicates(rows)
+        self.assertEqual(aggregate["replicates_included"], [1, 3, 4])
+        coverage = aggregate["replicate_coverage"]
+        self.assertEqual(coverage["complete_baseline_replicate_count"], 3)
+        self.assertEqual(coverage["replaced_incomplete_replicate_ids"], [2])
+        self.assertEqual(coverage["replacement_replicate_ids"], [4])
+        self.assertTrue(coverage["scoring_eligible"])
+
     def test_optional_gaps_do_not_make_required_evidence_incomplete(self):
         from replicate_quality_gate import finalize_replicate_quality_gate
         factors = {
