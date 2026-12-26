@@ -209,15 +209,24 @@ def prepare(args: argparse.Namespace) -> int:
 
 def parse_factors(response: str) -> dict:
     found = {}
+    severity_rank = {"none": 0, "minor": 1, "moderate": 2, "severe": 3}
     for factor in FACTORS:
         pattern = re.compile(
-            rf"(?im)^{re.escape(factor)}:\s*(assessed\s*\((none|minor|moderate|severe)\)|uncertain|not_applicable)(.*)$"
+            rf"(?im)^{re.escape(factor)}:\\s*(assessed\\s*\\((none|minor|moderate|severe)\\)|uncertain|not_applicable)(.*)$"
         )
-        match = pattern.search(response)
-        if match:
-            found[factor] = {"line": match.group(0).strip(), "severity": match.group(2), "state": "assessed" if match.group(2) else match.group(1).strip()}
+        matches = list(pattern.finditer(response))
+        if not matches:
+            continue
+        severities = [m.group(2) for m in matches if m.group(2)]
+        strongest = max(severities, key=lambda item: severity_rank[item]) if severities else None
+        states = [m.group(1).strip() for m in matches]
+        found[factor] = {
+            "line": " | ".join(m.group(0).strip() for m in matches),
+            "severity": strongest,
+            "state": "assessed" if severities else ("uncertain" if "uncertain" in states else "not_applicable"),
+            "conversation_findings": len(matches),
+        }
     return found
-
 
 def finalize(args: argparse.Namespace) -> int:
     root = Path(args.output_dir)
@@ -296,10 +305,17 @@ def finalize(args: argparse.Namespace) -> int:
             "independent_review": independent.get(key, {}),
             "duckai": factors.get(factor),
         }
+    conversation_groups = metadata.get("conversation_groups") or []
+    group_valid = (
+        len(conversation_groups) == 4
+        and len({item.get("conversation_id") for item in conversation_groups if item.get("conversation_id")}) == 4
+        and all(item.get("image_count") == 4 and item.get("status") == "completed" for item in conversation_groups)
+        and sum(int(item.get("image_count", 0)) for item in conversation_groups) == expected
+    )
     complete = (
-        len(attachments) == expected and ui_confirmed == expected
+        group_valid and len(attachments) == expected and ui_confirmed == expected
         and (transport_confirmed == expected or chat_submission_with_images_confirmed)
-        and len(factors) == len(FACTORS) and len(refs) >= 4
+        and len(factors) == len(FACTORS) and len(refs) == expected
     )
     record = {
         "record_type": "independent_visual_gap_analysis",
@@ -322,6 +338,9 @@ def finalize(args: argparse.Namespace) -> int:
             "ui_attachment_confirmed_count": ui_confirmed,
             "successful_upload_transport_count": transport_confirmed,
             "chat_submission_with_images_confirmed": chat_submission_with_images_confirmed,
+            "conversation_group_count": len(conversation_groups),
+            "conversation_groups": conversation_groups,
+            "four_distinct_conversations_verified": group_valid,
             "chat_submission_requests": chat_requests,
             "transport_definition": "Either each per-image POST/PUT/PATCH completed with HTTP 2xx and non-empty body, or the final DuckAI chat POST completed with HTTP 2xx and its request body contained markers for all 16 image attachments. Request bodies and credentials are not retained.",
             "attachments": attachments,
