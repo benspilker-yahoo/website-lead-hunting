@@ -103,8 +103,38 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
     desktop_ocr = _header_ocr(views.get("desktop_top") or {})
     mobile_ocr = _header_ocr(views.get("mobile_top") or {})
     mobile_interaction = mobile_interaction if isinstance(mobile_interaction, dict) else {}
-    expanded_states = [x for x in (mobile_interaction.get("submenu_states") or [])
-                       if isinstance(x, dict) and x.get("status") == "expanded"]
+    def _verified_panel_state(item: dict) -> bool:
+        panel = item.get("controlled_panel") or {}
+        transition = item.get("expansion_evidence") or {}
+        return bool(
+            item.get("status") == "expanded"
+            and panel.get("id")
+            and panel.get("visible") is True
+            and isinstance(panel.get("labels"), list)
+            and panel.get("labels")
+            and transition.get("url_unchanged") is True
+            and (transition.get("aria_expanded_transition") is True
+                 or transition.get("controlled_panel_visibility_transition") is True)
+            and transition.get("page_wide_link_delta_used_as_proof") is False
+        )
+
+    # Deduplicate the same control/panel/path observed more than once in one capture.
+    unique_states = {}
+    rejected_expanded_count = 0
+    for item in (mobile_interaction.get("submenu_states") or []):
+        if not isinstance(item, dict):
+            continue
+        if item.get("status") != "expanded":
+            continue
+        if not _verified_panel_state(item):
+            rejected_expanded_count += 1
+            continue
+        panel = item.get("controlled_panel") or {}
+        key = (tuple(item.get("parent_path") or []),
+               str(item.get("label") or "").casefold(),
+               str(panel.get("id") or ""))
+        unique_states.setdefault(key, item)
+    expanded_states = list(unique_states.values())
     nested_states = [x for x in expanded_states if int(x.get("depth") or 0) >= 2]
     touch_method = mobile_interaction.get("activation_method") == "playwright_touchscreen_tap"
     nested_interaction = {
@@ -117,14 +147,25 @@ def collect_navigation_quality_evidence(dom: dict, views: dict, mobile_interacti
         "nested_expansion_verified": bool(nested_states and touch_method),
         "navigation_depth": mobile_interaction.get("navigation_depth"),
         "expanded_disclosure_count": len(expanded_states),
+        "rejected_unverified_expanded_state_count": rejected_expanded_count,
         "verified_nested_paths": [
             {"label": x.get("label"), "depth": x.get("depth"),
              "parent_path": x.get("parent_path") or [],
+             "controlled_panel_id": (x.get("controlled_panel") or {}).get("id"),
+             "panel_bounds": (x.get("controlled_panel") or {}).get("bounds"),
+             "panel_dom_labels": ((x.get("controlled_panel") or {}).get("labels") or [])[:40],
              "visible_navigation_labels": (x.get("visible_navigation_labels") or [])[:40],
+             "expansion_evidence": x.get("expansion_evidence") or {},
              "touch_target_geometry": x.get("touch_target_geometry") or {},
              "screenshot": x.get("screenshot")}
             for x in nested_states[:20]
         ],
+        "replicate_consistency": {
+            "status": "pending",
+            "required_independent_replicates": 3,
+            "observed_replicates": len(mobile_interaction.get("replicate_observations") or []),
+            "note": "A single capture can verify an interaction within its session; cross-replicate consistency is not claimed until three independently captured observations are supplied."
+        },
         "ocr_dom_crosscheck": mobile_interaction.get("ocr_dom_crosscheck") or {},
         "capture_fingerprint": mobile_interaction.get("capture_fingerprint"),
         "capture_binding": mobile_interaction.get("capture_binding"),
