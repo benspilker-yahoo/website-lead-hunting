@@ -90,11 +90,9 @@ async def main():
           if response is None: raise RuntimeError("No main document response")
           try: await page.wait_for_load_state("networkidle",timeout=7000)
           except Exception: pass
-          await page.evaluate("() => document.fonts.ready")
+          await page.evaluate("() => Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 2500))])")
           await page.wait_for_timeout(800)
-          await page.evaluate("""async()=>{const imgs=[...document.images]; for(const img of imgs){
-            if(img.loading==='lazy') img.loading='eager';}
-            await Promise.all(imgs.map(img=>img.decode?.().catch(()=>{})||Promise.resolve()));}""")
+          await page.evaluate("""async()=>{const imgs=[...document.images]; for(const img of imgs){ if(img.loading==='lazy') img.loading='eager'; } await Promise.race([Promise.all(imgs.map(img=>img.decode?.().catch(()=>{})||Promise.resolve())), new Promise(resolve=>setTimeout(resolve,5000))]);}""")
           metrics=await inspect_page(page,page_name,vp)
           metrics["http_status"]=response.status
           safe=f"{page_name}_{vp_name}"
