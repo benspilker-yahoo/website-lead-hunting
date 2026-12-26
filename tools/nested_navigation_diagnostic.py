@@ -150,8 +150,8 @@ async def controlled_panel_visible(page, candidate: dict) -> bool:
       return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!el.hidden;
     }""",raw)
 
-async def panel_snapshot(page, probe: str) -> dict:
-    return await page.evaluate("""probe=>{
+async def panel_snapshot(page, probe: str, expected_panel_probe: str | None = None) -> dict:
+    return await page.evaluate("""({probe,expectedPanelProbe})=>{
       const el=document.querySelector('[data-navdiag-probe="'+CSS.escape(probe)+'"]');if(!el)return {related:false,visible:false,labels:[]};
       const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||el.getAttribute('href')||'';
       const id=raw.trim().replace(/^#/,'');let panel=id?document.getElementById(id):null;
@@ -160,9 +160,35 @@ async def panel_snapshot(page, probe: str) -> dict:
       if(!panel&&el.parentElement)panel=[...el.parentElement.children].find(x=>x!==el&&x.matches('ul,ol,[role="group"],[role="menu"]'))||null;
       if(!panel)return {related:false,visible:false,labels:[]};
       const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>1&&r.height>1&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&e.getAttribute('aria-hidden')!=='true';};
+      const panelProbe=panel.getAttribute('data-navdiag-panel-probe');
+      const identityMatches=!!panelProbe&&panelProbe===expectedPanelProbe;
       const labels=[...panel.querySelectorAll('a[href],[role="menuitem"],button,li')].filter(vis).map(e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim()).filter(Boolean);
-      const r=panel.getBoundingClientRect();return {related:true,visible:vis(panel),labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panel.getAttribute('data-navdiag-panel-probe')||(panel.id?'id:'+panel.id:panel.tagName+':'+String(panel.className||'')),probe:panel.getAttribute('data-navdiag-panel-probe')};
-    }""",probe)
+      const r=panel.getBoundingClientRect();return {related:identityMatches,identity_matches:identityMatches,visible:vis(panel),labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panelProbe||(panel.id?'id:'+panel.id:panel.tagName+':'+String(panel.className||'')),probe:panelProbe,expected_probe:expectedPanelProbe};
+    }""",{probe,expectedPanelProbe})
+
+def reconcile_panel_evidence(expected_probe: str, actual_probe: str | None, bounds: dict | None,
+                            screenshot_size: tuple[int, int] | None, ocr: dict, labels: list[str]) -> dict:
+    comparison=compare_ocr_dom(ocr,labels)
+    if not expected_probe or actual_probe != expected_probe:
+        return {"status":"inconclusive","reason":"Screenshot target and DOM panel identity do not match.",
+                "identity_matches":False,"ocr_dom_comparison":comparison}
+    if not bounds or not screenshot_size or bounds.get("width",0)<=0 or bounds.get("height",0)<=0:
+        return {"status":"inconclusive","reason":"Exact panel bounds or screenshot dimensions are unavailable.",
+                "identity_matches":True,"ocr_dom_comparison":comparison}
+    expected=(round(bounds["width"]),round(bounds["height"]))
+    actual=(int(screenshot_size[0]),int(screenshot_size[1]))
+    dimensions_match=abs(expected[0]-actual[0])<=2 and abs(expected[1]-actual[1])<=2
+    if not dimensions_match:
+        return {"status":"inconclusive","reason":"Captured screenshot dimensions do not match the associated panel bounds.",
+                "identity_matches":True,"bounds_match":False,"expected_screenshot_size":expected,
+                "actual_screenshot_size":actual,"ocr_dom_comparison":comparison}
+    if labels and comparison["matched_label_count"]==0:
+        return {"status":"inconclusive","reason":"OCR found no labels matching the DOM labels for this panel.",
+                "identity_matches":True,"bounds_match":True,"ocr_dom_comparison":comparison}
+    return {"status":"reconciled","identity_matches":True,"bounds_match":True,
+            "expected_screenshot_size":expected,"actual_screenshot_size":actual,
+            "ocr_dom_comparison":comparison}
+
 
 def classify_observation(before_url: str, after_url: str, before_root: str, after_root: str,
                          before_panel: dict, after_panel: dict, seen_panels: set[str]) -> dict:
@@ -365,7 +391,7 @@ async def run(args) -> dict:
             identity=(c["panel_key"],c["label"],depth)
             if identity in seen_controls:continue
             seen_controls.add(identity);tested+=1
-            before_nav=await page_snapshot(page);pb=await panel_snapshot(page,c["probe"])
+            before_nav=await page_snapshot(page);pb=await panel_snapshot(page,c["probe"],c["panel_probe"])
             loc=page.locator('[data-navdiag-probe='+json.dumps(c["probe"])+']')
             state={"label":c["label"],"depth":depth,"parent_path":parent_path,
               "panel_key":c["panel_key"],"control_relation":c["relation"],
@@ -375,7 +401,7 @@ async def run(args) -> dict:
               # never clicked: hover the actual child trigger and inspect its
               # owned nested list. Click is reserved for explicit toggle controls.
               await loc.hover(timeout=2500);await page.wait_for_timeout(450)
-              after_hover=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"])
+              after_hover=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"],c["panel_probe"])
               decision=classify_observation(before_nav["url"],after_hover["url"],
                 before_nav["root"],after_hover["root"],pb,pa,seen_panels)
               if decision["status"]!="expanded" and c["explicit_toggle"] and c["tag"]!="A":
@@ -389,13 +415,29 @@ async def run(args) -> dict:
               if decision["status"]=="expanded":
                 shot=outdir/f"submenu_{depth}_{tested}_{re.sub(r'[^a-zA-Z0-9_-]+','_',c['label'])[:30] or 'submenu'}.png"
                 panel_locator=page.locator('[data-navdiag-panel-probe='+json.dumps(c["panel_probe"])+']')
-                await panel_locator.screenshot(path=str(shot),animations="disabled",timeout=2500)
+                if await panel_locator.count()!=1:
+                  raise RuntimeError("expected submenu panel locator is not unique")
                 panel_box=await panel_locator.bounding_box()
-                ocr=ocr_menu_region(shot,{"x":0,"y":0,"width":panel_box["width"],"height":panel_box["height"]}) if panel_box else {"status":"panel_bounds_unavailable","text":"","words":[],"mean_confidence":None}
-                state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,dom_expansion_verified=True,ocr=ocr,
-                  ocr_confidence_independent=ocr.get("mean_confidence"),
-                  ocr_dom_comparison=compare_ocr_dom(ocr,pa["labels"]))
-                await inspect(depth+1,parent_path+[c["label"]],c["panel_probe"])
+                if not panel_box or panel_box["width"]<=0 or panel_box["height"]<=0:
+                  raise RuntimeError("expected submenu panel has no measurable bounds")
+                await panel_locator.screenshot(path=str(shot),animations="disabled",timeout=2500)
+                with Image.open(shot) as captured:
+                  screenshot_size=captured.size
+                ocr=ocr_menu_region(shot,{"x":0,"y":0,"width":screenshot_size[0],"height":screenshot_size[1]})
+                reconciliation=reconcile_panel_evidence(c["panel_probe"],pa.get("probe"),panel_box,
+                  screenshot_size,ocr,pa["labels"])
+                state.update(panel_visible_labels=pa["labels"],screenshot=shot.name,
+                  screenshot_target_probe=c["panel_probe"],screenshot_panel_bounds=panel_box,
+                  screenshot_dimensions={"width":screenshot_size[0],"height":screenshot_size[1]},
+                  dom_expansion_observed=True,ocr=ocr,ocr_confidence_independent=ocr.get("mean_confidence"),
+                  panel_evidence_reconciliation=reconciliation,
+                  ocr_dom_comparison=reconciliation["ocr_dom_comparison"])
+                if reconciliation["status"]!="reconciled":
+                  state.update(status="inconclusive",dom_expansion_verified=False,
+                    reason=reconciliation["reason"])
+                else:
+                  state["dom_expansion_verified"]=True
+                  await inspect(depth+1,parent_path+[c["label"]],c["panel_probe"])
             except Exception as exc:
               state.update(status="inconclusive",reason="interaction_error:"+type(exc).__name__)
             report["submenu_states"].append(state)
