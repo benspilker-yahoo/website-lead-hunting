@@ -100,6 +100,8 @@ def test_real_capture_workflow_binds_phase1_to_capture_run_and_writes_per_replic
     diagnostic_source = (root / "tools/phase1_capture_diagnostics.py").read_text()
     assert "all_rendered_document_controls" in diagnostic_source
     assert "interactive_target_inventory_total" in diagnostic_source
+    assert '"offscreen_not_tested"' in diagnostic_source
+    assert '"blocked_at_sampled_points"' in diagnostic_source
     assert '"capture_fingerprint":capture_fingerprint' in capture_source
     assert 'phase1-layout-diagnostics/' in runner_source
     assert 'artifact_name=f"replicate-{replicate_id}.json"' in runner_source
