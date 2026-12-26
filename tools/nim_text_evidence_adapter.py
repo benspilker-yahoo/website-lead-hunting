@@ -387,12 +387,16 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
       const expectedWidth=Number(expected.width||0), expectedHeight=Number(expected.height||0);
       const layoutWidth=document.documentElement.clientWidth;
       const widthMatches=expectedWidth>0&&Math.abs(innerWidth-expectedWidth)<=1&&Math.abs(layoutWidth-expectedWidth)<=1;
+      const heightMatches=expectedHeight>0&&Math.abs(innerHeight-expectedHeight)<=1;
       const visualWidthMatches=!vv||Math.abs(vv.width-expectedWidth)<=1.5;
+      const visualHeightMatches=!vv||Math.abs(vv.height-expectedHeight)<=1.5;
       const requiresMeta=profile.form_factor==='mobile'||profile.form_factor==='tablet';
       const metaMatches=!requiresMeta||viewportMetaPresent;
+      const screenMatches=!requiresMeta||(screen.width===expectedWidth&&screen.height===expectedHeight);
       const touchObserved=(navigator.maxTouchPoints||0)>0;
       const touchMatches=profile.has_touch?touchObserved:true;
-      const metadataValid=widthMatches&&visualWidthMatches&&metaMatches&&touchMatches;
+      const userAgentMatches=profile.form_factor!=='mobile'||/Android|iPhone|Mobile/i.test(navigator.userAgent);
+      const metadataValid=widthMatches&&heightMatches&&visualWidthMatches&&visualHeightMatches&&metaMatches&&screenMatches&&touchMatches&&userAgentMatches;
       const overflowPx=Math.max(0,document.documentElement.scrollWidth-innerWidth);
       const landmarks={};
       for(const [name,selector] of Object.entries({
@@ -495,7 +499,8 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
             devicePixelRatio,screenWidth:screen.width,screenHeight:screen.height,
             maxTouchPoints:navigator.maxTouchPoints||0,userAgent:navigator.userAgent}},
         viewport_metadata:{present:viewportMetaPresent,content:meta?meta.content:null,requiresMeta,
-          widthMatches,visualWidthMatches,metaMatches,touchObserved,touchMatches,valid:metadataValid},
+          widthMatches,heightMatches,visualWidthMatches,visualHeightMatches,metaMatches,screenMatches,
+          touchObserved,touchMatches,userAgentMatches,valid:metadataValid},
         measurement_status:metadataValid?'observed':'unassessable',
         breakpoint:{documentScrollWidth:document.documentElement.scrollWidth,
           horizontalOverflowPx:round(overflowPx),hasHorizontalOverflow:overflowPx>1,
@@ -506,6 +511,7 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
           clippedTargetCount:clipped.length,blockedTargets:targetRecords.filter(x=>!x.centerHitReachable).slice(0,100),
           clippedTargets:clipped.slice(0,100),overlapPairs:pairs,closePairs},
         touch_targets:{status:metadataValid?'observed':'unassessable',
+          inventory_status:'partial_known_limitations',
           candidateCount:allCandidates.length,visibleEnabledTargetCount:active.length,
           hiddenOrZeroGeometryCount:candidateRecords.filter(x=>!x.visible).length,
           disabledTargetCount:candidateRecords.filter(x=>x.visible&&x.disabled).length,
@@ -532,7 +538,7 @@ def _phase1_profile_snapshot(browser, url: str, profile: dict) -> dict:
         metadata = mobile_emulation_metadata(browser.version)
         metadata.update({"viewport": dict(expected), "screen": dict(expected)})
     else:
-        options = {"viewport": dict(expected),
+        options = {"viewport": dict(expected), "screen": dict(expected),
                    "device_scale_factor": 1, "is_mobile": False, "has_touch": True,
                    "ignore_https_errors": False}
         metadata = {"device": "tablet CSS viewport with touch emulation",
@@ -893,6 +899,7 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str) -> 
             "Use not_visible when the evidence cannot establish a visual cue; do not guess or substitute human labels.",
         ],
     }
+    audit["phase1_layout_diagnostics"] = packet["phase1_layout_diagnostics"]
     return packet, audit
 
 
