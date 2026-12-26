@@ -420,7 +420,7 @@ async def run(args) -> dict:
             after=await page_snapshot(page)
             aria=await locator.get_attribute("aria-expanded")
             panel=await controlled_panel_visible(page,c)
-            decision=classify_main_menu_attempt(before["url"],after["url"],before["visible_links"],after["visible_links"],aria,panel)
+            decision=classify_main_menu_attempt(before["url"],after["url"],before["labels"],after["labels"],aria,panel)
             attempt.update(decision);report["main_menu"]["attempts"].append(attempt)
             if decision["status"]=="opened":
               report["main_menu"].update({"status":"verified_open","selected_control":attempt,
