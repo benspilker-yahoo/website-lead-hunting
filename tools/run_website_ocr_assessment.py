@@ -1050,7 +1050,7 @@ def main():
                 focused_result={"status":"completed" if len(merged)==len(focus_ids) else "partial",
                     "groups":focus_groups,"merged_cue_ids":merged,
                     "missing_cue_ids":[cue_id for cue_id in focus_ids if cue_id not in merged],
-                    "attempts":len(focused_errors)+1,"retry_errors":focused_errors,
+                    "attempts":min(3,len(focused_errors)+1),"retry_errors":focused_errors,
                     "model":focused_model,"usage":focused_usage}
                 REQUEST_LOG.append({"request_number":"R"+str(current_replicate)+"-focused",
                     "request_kind":"focused_required_factor_evidence","replicate":current_replicate,
