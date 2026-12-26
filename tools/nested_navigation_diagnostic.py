@@ -239,6 +239,59 @@ async def run(args) -> dict:
           except Exception as exc:
             attempt.update({"status":"inconclusive","reason":"click_error:"+type(exc).__name__})
             report["main_menu"]["attempts"].append(attempt)
+        # Fallback for sites that keep their primary navigation visible in a
+        # horizontal row at narrow widths. Do not mistake clipping/overflow
+        # for a missing mobile menu: probe real top-level submenu affordances.
+        if report["main_menu"]["status"]!="verified_open":
+          horizontal=await discover_horizontal_navigation_candidates(page)
+          report["main_menu"]["horizontal_navigation"]={k:v for k,v in horizontal.items() if k!="items"}
+          report["main_menu"]["horizontal_navigation"]["candidate_inventory"]=horizontal.get("items",[])
+          for item in horizontal.get("items",[]):
+            locator=page.locator('[data-horizontal-nav-probe='+json.dumps(item["probe"])+']')
+            if await locator.count()!=1:continue
+            before_item=await page_snapshot(page)
+            attempt={"pattern":"visible_horizontal_navigation","label":item["label"],
+              "tag":item["tag"],"has_child_panel":item["has_child_panel"],
+              "horizontally_overflowing":horizontal.get("horizontally_overflowing",False)}
+            try:
+              await locator.hover(timeout=1800);await page.wait_for_timeout(300)
+              after_item=await page_snapshot(page)
+              aria=await locator.get_attribute("aria-expanded")
+              panel=await controlled_panel_visible(page,{"controls":item.get("controls","")})
+              decision=classify_main_menu_attempt(before_item["url"],after_item["url"],
+                before_item["visible_links"],after_item["visible_links"],aria,panel)
+              attempt.update(decision)
+              if decision["status"]=="opened":
+                report["main_menu"]["status"]="verified_open"
+                report["main_menu"]["selected_control"]=attempt
+                report["main_menu"]["navigation_root"]=after_item["root"]
+                report["main_menu"]["expanded_labels"]=after_item["visible_links"]
+                break
+              # Touch-oriented fallback: click only non-navigating controls or
+              # fragment links, and still require observable expansion evidence.
+              href=await locator.get_attribute("href")
+              if item["tag"]!="A" or (href or "").startswith("#"):
+                await locator.click(timeout=1800);await page.wait_for_timeout(300)
+                after_click=await page_snapshot(page)
+                aria=await locator.get_attribute("aria-expanded")
+                panel=await controlled_panel_visible(page,{"controls":item.get("controls","")})
+                decision=classify_main_menu_attempt(before_item["url"],after_click["url"],
+                  before_item["visible_links"],after_click["visible_links"],aria,panel)
+                attempt.update(decision)
+                if decision["status"]=="opened":
+                  report["main_menu"]["status"]="verified_open"
+                  report["main_menu"]["selected_control"]=attempt
+                  report["main_menu"]["navigation_root"]=after_click["root"]
+                  report["main_menu"]["expanded_labels"]=after_click["visible_links"]
+                  break
+                if after_click["url"]!=before_item["url"]:
+                  attempt["status"]="rejected_navigation"
+              report["main_menu"]["attempts"].append(attempt)
+              if attempt.get("status")=="rejected_navigation":
+                break
+            except Exception as exc:
+              attempt.update({"status":"inconclusive","reason":"interaction_error:"+type(exc).__name__})
+              report["main_menu"]["attempts"].append(attempt)
         if report["main_menu"]["status"]!="verified_open":
           report["main_menu"]["status"]="not_verified";report["status"]="main_menu_not_verified";return report
         await page.screenshot(path=str(outdir/"mobile_navigation_expanded.png"),full_page=False,animations="disabled")
