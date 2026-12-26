@@ -12,6 +12,8 @@ on:
       - tools/run_website_ocr_assessment.py
       - tests/test_phase1_capture_integration.py
       - tests/test_mobile_navigation_interaction_capture.py
+      - tests/test_focused_factor_recheck_retry.py
+      - tests/test_evidence_aware_scoring.py
       - tests/test_dom_snapshot_browser_contract.py
       - tests/test_phase0_browser_fixtures.py
       - tests/test_phase1_layout_diagnostics.py
