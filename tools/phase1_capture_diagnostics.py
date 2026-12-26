@@ -32,8 +32,8 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
       const visibleCandidates = candidates.filter(visible);
       const targets = visibleCandidates.slice(0,500).map((el,index) => {
         const r = rect(el), x = r.x + r.width/2, y = r.y + r.height/2;
-        const hit = document.elementFromPoint(Math.max(0,Math.min(innerWidth-1,x)),
-          Math.max(0,Math.min(innerHeight-1,y)));
+        const centerInViewport=x>=0&&x<innerWidth&&y>=0&&y<innerHeight;
+        const hit = centerInViewport?document.elementFromPoint(x,y):null;
         const insetX=Math.min(3,Math.max(0,r.width/4)), insetY=Math.min(3,Math.max(0,r.height/4));
         const points=[[x,y],[r.x+insetX,r.y+insetY],[r.right-insetX,r.y+insetY],
           [r.x+insetX,r.bottom-insetY],[r.right-insetX,r.bottom-insetY]];
@@ -52,7 +52,10 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
         }
         return {index,tag:el.tagName,role:el.getAttribute('role'),text:(el.innerText||el.getAttribute('aria-label')||el.value||'').trim().replace(/\\s+/g,' ').slice(0,100),
           box:r,hitbox_at_least_44x44:r.width>=44&&r.height>=44,
-          hit_test_reachable:!!hit&&(hit===el||el.contains(hit)),
+          center_hit_test_reachable:!!hit&&(hit===el||el.contains(hit)),
+          hit_test_reachable:hitTests.some(p=>p.in_viewport&&p.reaches_target),
+          hit_test_status:!hitTests.some(p=>p.in_viewport)?"offscreen_not_tested":
+            hitTests.some(p=>p.in_viewport&&p.reaches_target)?"reachable_at_sampled_point":"blocked_at_sampled_points",
           hit_test_tag:hit?.tagName||null,hit_test_samples:hitTests,
           blocked_hit_test_point_count:hitTests.filter(p=>p.in_viewport&&!p.reaches_target).length,
           clipping_ancestors:ancestors.slice(0,6)};
@@ -106,7 +109,8 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
         close_spacing_count:gaps.length,close_spacing_samples:gaps.slice(0,160),
         touch_target_summary:{at_least_44x44:targets.filter(x=>x.hitbox_at_least_44x44).length,
           below_44x44:targets.filter(x=>!x.hitbox_at_least_44x44).length,
-          unreachable:targets.filter(x=>!x.hit_test_reachable).length,
+          unreachable:targets.filter(x=>x.hit_test_status==="blocked_at_sampled_points").length,
+          offscreen_not_tested:targets.filter(x=>x.hit_test_status==="offscreen_not_tested").length,
           clipping_ancestor_targets:targets.filter(x=>x.clipping_ancestors.length).length,
           inventory_coverage:'partial_known_limitations',
           limitation:'Listener-only custom controls without semantic attributes, tabindex, inline handlers, or pointer cursor may not be discovered.'}
