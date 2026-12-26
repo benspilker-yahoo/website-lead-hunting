@@ -76,6 +76,18 @@ class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('"score_aggregation_inclusion": False', source)
         self.assertIn('"positive": [], "negative": [], "inconclusive": []', source)
 
+    async def test_successful_noop_menu_click_is_negative_only_when_no_navigation_is_visible(self):
+        await self.page.set_content("""
+        <header><button id="menu-toggle" aria-label="Menu" aria-controls="mobile-menu"
+          aria-expanded="false">☰</button></header>
+        <nav id="mobile-menu" hidden><a href="#home">Home</a></nav>
+        """)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = await capture_mobile_navigation_interaction(self.page, Path(tmp))
+            self.assertEqual(result["status"], "confirmed_unusable")
+            self.assertEqual(result["outcomes"]["negative"][0]["code"], "menu_did_not_open")
+            self.assertFalse(result["outcomes"]["inconclusive"])
+
     async def test_missing_toggle_is_inconclusive_not_a_defect(self):
         await self.page.set_content("<nav><a href='#home'>Home</a></nav>")
         with tempfile.TemporaryDirectory() as tmp:
