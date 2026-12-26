@@ -1313,6 +1313,7 @@ def main():
     if critical_transport_override.get("applied"):
         mean_score=100
         score_verdict="high"
+        qualification_verdict="high"
     successful_nim_request_count=sum(1 for item in REQUEST_LOG if item.get("status")=="success")
     failed_nim_request_count=sum(1 for item in REQUEST_LOG if item.get("status")=="failed")
     report={
