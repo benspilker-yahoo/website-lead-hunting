@@ -15,8 +15,6 @@ on:
         type: string
   push:
     branches: [duckai-chatgpt]
-    paths:
-      - .github/creative-stone-duckai-gap-analysis-trigger
 
 permissions:
   actions: read
@@ -28,7 +26,7 @@ concurrency:
 
 jobs:
   visual-gap-analysis:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'Trigger Creative Stone DuckAI visual gap analysis') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(toJson(github.event), '.github/creative-stone-duckai-gap-analysis-trigger') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container:
