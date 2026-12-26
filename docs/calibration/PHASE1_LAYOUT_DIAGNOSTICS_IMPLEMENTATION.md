@@ -45,6 +45,8 @@ Overlap and clipping candidate samples are bounded for payload size; total count
 
 Focused Phase 1 workflow: https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51900711852
 
+Latest capture-integration regression after full-document inventory and offscreen hit-test corrections: https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/51902590168 (both jobs green).
+
 - Focused Phase 1 workflow completed successfully (both jobs green).
 
 - Current-branch capture-integration regression suite: **65 passed** (including the new capture fingerprint, per-replicate artifact, prompt-isolation, and aggregation-isolation tests).
@@ -71,4 +73,5 @@ These are fixture results, not a new live-site assessment. Existing lead scores 
 - One diagnostic-only wrapper is written for every primary or conditional NIM replicate. The three primary wrappers carry replicate IDs 1, 2, and 3 and the same capture fingerprint.
 - The provider projection strips `phase1_layout_diagnostics` from the nested capture metadata and never adds the top-level diagnostics field. The runner also removes Phase 1 data from the scorer audit object. Diagnostic wrappers are written separately and are not attached to the factor records passed to scoring or aggregation.
 - The v25 workflow continues to check out evaluator commit `cfffb542507a760ae525ee70949b50b8bdbd96c9`. No scoring source, factor definition, severity mapping, cap, floor, or verdict threshold is changed by this integration.
+- The final current-branch integration suite reports 65 passed; the deterministic browser contract suite reports 21 passed. The pinned historical Phase 0 workflow's known stale assertion failure remains separate and unchanged.
 - Added `tests/test_phase1_capture_integration.py` for viewport validity, per-replicate artifact retention, prompt isolation, aggregation isolation, and production capture wiring.
