@@ -151,9 +151,14 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             await toggle.get_attribute("aria-expanded") in {"true","1"} or
             bool(await page.locator('[role="menu"]:visible,[aria-modal="true"]:visible').count()))
         if not state_change:
-            result["status"]="toggle_state_unverified"
-            record_outcome("inconclusive","expanded_state_unverified",
-                "The control was clicked but no reliable expanded navigation state was observed.")
+            if not before["visibleLinks"] and not opened["visibleLinks"]:
+                result["status"]="confirmed_unusable"
+                record_outcome("negative","menu_did_not_open",
+                    "A uniquely identified visible menu control was clicked successfully, but no navigation state or link became visible.")
+            else:
+                result["status"]="toggle_state_unverified"
+                record_outcome("inconclusive","expanded_state_unverified",
+                    "The control was clicked but no reliable expanded navigation state was observed.")
             return result
         await screenshot("mobile_navigation_expanded.png")
         result["expanded_state"]={"visible_navigation_labels":opened["visibleLinks"],
@@ -288,9 +293,14 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             await expand_branch(item,1,[])
         result["navigation_depth"]=max((int(x.get("depth") or 0)
             for x in result["submenu_states"] if x.get("status")=="expanded"),default=1)
-        result["back_behavior"]={"status":"not_exposed" if not any(
-            re.search(r"back|previous|return",x,re.I) for x in result["labels"]) else "label_detected",
-            "labels":[x for x in result["labels"] if re.search(r"back|previous|return",x,re.I)]}
+        if result["back_behavior"].get("status")=="not_tested":
+            back_labels=[x for x in result["labels"] if re.search(r"back|previous|return",x,re.I)]
+            result["back_behavior"]={"status":"not_exposed" if not back_labels else "label_detected_not_tested",
+                "labels":back_labels}
+        result["observed_dom_max_depth"]=max((int(x.get("depth") or 0)
+            for x in opened["items"]),default=0)
+        result["navigation_depth"]=max(result["navigation_depth"] or 1,
+            result["observed_dom_max_depth"] or 1)
         # Escape is a safe, non-navigational dismissal check.
         try:
             await page.keyboard.press("Escape")
@@ -308,8 +318,11 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
         except Exception as exc:
             result["close_behavior"]={"method":"Escape","status":"inconclusive","error":type(exc).__name__}
             record_outcome("inconclusive","escape_probe_failed","Escape dismissal could not be verified.")
-        result["status"]="completed" if result["submenu_states"] and all(
+        result["status"]="completed" if all(
             x.get("status")=="expanded" for x in result["submenu_states"]) else "partial"
+        if not result["submenu_states"]:
+            record_outcome("positive","no_nested_submenus_detected",
+                "The opened mobile menu exposed no additional semantic disclosure controls.")
         if result["submenu_states"] and any(x.get("status")=="inconclusive" for x in result["submenu_states"]):
             record_outcome("inconclusive","submenu_coverage_partial",
                 "At least one discoverable disclosure could not be expanded and verified.")
