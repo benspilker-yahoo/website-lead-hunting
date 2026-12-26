@@ -6,6 +6,10 @@ on:
     paths:
       - .github/workflows/phase1-layout-diagnostics.yml
       - tools/nim_text_evidence_adapter.py
+      - tools/phase1_capture_diagnostics.py
+      - tools/nine_site_twelve_view_adapter.py
+      - tools/run_website_ocr_assessment.py
+      - tests/test_phase1_capture_integration.py
       - tests/test_phase0_browser_fixtures.py
       - tests/test_phase1_layout_diagnostics.py
   workflow_dispatch:
@@ -32,12 +36,16 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/tools
         run: |
           python -m py_compile tools/nim_text_evidence_adapter.py
+          python -m py_compile tools/phase1_capture_diagnostics.py
+          python -m py_compile tools/nine_site_twelve_view_adapter.py
+          python -m py_compile tools/run_website_ocr_assessment.py
           python -m pytest -q -ra \
             tests/test_navigation_quality_evidence.py \
             tests/test_nim_text_evidence_packet.py \
             tests/test_nine_site_twelve_view_adapter.py \
             tests/test_interaction_functional_audit.py \
-            tests/test_visual_factor_scoring.py
+            tests/test_visual_factor_scoring.py \
+            tests/test_phase1_capture_integration.py
 
   browser-contracts:
     runs-on: ubuntu-24.04
