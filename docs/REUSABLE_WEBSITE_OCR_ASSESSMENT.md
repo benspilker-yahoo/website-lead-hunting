@@ -122,12 +122,15 @@ Each run emits `factor-review-packet.json` alongside the main evidence. It assig
 
 ## Touch-verified nested mobile navigation
 
-The reusable twelve-view capture now runs the existing mobile navigation interaction collector in the same mobile Playwright session, after the scored screenshots have been saved. The collector uses touchscreen taps for the menu and nested disclosures, records the parent path and visible labels, measures control bounds in CSS and physical-screen pixels, samples a 5×5 hit-test grid, captures collapsed/expanded/nested screenshots, and retains the OCR/DOM reconciliation and capture fingerprint.
+The reusable twelve-view capture now runs three independent mobile-navigation interaction captures. Each run reloads the mobile page, uses a fresh screenshot directory, and performs actual Playwright touchscreen taps. The collector records the activated control, exact parent path, control-owned panel ID, visible labels and panel bounds, touch-target geometry in CSS/physical-screen pixels, a 5×5 hit-test grid, and a screenshot for each disclosure state.
 
-The reusable runner passes this evidence into the navigation-quality collector and the text-only NIM packet. NIM is instructed to distinguish actual touch-verified expansion from hidden DOM descendants and to judge visitor effort rather than treating menu depth alone as a defect. Failed or ambiguous activation and unreconciled panel evidence remain inconclusive. Screenshot bytes remain local and are not sent to NIM.
+Expansion is verified only when the URL remains unchanged and the tapped control exposes its own identifiable, visible controlled panel through a directional visibility or `aria-expanded` transition. A page-wide link delta, unrelated content change, ordinary navigation, or hidden DOM descendants cannot prove expansion. Child labels are taken from the controlled panel subtree, not the entire page.
 
-The diagnostic remains mapped to the existing layout_mobile factor and is excluded from automatic score aggregation. The proposed additional five-point contribution for a confirmed nested-navigation usability defect remains inactive until a separate rubric/scorer change is approved and regression-tested.
+Each expanded-panel screenshot is OCR-processed locally and reconciled against the DOM labels for that exact panel and parent path. OCR-only, DOM-only, missing screenshot, and partial-match observations remain distinct and cannot be promoted to verified. Repeated observations of the same control/panel/path are deduplicated within each replicate.
 
+Cross-replicate verification requires three completed, independently fingerprinted browser reload captures. The same nested parent path, disclosure label, and controlled panel ID must be present and OCR-reconciled in all three. Missing or conflicting observations remain inconclusive. The reusable assessment carries this structured evidence into the text-only NIM packet; screenshot bytes remain local and are not sent to NIM.
+
+The diagnostic remains mapped to the existing `layout_mobile` factor and is excluded from automatic score aggregation. A single clear submenu is not a defect. The proposed additional five-point contribution for a confirmed nested-navigation usability defect remains inactive until a separate rubric/scorer change is approved and regression-tested.
 ## Readability severity reconciliation
 
 The OCR rubric now distinguishes defect presence from user impact:
