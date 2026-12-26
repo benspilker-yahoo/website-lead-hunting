@@ -429,16 +429,23 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
     """Inspect the desktop SERVICES > PAVERS panels without treating them as mobile evidence."""
     result={"status":"inconclusive","viewport":{"width":1280,"height":900},
             "parent_control":"SERVICES","nested_control":"PAVERS",
+             "discovery_method":"exact_visible_text_and_destination_url_for_SERVICES; exact_visible_text_and_javascript_href_for_nested_PAVERS",
             "activation_method":"hover_only_supporting_desktop_evidence",
             "mobile_evidence_credit":False,"screenshots":[]}
     try:
+        await page.wait_for_function(() => [...document.querySelectorAll('a[href]')].some(a => {
+          try { return new URL(a.href).pathname.replace(/\/$/,'') === '/services' &&
+            (a.innerText||a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase() === 'services'; }
+          catch (_) { return false; }
+        }), {timeout:10000})
         await page.evaluate("""() => {
-          for(const a of document.querySelectorAll('a.has_child')){
-            if((a.textContent||'').trim().toLowerCase()==='services')
-              a.setAttribute('data-run32-services','true');
+          for(const a of document.querySelectorAll('a[href]')){
+            let path='';try{path=new URL(a.href).pathname.replace(/\/$/,'');}catch(_){}
+            const text=(a.innerText||a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();
+            if(path==='/services' && text==='services') a.setAttribute('data-run33-services','true');
           }
         }""")
-        services=page.locator('a[data-run32-services="true"]')
+        services=page.locator('a[data-run33-services="true"]')
         if await services.count()!=1:
             result.update(status="services_control_not_unique",services_control_count=await services.count())
             return result
@@ -477,9 +484,9 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
         await page.evaluate("""() => {
           const a=document.querySelector('a[data-run32-services="true"]');
           const panel=a?.closest('li')&&[...a.closest('li').children].find(x=>x!==a&&x.matches('ul,ol'));
-          if(panel)panel.setAttribute('data-run32-services-panel','true');
+          if(panel)panel.setAttribute('data-run33-services-panel','true');
         }""")
-        parent_loc=page.locator('[data-run32-services-panel="true"]')
+        parent_loc=page.locator('[data-run33-services-panel="true"]')
         pbox=await parent_loc.bounding_box()
         if pbox:
             pv=await page.evaluate("""() => ({x:visualViewport?.offsetLeft||0,y:visualViewport?.offsetTop||0,
@@ -490,14 +497,15 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
                 await page.screenshot(path=str(shot),clip=cap,full_page=False,animations="disabled")
                 result["screenshots"].append(shot.name)
         await page.evaluate("""() => {
-          const panel=document.querySelector('[data-run32-services-panel="true"]');
+          const panel=document.querySelector('[data-run33-services-panel="true"]');
           if(!panel)return;
-          for(const a of panel.querySelectorAll('a.has_child')){
-            if((a.textContent||'').trim().toLowerCase()==='pavers')
-              a.setAttribute('data-run32-pavers','true');
+          for(const a of panel.querySelectorAll('a[href]')){
+            const text=(a.innerText||a.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();
+            const href=(a.getAttribute('href')||'').trim().toLowerCase();
+            if(text==='pavers' && href==='javascript:;') a.setAttribute('data-run33-pavers','true');
           }
         }""")
-        pavers=page.locator('[data-run32-services-panel="true"] a[data-run32-pavers="true"]')
+        pavers=page.locator('[data-run32-services-panel="true"] a[data-run33-pavers="true"]')
         result["pavers_control_count"]=await pavers.count()
         if await pavers.count()!=1:
             result.update(status="nested_pavers_control_not_unique")
@@ -539,7 +547,7 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
         await page.evaluate("""() => {
           const a=document.querySelector('[data-run32-pavers="true"]');
           const li=a?.closest('li'),panel=li&&[...li.children].find(x=>x!==a&&x.matches('ul,ol'));
-          if(panel)panel.setAttribute('data-run32-pavers-panel','true');
+          if(panel)panel.setAttribute('data-run33-pavers-panel','true');
         }""")
         child_loc=page.locator('[data-run32-pavers-panel="true"]')
         cbox=await child_loc.bounding_box()
@@ -574,7 +582,7 @@ async def inspect_desktop_pavers(page, outdir: Path) -> dict:
 
 async def run(args) -> dict:
     outdir=Path(args.output_dir);outdir.mkdir(parents=True,exist_ok=True)
-    report={"schema_version":"nested-navigation-diagnostic-v11","diagnostic_only":True,
+    report={"schema_version":"nested-navigation-diagnostic-v12","diagnostic_only":True,
       "scoring_eligibility":"diagnostic_only","provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"mobile_interaction_evidence":{"main_menu_touch_activation":"not_verified","nested_touch_activation":"not_verified","mobile_menu_verified":False},"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
