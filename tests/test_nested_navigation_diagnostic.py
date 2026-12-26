@@ -21,14 +21,26 @@ class ViewportCompatibilityTests(unittest.TestCase):
 class MobileLayoutClassificationTests(unittest.TestCase):
     def test_desktop_horizontal_navigation_is_classified_separately(self):
         result=classify_mobile_layout({"root":"NAV.primary","bounds":{"x":0,"y":0,"width":1100,"height":70},
-            "scroll_width":1100,"client_width":390,"horizontally_overflowing":True,
+            "scroll_width":1100,"client_width":1100,"container_overflowing":False,
+            "visual_viewport_clipped":True,"clipped_item_count":3,
             "items":[{"rect":{"y":20}},{"rect":{"y":22}},{"rect":{"y":19}}]},
             {"width":390,"height":844})
         self.assertEqual(result["status"],"mobile_layout_not_adapted")
-        self.assertTrue(result["horizontally_overflowing"])
+        self.assertFalse(result["container_overflowing"])
+        self.assertTrue(result["visual_viewport_clipped"])
+        self.assertEqual(result["clipped_item_count"],3)
+
+    def test_container_can_fit_items_while_visual_viewport_clips_them(self):
+        result=classify_mobile_layout({"root":"NAV.primary","bounds":{"x":0,"y":0,"width":1100,"height":70},
+            "container_overflowing":False,"visual_viewport_clipped":True,"clipped_item_count":4,
+            "items":[{"rect":{"y":20}},{"rect":{"y":22}},{"rect":{"y":19}}]},
+            {"width":390,"height":844})
+        self.assertEqual(result["status"],"mobile_layout_not_adapted")
+        self.assertTrue(result["visual_viewport_clipped"])
+        self.assertEqual(result["clipped_item_count"],4)
 
     def test_no_toggle_without_horizontal_evidence_stays_unverified(self):
-        result=classify_mobile_layout({"root":None,"bounds":None,"items":[]},
+        result=classify_mobile_layout({"root":None,"bounds":None,"items":[],"visual_viewport_clipped":False},
             {"width":390,"height":844})
         self.assertEqual(result["status"],"mobile_layout_unverified")
 
