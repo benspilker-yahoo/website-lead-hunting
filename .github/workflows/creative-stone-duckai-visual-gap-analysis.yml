@@ -111,6 +111,7 @@ jobs:
         if: always()
         id: finalize
         continue-on-error: true
+        shell: bash
         run: |
           if [[ -f "$OUTPUT_DIR/input-manifest.json" ]]; then
             python tools/creative_stone_duckai_gap_analysis.py finalize \
@@ -155,18 +156,18 @@ jobs:
         run: |
           if [[ -f audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json ]]; then
             python - <<'PY'
-            import json
-            from pathlib import Path
-            p=Path("audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json")
-            d=json.loads(p.read_text())
-            t=d.get("image_transport_verification",{})
-            r=d.get("duckai_review",{})
-            print("Record status:",d.get("status"))
-            print("UI-confirmed attachments:",t.get("ui_attachment_confirmed_count"),"/",t.get("expected_image_count"))
-            print("Transport-confirmed uploads:",t.get("successful_upload_transport_count"),"/",t.get("expected_image_count"))
-            print("Factor findings:",r.get("factor_count"),"/ 7")
-            print("Screenshot references:",len(r.get("screenshot_references",[])))
-            PY
+import json
+from pathlib import Path
+p=Path("audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json")
+d=json.loads(p.read_text())
+t=d.get("image_transport_verification",{})
+r=d.get("duckai_review",{})
+print("Record status:",d.get("status"))
+print("UI-confirmed attachments:",t.get("ui_attachment_confirmed_count"),"/",t.get("expected_image_count"))
+print("Transport-confirmed uploads:",t.get("successful_upload_transport_count"),"/",t.get("expected_image_count"))
+print("Factor findings:",r.get("factor_count"),"/ 7")
+print("Screenshot references:",len(r.get("screenshot_references",[])))
+PY
           else
             echo "No evaluator record available."
           fi
