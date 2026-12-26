@@ -22,29 +22,32 @@ def validate_viewport(actual: dict, expected: dict = EXPECTED_VIEWPORT) -> dict:
 
 def classify_mobile_layout(horizontal: dict, viewport: dict) -> dict:
     """Separate a retained desktop horizontal nav from an unverified mobile menu."""
-    items=horizontal.get("items") or []
-    root=horizontal.get("bounds") or {}
-    ys=[float(x.get("rect",{}).get("y",0)) for x in items if x.get("rect")]
-    same_row=len(ys)>=2 and max(ys)-min(ys)<=60
-    compact_header=float(root.get("height",0) or 0)<=180
-    enough_items=len(items)>=2
+    items = horizontal.get("items") or []
+    root = horizontal.get("bounds") or {}
+    ys = [float(x.get("rect", {}).get("y", 0)) for x in items if x.get("rect")]
+    same_row = len(ys) >= 2 and max(ys) - min(ys) <= 60
+    compact_header = float(root.get("height", 0) or 0) <= 180
+    enough_items = len(items) >= 2
+    viewport_clip = bool(horizontal.get("visual_viewport_clipped"))
+    common = {
+        "visible_horizontal_items": len(items),
+        "container_overflowing": bool(horizontal.get("container_overflowing", horizontal.get("horizontally_overflowing"))),
+        "visual_viewport_clipped": viewport_clip,
+        "clipped_item_count": int(horizontal.get("clipped_item_count", 0) or 0),
+        "root_clipped_by_visual_viewport": horizontal.get("root_clipped_by_visual_viewport"),
+    }
     if horizontal.get("root") and enough_items and same_row and compact_header:
-        viewport_clip=bool(horizontal.get("visual_viewport_clipped"))
-    return {"status":"mobile_layout_not_adapted",
-            "reason":"Visible top-level navigation remains arranged as a desktop-style horizontal row at the emulated mobile viewport.",
-            "visible_horizontal_items":len(items),
-            "container_overflowing":bool(horizontal.get("container_overflowing",horizontal.get("horizontally_overflowing"))),
-            "visual_viewport_clipped":viewport_clip,
-            "clipped_item_count":int(horizontal.get("clipped_item_count",0) or 0),
-            "root_clipped_by_visual_viewport":horizontal.get("root_clipped_by_visual_viewport"),
-            "navigation_root":horizontal.get("root")}
-    return {"status":"mobile_layout_unverified",
-        "reason":"No explicit mobile menu toggle was verified, and evidence is insufficient to classify a retained desktop horizontal layout.",
-        "visible_horizontal_items":len(items),
-        "container_overflowing":bool(horizontal.get("container_overflowing",horizontal.get("horizontally_overflowing"))),
-        "visual_viewport_clipped":bool(horizontal.get("visual_viewport_clipped")),
-        "clipped_item_count":int(horizontal.get("clipped_item_count",0) or 0)}
-
+        return {
+            "status": "mobile_layout_not_adapted",
+            "reason": "Visible top-level navigation remains arranged as a desktop-style horizontal row at the emulated mobile viewport.",
+            **common,
+            "navigation_root": horizontal.get("root"),
+        }
+    return {
+        "status": "mobile_layout_unverified",
+        "reason": "No explicit mobile menu toggle was verified, and evidence is insufficient to classify a retained desktop horizontal layout.",
+        **common,
+    }
 
 def classify_main_menu_attempt(before_url: str, after_url: str, before_labels: list[str],
                                after_labels: list[str], aria_expanded: str | None,
