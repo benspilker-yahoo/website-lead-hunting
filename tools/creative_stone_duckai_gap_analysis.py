@@ -206,7 +206,7 @@ def parse_factors(response: str) -> dict:
     found = {}
     for factor in FACTORS:
         pattern = re.compile(
-            rf"(?im)^{re.escape(factor)}:\\s*(assessed\\s*\\((none|minor|moderate|severe)\\)|uncertain|not_applicable)(.*)$"
+            rf"(?im)^{re.escape(factor)}:\s*(assessed\s*\((none|minor|moderate|severe)\)|uncertain|not_applicable)(.*)$"
         )
         match = pattern.search(response)
         if match:
@@ -226,8 +226,8 @@ def finalize(args: argparse.Namespace) -> int:
     ui_confirmed = sum(1 for item in attachments if item.get("status") == "uploaded" and item.get("confirmation") == "duckai-image-root")
     transport_confirmed = sum(1 for item in attachments if item.get("transport_status") == "confirmed")
     factors = parse_factors(response)
-    refs = sorted(set(re.findall(r"[A-Za-z]+_(?:desktop_1440|mobile_390)_(?:viewport|full)\\.png", response)))
-    limitations_match = re.search(r"(?is)Limitations:\\s*(.*?)(?:\\n[A-Z][^\\n]{0,60}:|$)", response)
+    refs = sorted(set(re.findall(r"[A-Za-z]+_(?:desktop_1440|mobile_390)_(?:viewport|full)\.png", response)))
+    limitations_match = re.search(r"(?is)Limitations:\s*(.*?)(?:\n[A-Z][^\n]{0,60}:|$)", response)
     limitations = limitations_match.group(1).strip() if limitations_match else None
     score_ref = audit.get("score_handling", {}).get("automated_run_reference", {})
     independent = audit.get("independent_observations", {})
@@ -268,7 +268,7 @@ def finalize(args: argparse.Namespace) -> int:
             "attachments": attachments,
         },
         "duckai_review": {
-            "confidence": (re.search(r"(?im)^Confidence:\\s*(low|medium|high)", response) or [None, None])[1],
+            "confidence": (re.search(r"(?im)^Confidence:\s*(low|medium|high)", response) or [None, None])[1],
             "factor_count": len(factors),
             "factors": factors,
             "screenshot_references": refs,
