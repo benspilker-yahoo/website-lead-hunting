@@ -35,9 +35,9 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
         "outcomes": {"positive": [], "negative": [], "inconclusive": []},
         "screenshots": [],
         "limits": [
-            "Only visible, enabled controls with a semantic disclosure signal are activated.",
-            "Navigation links are never followed.",
-            "Custom controls without discoverable semantics may be missed.",
+            "Only visible, enabled, high-confidence controls in the mobile header/navigation region are activated.",
+            "Discovery includes semantic controls, inline handlers, pointer-cursor controls, icon-only SVG controls, and common target attributes.",
+            "Navigation links are never followed; ambiguous candidates remain inconclusive.",
             "A click/selector/automation failure is inconclusive, not a site defect.",
         ],
     }
@@ -85,8 +85,10 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
               hasPopup:el.getAttribute('aria-haspopup'),inNav,semantic,
               rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}};
           }).filter(x=>x.semantic);
-          const visibleLinks=navRoots.flatMap(root=>[...root.querySelectorAll('a[href],[role="link"]')]
-            .filter(visible).map(el=>label(el))).filter(Boolean);
+          // Count all currently visible links so custom menu panels without a nav role
+          // still produce an observable link delta when they open.
+          const visibleLinks=[...document.querySelectorAll('a[href],[role="link"],[role="menuitem"]')]
+            .filter(visible).map(el=>label(el)).filter(Boolean);
           const items=navRoots.flatMap(root=>[...root.querySelectorAll('a,button,[role="menuitem"],li')]
             .map(el=>({label:label(el),tag:el.tagName,visible:visible(el),
               depth:(()=>{let d=0;for(let p=el.parentElement;p&&p!==root;p=p.parentElement)
@@ -109,21 +111,51 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
         }
         candidates = await page.evaluate("""() => {
           const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);
-            return r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&
+            return r.width>2&&r.height>2&&r.right>0&&r.left<innerWidth&&
               r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&
-              Number(s.opacity||1)>0&&!el.disabled;};
-          const label=el=>(el.innerText||el.getAttribute('aria-label')||el.title||el.id||
-            el.className||'').replace(/\\s+/g,' ').trim().slice(0,180);
-          return [...document.querySelectorAll('button,[role="button"],summary')]
-            .filter(visible).map(el=>{
-              const text=label(el),header=!!el.closest('header,[role="banner"],nav,[role="navigation"]');
-              const r=el.getBoundingClientRect(),semantic=/menu|navigation|hamburger|nav[-_ ]?(toggle|trigger)/i
-                .test(text)||el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded');
-              const iconOnly=header&&!!el.querySelector('svg')&&r.width<100&&r.height<100&&r.top<innerHeight*.35;
-              return {id:el.id||'',controls:el.getAttribute('aria-controls')||
-                el.getAttribute('data-bs-target')||el.getAttribute('data-target')||'',
-                label:text,score:semantic?3:iconOnly?1:0};
-            }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+              Number(s.opacity||1)>0&&!el.disabled&&s.pointerEvents!=='none';};
+          const headerRegion=el=>{const r=el.getBoundingClientRect();
+            return !!el.closest('header,[role="banner"],nav,[role="navigation"]') ||
+              (r.top>=-4&&r.top<Math.min(220,innerHeight*.4));};
+          const label=el=>(el.innerText||el.getAttribute('aria-label')||el.title||
+            el.getAttribute('data-testid')||el.id||'').replace(/\\s+/g,' ').trim().slice(0,180);
+          const selector='button,[role="button"],summary,[aria-expanded],[aria-haspopup],[aria-controls],[onclick],[tabindex],a';
+          const pool=[...document.querySelectorAll(selector)];
+          // Icon-only controls are often a styled span/div around SVG paths. Include
+          // pointer/handler-bearing wrappers, but never click a plain destination link.
+          for(const el of document.querySelectorAll('header *,[role="banner"] *,nav *,[role="navigation"] *')){
+            if(el.querySelector('svg') || getComputedStyle(el).cursor==='pointer') pool.push(el);
+          }
+          const seen=new Set(),out=[];
+          for(const el of pool){
+            if(seen.has(el)||!visible(el)||!headerRegion(el)) continue; seen.add(el);
+            const tag=el.tagName, text=label(el), cls=String(el.className?.baseVal||el.className||'');
+            const controls=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
+              el.getAttribute('data-bs-target')||el.getAttribute('data-menu')||'';
+            const hasHandler=typeof el.onclick==='function'||el.hasAttribute('onclick')||
+              [...el.attributes].some(a=>/^on(click|pointerup|touchend)$/i.test(a.name));
+            const svg=tag==='SVG'||!!el.querySelector('svg');
+            const pointer=getComputedStyle(el).cursor==='pointer';
+            const explicit=/menu|navigation|hamburger|nav[-_ ]?(toggle|trigger)|drawer/i
+              .test([text,controls,cls,el.id].join(' '));
+            const semantic=el.hasAttribute('aria-expanded')||el.hasAttribute('aria-controls')||
+              el.hasAttribute('aria-haspopup')||tag==='SUMMARY'||el.getAttribute('role')==='button';
+            const iconOnly=svg&&text.length<24;
+            // Anchors are eligible only when they explicitly disclose a controlled panel;
+            // ordinary navigation links are never activated by this probe.
+            if(tag==='A'&&!semantic&&!controls) continue;
+            let score=explicit?6:semantic?5:hasHandler?4:(pointer&&iconOnly)?3:
+              (pointer&&el.closest('header,[role="banner"],nav,[role="navigation"]'))?2:0;
+            if(iconOnly&&headerRegion(el)) score=Math.max(score,3);
+            if(score<2) continue;
+            const r=el.getBoundingClientRect();
+            const probeId='nav-probe-'+out.length+'-'+Math.round(r.x)+'-'+Math.round(r.y);
+            el.setAttribute('data-chatgpt-nav-probe',probeId);
+            out.push({probeId,label:text||'[icon-only control]',tag,role:el.getAttribute('role'),
+              id:el.id||'',controls,score,signals:{explicit,semantic,hasHandler,pointer,svg,iconOnly},
+              rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}});
+          }
+          return out.sort((a,b)=>b.score-a.score||a.rect.y-b.rect.y||a.rect.x-b.rect.x).slice(0,12);
         }""")
         if not candidates:
             native = await page.locator('nav select,header select,[role="navigation"] select').count()
@@ -137,16 +169,11 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     "No visible semantic mobile-menu control could be identified.")
             return result
         chosen = candidates[0]
-        if chosen.get("id"):
-            toggle=page.locator("[id="+json.dumps(chosen["id"])+"]")
-        elif chosen.get("controls"):
-            toggle=page.locator("[aria-controls="+json.dumps(chosen["controls"])+"]")
-        elif chosen.get("label"):
-            toggle=page.get_by_role("button",name=chosen["label"],exact=True)
-        else:
-            toggle=None
+        toggle=page.locator('[data-chatgpt-nav-probe='+json.dumps(chosen["probeId"])+']')
         result["menu_control"]={"label":chosen["label"],"selection_score":chosen["score"],
-            "id":chosen.get("id"),"controls":chosen.get("controls")}
+            "tag":chosen.get("tag"),"role":chosen.get("role"),"id":chosen.get("id"),
+            "controls":chosen.get("controls"),"signals":chosen.get("signals"),
+            "candidate_count":len(candidates),"candidate_inventory":candidates}
         if toggle is None or await toggle.count()!=1:
             result["status"]="toggle_resolution_inconclusive"
             record_outcome("inconclusive","toggle_not_unique",
@@ -161,9 +188,17 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             return result
 
         opened = await inventory()
+        target_visible=False
+        target_id=(chosen.get("controls") or "").strip().replace("#","")
+        if target_id and await page.locator("#"+target_id).count()==1:
+            target_visible=await page.locator("#"+target_id).evaluate("""el=>{
+              const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+              return r.width>1&&r.height>1&&s.display!=='none'&&s.visibility!=='hidden'&&
+                Number(s.opacity||1)>0&&!el.hidden;
+            }""")
         state_change = opened["url"]==before["url"] and (
             len(opened["visibleLinks"])>len(before["visibleLinks"]) or
-            await toggle.get_attribute("aria-expanded") in {"true","1"} or
+            await toggle.get_attribute("aria-expanded") in {"true","1"} or target_visible or
             bool(await page.locator('[role="menu"]:visible,[aria-modal="true"]:visible').count()))
         if not state_change:
             if not before["visibleLinks"] and not opened["visibleLinks"]:
@@ -271,10 +306,11 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                     return r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&
                       r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&
                       Number(s.opacity||1)>0&&!el.disabled;};
-                  return [...document.querySelectorAll('button,[role="button"],summary,[aria-expanded="false"]')]
+                  return [...document.querySelectorAll('button,[role="button"],summary,[aria-expanded="false"],[aria-haspopup],[aria-controls],[onclick],[tabindex]')]
                     .filter(el=>visible(el)&&el.getAttribute('aria-expanded')!=='true'&&
                       (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
-                       el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'))
+                       el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||
+                       el.hasAttribute('onclick')||getComputedStyle(el).cursor==='pointer'))
                     .map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
                       .replace(/\\s+/g,' ').trim().slice(0,120),id:el.id||'',
                       controls:el.getAttribute('aria-controls')||'',cls:String(el.className||'').slice(0,100)}));
@@ -294,13 +330,14 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                 record_outcome("inconclusive","submenu_interaction_failed",
                     "Nested disclosure interaction could not be completed.")
         first_level=await page.evaluate("""() => [...document.querySelectorAll(
-          'button,[role="button"],summary,[aria-expanded="false"]')].filter(el=>{
+          'button,[role="button"],summary,[aria-expanded="false"],[aria-haspopup],[aria-controls],[onclick],[tabindex]')].filter(el=>{
             const r=el.getBoundingClientRect(),s=getComputedStyle(el);
             return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
               s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&
               !el.disabled&&el.getAttribute('aria-expanded')!=='true'&&
               (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
-               el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY');
+               el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||el.hasAttribute('onclick')||
+               getComputedStyle(el).cursor==='pointer');
           }).map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
             .replace(/\\s+/g,' ').trim().slice(0,120),id:el.id||'',
             controls:el.getAttribute('aria-controls')||'',cls:String(el.className||'').slice(0,100)}))""")
