@@ -59,6 +59,8 @@ def test_phase1_diagnostics_never_enter_compact_provider_packet():
         "capture_metadata": {
             "capture_fingerprint": "abc123",
             "phase1_layout_diagnostics": {"secret_marker": marker},
+            "desktop": {"metrics": {"phase1_layout_diagnostics": {"secret_marker": marker}, "scrollHeight": 2200}},
+            "mobile": {"metrics": {"phase1_layout_diagnostics": {"secret_marker": marker}, "scrollHeight": 1800}},
         },
         "phase1_layout_diagnostics": {"secret_marker": marker},
         "views": {},
@@ -69,6 +71,9 @@ def test_phase1_diagnostics_never_enter_compact_provider_packet():
     assert marker not in serialized
     assert "phase1_layout_diagnostics" not in compact
     assert compact["capture_metadata"]["capture_fingerprint"] == "abc123"
+    assert "phase1_layout_diagnostics" not in compact["capture_metadata"]["desktop"]["metrics"]
+    assert "phase1_layout_diagnostics" not in compact["capture_metadata"]["mobile"]["metrics"]
+    assert compact["capture_metadata"]["desktop"]["metrics"]["scrollHeight"] == 2200
 
 
 def test_phase1_diagnostics_are_not_forwarded_by_factor_aggregation():
