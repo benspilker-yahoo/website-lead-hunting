@@ -1,0 +1,50 @@
+name: Creative Stone independent visual inspection
+on:
+  push:
+    branches: [duckai-chatgpt]
+    paths: [.github/creative-stone-visual-inspection-trigger]
+permissions:
+  contents: read
+concurrency:
+  group: creative-stone-visual-inspection
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-noble
+      options: --user root
+    steps:
+      - name: Checkout Yahoo test repository
+        uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+      - name: Install inspection dependencies
+        run: python -m pip install --disable-pip-version-check playwright==1.58.0
+      - name: Capture desktop, tablet, and mobile evidence
+        run: python tools/creative_stone_visual_inspection.py
+      - name: Validate inspection artifacts
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("creative-stone-visual-inspection/inspection.json")
+          data=json.loads(p.read_text(encoding="utf-8"))
+          assert data["no_forms_submitted"] is True
+          assert data["no_score_computed"] is True
+          expected={"desktop_1440","tablet_768","mobile_390"}
+          for page, views in data["pages"].items():
+              assert expected.issubset(views), (page, sorted(views))
+              for view in expected:
+                  assert views[view]["status"] == "captured", (page,view,views[view])
+          print("All 12 page/viewport captures validated.")
+          PY
+      - name: Upload independent visual evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: creative-stone-independent-visual-inspection-${{ github.run_id }}
+          path: creative-stone-visual-inspection/
+          if-no-files-found: error
+          retention-days: 30
