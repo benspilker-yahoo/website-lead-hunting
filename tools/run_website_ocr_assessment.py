@@ -380,6 +380,10 @@ def main():
     review_dir=run_dir/"reviews"/candidate["candidate_id"]
     screenshot_dir=capture_dir
     packet,audit=adapter.build_text_evidence(screenshot_dir,tuple(VIEWS),final_url)
+    navigation_quality_evidence=packet.get("navigation_quality_evidence") or {}
+    derived_signals_navigation=navigation_quality_evidence
+    if navigation_quality_evidence:
+        audit["navigation_quality_evidence"]=navigation_quality_evidence
     if set(packet.get("views") or {}) != set(VIEWS):
         raise RuntimeError("Twelve-view evidence coverage failed: "+json.dumps({"expected":list(VIEWS),"actual":sorted((packet.get("views") or {}).keys())}))
     packet.update({"candidate_id":candidate.get("candidate_id"),"business_name":candidate.get("business_name"),
@@ -387,6 +391,9 @@ def main():
     packet["transport_health"]=transport_health
     audit["transport_health"]=transport_health
     derived_signals=derive_visual_signals(screenshot_dir,packet)
+    derived_signals["navigation_quality_evidence"]=derived_signals_navigation
+    packet["derived_visual_signals"]=derived_signals
+    audit["derived_visual_signals"]=derived_signals
     # Six-dimension evidence inventory; collector is uncalibrated and is not a freshness classifier.
     from design_freshness_evidence import collect_design_freshness_evidence
     design_freshness_evidence=collect_design_freshness_evidence(
@@ -528,6 +535,7 @@ def main():
     write_json(args.output.parent/"image-evidence-review.json",image_evidence_review)
     write_json(args.output.parent/"factor-evidence-bridge.json",factor_evidence_bridge)
     write_json(args.output.parent/"interaction-functional-audit.json",interaction_functional_audit)
+    write_json(args.output.parent/"navigation-quality-evidence.json",navigation_quality_evidence)
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
     original_prompt=adapter._cue_prompt
     def v10_text_only_prompt():
@@ -621,6 +629,12 @@ def main():
     original_request=review.request_nim
     def request_with_render_validation(request_key,state,assets):
         response=original_request(request_key,None,None)
+        response["navigation_quality_assessment"]={
+            "status":"evidence_attached",
+            "assessment_scope":"diagnostic_only_not_a_new_scored_factor",
+            "evidence":navigation_quality_evidence,
+            "model_instruction":"Interpret the DOM/OCR findings using the existing rubric. Do not create a new score factor or automatic deduction."
+        }
         response["evidence_delivery_audit"]=dict(NIM_EVIDENCE_DELIVERY_AUDIT[-1]) if NIM_EVIDENCE_DELIVERY_AUDIT else {"bridge_present_in_actual_prompt":False}
         response.setdefault("answers",{})
         response["answers"]["interactions"]=validate_interaction_assessment(
