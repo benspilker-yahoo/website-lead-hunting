@@ -97,14 +97,34 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         evidence={"url_unchanged":True,"aria_expanded_transition":True,
                   "controlled_panel_visibility_transition":True,
                   "page_wide_link_delta_used_as_proof":False}
-        item={"label":"Pavers","depth":2,"parent_path":["Services"],"status":"expanded",
-              "controlled_panel":panel,"expansion_evidence":evidence}
-        interaction={"activation_method":"playwright_touchscreen_tap",
-                     "submenu_states":[dict(item),dict(item)]}
+        states=[]
+        ocr_screenshots=[]
+        observations=[]
+        for replicate_id in (1,2,3):
+            filename=f"nested-{replicate_id}.png"
+            directory=f"replicate-{replicate_id}"
+            state={"label":"Pavers","depth":2,"parent_path":["Services"],"status":"expanded",
+                   "controlled_panel":panel,"expansion_evidence":evidence,
+                   "screenshot":filename,"screenshot_directory":directory,
+                   "replicate_id":replicate_id}
+            states.extend([dict(state),dict(state)])
+            ocr_screenshots.append({"screenshot":filename,"screenshot_directory":directory,
+                "status":"matching","parent_path":["Services"],"matching_label_count":2,
+                "dom_only_label_count":0})
+            observations.append({"replicate_id":replicate_id,
+                "capture_fingerprint":f"fp-{replicate_id}","independent_capture":True,
+                "panel_ocr_reconciled":True,"verified_nested_paths":[{
+                    "label":"Pavers","depth":2,"parent_path":["Services"],
+                    "controlled_panel_id":"child-panel"}]})
+        interaction={"activation_method":"playwright_touchscreen_tap","capture_fingerprint":"overall",
+            "ocr_dom_crosscheck":{"status":"observed","capture_fingerprint":"overall",
+                "screenshots":ocr_screenshots},
+            "replicate_observations":observations,"submenu_states":states}
         result=collect_navigation_quality_evidence({}, {}, interaction)
         verified=result["mobile_nested_navigation"]["interaction_verification"]
-        self.assertEqual(verified["expanded_disclosure_count"],1)
-        self.assertEqual(len(verified["verified_nested_paths"]),1)
+        self.assertEqual(verified["expanded_disclosure_count"],3)
+        self.assertEqual(len(verified["verified_nested_paths"]),3)
+        self.assertEqual(verified["replicate_consistency"]["status"],"consistent")
 
     def test_url_change_and_missing_panel_cannot_verify_expansion(self):
         interaction={"activation_method":"playwright_touchscreen_tap","submenu_states":[{
