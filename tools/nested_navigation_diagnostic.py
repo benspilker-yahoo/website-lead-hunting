@@ -161,7 +161,7 @@ async def panel_snapshot(page, probe: str) -> dict:
       if(!panel)return {related:false,visible:false,labels:[]};
       const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>1&&r.height>1&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&e.getAttribute('aria-hidden')!=='true';};
       const labels=[...panel.querySelectorAll('a[href],[role="menuitem"],button,li')].filter(vis).map(e=>(e.innerText||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim()).filter(Boolean);
-      const r=panel.getBoundingClientRect();return {related:true,visible:vis(panel),labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panel.id?'id:'+panel.id:panel.tagName+':'+String(panel.className||'')};
+      const r=panel.getBoundingClientRect();return {related:true,visible:vis(panel),labels:[...new Set(labels)],bounds:{x:r.x,y:r.y,width:r.width,height:r.height},key:panel.getAttribute('data-navdiag-panel-probe')||(panel.id?'id:'+panel.id:panel.tagName+':'+String(panel.className||'')),probe:panel.getAttribute('data-navdiag-panel-probe')};
     }""",probe)
 
 def classify_observation(before_url: str, after_url: str, before_root: str, after_root: str,
