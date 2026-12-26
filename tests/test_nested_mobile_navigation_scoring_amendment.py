@@ -37,6 +37,7 @@ def creative_stone_audit():
             "status": "confirmed",
             "reviewer_type": "human",
             "issue_id": "mobile-nav:services:pavers:pavers",
+            "menu_path": ["SERVICES", "PAVERS", "PAVERS"],
             "impact_evidence": (
                 "The visitor must open SERVICES, then PAVERS, then a second PAVERS "
                 "level to reach the child destinations. The repeated parent and child "
