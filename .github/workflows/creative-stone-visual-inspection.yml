@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: creative-stone-visual-inspection
+  group: creative-stone-visual-inspection-${{ github.run_id }}
   cancel-in-progress: false
 jobs:
   inspect:
