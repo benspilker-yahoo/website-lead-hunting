@@ -387,7 +387,8 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
       const viewportMetaPresent=!!meta;
       const expectedWidth=Number(expected.width||0), expectedHeight=Number(expected.height||0);
       const layoutWidth=document.documentElement.clientWidth;
-      const widthMatches=expectedWidth>0&&Math.abs(innerWidth-expectedWidth)<=1&&Math.abs(layoutWidth-expectedWidth)<=1;
+      const windowInnerWidthMatches=expectedWidth>0&&Math.abs(innerWidth-expectedWidth)<=1;
+      const widthMatches=expectedWidth>0&&Math.abs(layoutWidth-expectedWidth)<=1;
       const heightMatches=expectedHeight>0&&Math.abs(innerHeight-expectedHeight)<=1;
       const visualWidthMatches=!vv||Math.abs(vv.width-expectedWidth)<=1.5;
       const visualHeightMatches=!vv||Math.abs(vv.height-expectedHeight)<=1.5;
@@ -398,7 +399,7 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
       const touchMatches=profile.has_touch?touchObserved:true;
       const userAgentMatches=profile.form_factor!=='mobile'||/Android|iPhone|Mobile/i.test(navigator.userAgent);
       const metadataValid=widthMatches&&visualWidthMatches&&metaMatches&&touchMatches&&userAgentMatches;
-      const overflowPx=Math.max(0,document.documentElement.scrollWidth-innerWidth);
+      const overflowPx=Math.max(0,document.documentElement.scrollWidth-layoutWidth);
       const landmarks={};
       for(const [name,selector] of Object.entries({
         header:'header,[role="banner"]',navigation:'nav,[role="navigation"]',
@@ -512,7 +513,7 @@ def _phase1_layout_measurements(page, profile: dict) -> dict:
             devicePixelRatio,screenWidth:screen.width,screenHeight:screen.height,
             maxTouchPoints:navigator.maxTouchPoints||0,userAgent:navigator.userAgent}},
         viewport_metadata:{present:viewportMetaPresent,content:meta?meta.content:null,requiresMeta,
-          widthMatches,heightMatches,visualWidthMatches,visualHeightMatches,metaMatches,screenMatches,
+          widthMatches,windowInnerWidthMatches,heightMatches,visualWidthMatches,visualHeightMatches,metaMatches,screenMatches,
           touchObserved,touchMatches,userAgentMatches,valid:metadataValid},
         measurement_status:metadataValid?'observed':'unassessable',
         breakpoint:{documentScrollWidth:document.documentElement.scrollWidth,
