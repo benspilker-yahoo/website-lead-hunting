@@ -162,74 +162,130 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
         record_outcome("positive","menu_expanded",
             "The menu control exposed an observable expanded navigation state.")
         
-        # Expand every currently visible collapsed disclosure one at a time.
-        # Each branch is restored after capture; no destination links are clicked.
+        # Traverse disclosure branches recursively while each parent remains open.
+        # This makes deeper nested controls visible before their own screenshots.
         seen=set()
-        for depth in range(1,9):
-            candidates_now=await page.evaluate("""() => {
-              const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);
-                return r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&
-                  r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&
-                  Number(s.opacity||1)>0&&!el.disabled;};
-              return [...document.querySelectorAll('button,[role="button"],summary,[aria-expanded="false"]')]
-                .filter(el=>visible(el)&&el.getAttribute('aria-expanded')!=='true'&&
-                  (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
-                   el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'))
-                .map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
-                  .replace(/\\s+/g,' ').trim().slice(0,120),
-                  id:el.id||'',controls:el.getAttribute('aria-controls')||'',
-                  cls:String(el.className||'').slice(0,100)}));
-            }""")
-            next_item=next((x for x in candidates_now
-                if (x["id"],x["controls"],x["label"],x["cls"]) not in seen),None)
-            if not next_item: break
-            identity=(next_item["id"],next_item["controls"],next_item["label"],next_item["cls"])
+        async def expand_branch(item, depth, parent_labels):
+            if depth > 8:
+                record_outcome("inconclusive","maximum_depth_guard",
+                    "Navigation traversal stopped at the eight-level safety limit.")
+                return
+            identity=(item.get("id",""),item.get("controls",""),item.get("label",""),item.get("cls",""))
+            if identity in seen: return
             seen.add(identity)
-            locator=None
-            if next_item["id"]:
-                locator=page.locator("#"+re.escape(next_item["id"]))
-            elif next_item["controls"]:
-                locator=page.locator('[aria-controls="'+next_item["controls"].replace('"','\\"')+'"]')
-            elif next_item["label"]:
-                locator=page.get_by_role("button",name=next_item["label"],exact=True)
+            if item.get("id"):
+                locator=page.locator('[id="'+item["id"].replace('"','\\"')+'"]')
+            elif item.get("controls"):
+                locator=page.locator('[aria-controls="'+item["controls"].replace('"','\\"')+'"]')
+            elif item.get("label"):
+                locator=page.get_by_role("button",name=item["label"],exact=True)
+            else:
+                locator=None
             if locator is None or await locator.count()!=1:
-                result["submenu_states"].append({"label":next_item["label"],"depth":depth,
-                    "status":"inconclusive","reason":"Disclosure control could not be uniquely resolved."})
-                continue
+                result["submenu_states"].append({"label":item.get("label"),"depth":depth,
+                    "parent_path":parent_labels,"status":"inconclusive",
+                    "reason":"Disclosure control could not be uniquely resolved."})
+                return
             try:
                 await locator.click(timeout=2500)
                 await page.wait_for_timeout(250)
                 expanded=await locator.get_attribute("aria-expanded")
-                if expanded not in {"true","1"}:
-                    # Some custom disclosure widgets expose visibility rather than aria-expanded.
-                    visible_panel=await page.evaluate("""(el)=>{
-                      const id=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
+                handle=await locator.element_handle()
+                panel_visible=False
+                if handle:
+                    panel_visible=await page.evaluate("""el=>{
+                      const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
                         el.getAttribute('data-bs-target')||'';
-                      const target=id?document.querySelector(id.startsWith('#')?id:'#'+id.replace(/^#/,' ')):null;
-                      if(!target)return false;const s=getComputedStyle(target),r=target.getBoundingClientRect();
-                      return s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0;
-                    }""",await locator.element_handle())
-                    if not visible_panel:
-                        result["submenu_states"].append({"label":next_item["label"],"depth":depth,
-                            "status":"inconclusive","reason":"No observable expanded submenu state."})
-                        continue
-                safe_label=re.sub(r"[^a-zA-Z0-9_-]+","_",next_item["label"]).strip("_")[:36] or "submenu"
+                      const id=raw.trim().replace(/^#/,'');
+                      const target=id?document.getElementById(id):null;
+                      if(!target)return false;
+                      const st=getComputedStyle(target),r=target.getBoundingClientRect();
+                      return st.display!=='none'&&st.visibility!=='hidden'&&r.width>0&&r.height>0;
+                    }""",handle)
+                if expanded not in {"true","1"} and not panel_visible:
+                    result["submenu_states"].append({"label":item.get("label"),"depth":depth,
+                        "parent_path":parent_labels,"status":"inconclusive",
+                        "reason":"Click completed but no expanded disclosure state was observable."})
+                    record_outcome("inconclusive","submenu_state_unverified",
+                        "A discovered disclosure did not expose a verifiable expanded state.")
+                    return
+                safe_label=re.sub(r"[^a-zA-Z0-9_-]+","_",item.get("label","")).strip("_")[:36] or "submenu"
                 filename=f"mobile_navigation_submenu_{depth}_{len(result['submenu_states'])+1}_{safe_label}.png"
                 await screenshot(filename)
                 state=await inventory()
-                result["submenu_states"].append({"label":next_item["label"],"depth":depth,
-                    "status":"expanded","visible_navigation_labels":state["visibleLinks"],
-                    "visible_item_count":sum(1 for item in state["items"] if item["visible"]),
-                    "screenshot":filename,"aria_expanded":expanded})
+                result["submenu_states"].append({"label":item.get("label"),"depth":depth,
+                    "parent_path":parent_labels,"status":"expanded",
+                    "visible_navigation_labels":state["visibleLinks"],
+                    "visible_item_count":sum(1 for row in state["items"] if row["visible"]),
+                    "screenshot":filename,"aria_expanded":expanded,
+                    "panel_visible":panel_visible})
                 result["labels"]=list(dict.fromkeys(result["labels"]+state["visibleLinks"]))
-                result["disclosure_behavior"].append({"label":next_item["label"],
-                    "aria_expanded_after_click":expanded,"result":"expanded"})
-                # Collapse this disclosure before probing another branch.
-                await locator.click(timeout=2500)
-                await page.wait_for_timeout(150)
+                result["disclosure_behavior"].append({"label":item.get("label"),
+                    "parent_path":parent_labels,"aria_expanded_after_click":expanded,
+                    "panel_visible":panel_visible,"result":"expanded"})
+                # Record an explicit back control when the menu exposes one.
+                backs=await page.evaluate("""() => [...document.querySelectorAll(
+                  'button,[role="button"],a[role="button"]')].filter(el=>{
+                    const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                    const text=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
+                    return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
+                      s.display!=='none'&&s.visibility!=='hidden'&&/^(back|previous|return)(\\b|\\s)/i.test(text);
+                  }).map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'').trim()}))""")
+                if backs and result["back_behavior"].get("status")=="not_tested":
+                    back=page.get_by_role("button",name=backs[0]["label"],exact=True)
+                    try:
+                        prior=state["visibleLinks"]
+                        await back.click(timeout=2000); await page.wait_for_timeout(180)
+                        after_back=await inventory()
+                        changed=after_back["url"]==state["url"] and after_back["visibleLinks"]!=prior
+                        result["back_behavior"]={"status":"returned_to_prior_menu" if changed else "clicked_no_observable_return",
+                            "label":backs[0]["label"],"visible_links_after":after_back["visibleLinks"]}
+                        if changed: record_outcome("positive","back_navigation","Back control returned to a different visible menu state.")
+                        else: record_outcome("inconclusive","back_navigation_unverified","Back control click did not establish a return transition.")
+                    except Exception as exc:
+                        result["back_behavior"]={"status":"inconclusive","label":backs[0]["label"],"error":type(exc).__name__}
+                        record_outcome("inconclusive","back_click_failed","Back control could not be verified.")
+                # Recursively inspect controls revealed by this submenu.
+                children=await page.evaluate("""() => {
+                  const visible=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                    return r.width>1&&r.height>1&&r.right>0&&r.left<innerWidth&&
+                      r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&
+                      Number(s.opacity||1)>0&&!el.disabled;};
+                  return [...document.querySelectorAll('button,[role="button"],summary,[aria-expanded="false"]')]
+                    .filter(el=>visible(el)&&el.getAttribute('aria-expanded')!=='true'&&
+                      (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
+                       el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'))
+                    .map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
+                      .replace(/\\s+/g,' ').trim().slice(0,120),id:el.id||'',
+                      controls:el.getAttribute('aria-controls')||'',cls:String(el.className||'').slice(0,100)}));
+                }""")
+                for child in children:
+                    child_key=(child.get("id",""),child.get("controls",""),child.get("label",""),child.get("cls",""))
+                    if child_key not in seen:
+                        await expand_branch(child,depth+1,parent_labels+[item.get("label","")])
+                # Restore the parent state after all descendants have been inspected.
+                current=await locator.get_attribute("aria-expanded")
+                if current in {"true","1"}:
+                    await locator.click(timeout=2500); await page.wait_for_timeout(150)
             except Exception as exc:
-                result["submenu_states"].append({"label":next_item["label"],"depth":depth,
-                    "status":"inconclusive","reason":"Interaction probe failed ("+type(exc).__name__+")."})
+                result["submenu_states"].append({"label":item.get("label"),"depth":depth,
+                    "parent_path":parent_labels,"status":"inconclusive",
+                    "reason":"Interaction probe failed ("+type(exc).__name__+")."})
+                record_outcome("inconclusive","submenu_interaction_failed",
+                    "Nested disclosure interaction could not be completed.")
+        first_level=await page.evaluate("""() => [...document.querySelectorAll(
+          'button,[role="button"],summary,[aria-expanded="false"]')].filter(el=>{
+            const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+            return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
+              s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&
+              !el.disabled&&el.getAttribute('aria-expanded')!=='true'&&
+              (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
+               el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY');
+          }).map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'')
+            .replace(/\\s+/g,' ').trim().slice(0,120),id:el.id||'',
+            controls:el.getAttribute('aria-controls')||'',cls:String(el.className||'').slice(0,100)}))""")
+        for item in first_level:
+            await expand_branch(item,1,[])
         result["navigation_depth"]=max((int(x.get("depth") or 0)
             for x in result["submenu_states"] if x.get("status")=="expanded"),default=1)
         result["back_behavior"]={"status":"not_exposed" if not any(
