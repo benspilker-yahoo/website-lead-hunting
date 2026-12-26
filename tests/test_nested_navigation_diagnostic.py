@@ -39,6 +39,25 @@ class MobileLayoutClassificationTests(unittest.TestCase):
         self.assertTrue(result["visual_viewport_clipped"])
         self.assertEqual(result["clipped_item_count"],4)
 
+    def test_clipping_inventory_counts_plain_top_level_links_not_only_submenu_candidates(self):
+        result=classify_mobile_layout({
+            "root":"NAV.primary","bounds":{"x":0,"y":0,"width":1100,"height":70},
+            "container_overflowing":False,"visual_viewport_clipped":True,"clipped_item_count":3,
+            "top_level_items":[
+                {"label":"Home","rect":{"x":10,"y":20,"width":50,"height":30}},
+                {"label":"About","rect":{"x":70,"y":20,"width":60,"height":30}},
+                {"label":"Services","rect":{"x":140,"y":20,"width":70,"height":30}},
+                {"label":"Projects","rect":{"x":900,"y":20,"width":80,"height":30}},
+                {"label":"Contact","rect":{"x":1000,"y":20,"width":90,"height":30}}],
+            "top_level_item_clipping":[{"label":"Contact","clipped":True}],
+            "items":[{"label":"Services","rect":{"y":20}}],
+        }, {"width":390,"height":844})
+        self.assertEqual(result["status"],"mobile_layout_not_adapted")
+        self.assertEqual(result["visible_horizontal_items"],5)
+        self.assertEqual(result["submenu_candidate_count"],1)
+        self.assertEqual(result["clipped_item_count"],3)
+        self.assertEqual(result["top_level_item_clipping"][0]["label"],"Contact")
+
     def test_no_toggle_without_horizontal_evidence_stays_unverified(self):
         result=classify_mobile_layout({"root":None,"bounds":None,"items":[],"visual_viewport_clipped":False},
             {"width":390,"height":844})
