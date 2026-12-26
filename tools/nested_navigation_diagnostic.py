@@ -335,7 +335,7 @@ async def run(args) -> dict:
         async def inspect(depth:int,parent_path:list[str],scope_probe:str|None=None):
           nonlocal tested
           if depth>args.max_depth or tested>=args.max_candidates:return
-          candidates=await page.evaluate("""() => {
+          candidates=await page.evaluate("""(scopeProbe) => {
             const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),v=window.visualViewport;const l=v?v.offsetLeft:0,t=v?v.offsetTop:0,w=v?v.width:innerWidth,h=v?v.height:innerHeight;return r.width>2&&r.height>2&&r.right>l&&r.left<l+w&&r.bottom>t&&r.top<t+h&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&!e.hidden&&!e.disabled;};
             const nav=[...document.querySelectorAll('nav,[role="navigation"],[aria-label*="menu" i]')].filter(vis).sort((a,b)=>b.querySelectorAll('a,button,li').length-a.querySelectorAll('a,button,li').length)[0];
             const scopeProbe=arguments[0];const root=scopeProbe?document.querySelector('[data-navdiag-panel-probe="'+CSS.escape(scopeProbe)+'"]'):nav;if(!root)return [];
@@ -369,7 +369,7 @@ async def run(args) -> dict:
             loc=page.locator('[data-navdiag-probe='+json.dumps(c["probe"])+']')
             state={"label":c["label"],"depth":depth,"parent_path":parent_path,
               "panel_key":c["panel_key"],"control_relation":c["relation"],
-              "interaction":"hover_then_toggle_only_if_explicit"}
+              "interaction":"hover_then_toggle_only_if_explicit","mobile_touch_activation":"not_verified"}
             try:
               # Keep the already-open parent menu intact. A normal anchor is
               # never clicked: hover the actual child trigger and inspect its
@@ -378,12 +378,12 @@ async def run(args) -> dict:
               after_hover=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"])
               decision=classify_observation(before_nav["url"],after_hover["url"],
                 before_nav["root"],after_hover["root"],pb,pa,seen_panels)
-              if decision["status"]!="expanded" and c["explicit_toggle"]:
+              if decision["status"]!="expanded" and c["explicit_toggle"] and c["tag"]!="A":
                 await loc.click(timeout=1800);await page.wait_for_timeout(350)
                 after_toggle=await page_snapshot(page);pa=await panel_snapshot(page,c["probe"])
                 decision=classify_observation(before_nav["url"],after_toggle["url"],
                   before_nav["root"],after_toggle["root"],pb,pa,seen_panels)
-                state["interaction"]="hover_then_explicit_toggle"
+                state["interaction"]="hover_then_touch_safe_explicit_toggle"\n                if decision["status"]=="expanded":state["mobile_touch_activation"]="verified_for_this_submenu_control"
               state.update(decision)
               if decision["status"]=="expanded":
                 shot=outdir/f"submenu_{depth}_{tested}_{re.sub(r'[^a-zA-Z0-9_-]+','_',c['label'])[:30] or 'submenu'}.png"
