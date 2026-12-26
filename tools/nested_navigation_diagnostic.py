@@ -29,15 +29,21 @@ def classify_mobile_layout(horizontal: dict, viewport: dict) -> dict:
     compact_header=float(root.get("height",0) or 0)<=180
     enough_items=len(items)>=2
     if horizontal.get("root") and enough_items and same_row and compact_header:
-        return {"status":"mobile_layout_not_adapted",
+        viewport_clip=bool(horizontal.get("visual_viewport_clipped"))
+    return {"status":"mobile_layout_not_adapted",
             "reason":"Visible top-level navigation remains arranged as a desktop-style horizontal row at the emulated mobile viewport.",
             "visible_horizontal_items":len(items),
-            "horizontally_overflowing":bool(horizontal.get("horizontally_overflowing")),
+            "container_overflowing":bool(horizontal.get("container_overflowing",horizontal.get("horizontally_overflowing"))),
+            "visual_viewport_clipped":viewport_clip,
+            "clipped_item_count":int(horizontal.get("clipped_item_count",0) or 0),
+            "root_clipped_by_visual_viewport":horizontal.get("root_clipped_by_visual_viewport"),
             "navigation_root":horizontal.get("root")}
     return {"status":"mobile_layout_unverified",
         "reason":"No explicit mobile menu toggle was verified, and evidence is insufficient to classify a retained desktop horizontal layout.",
         "visible_horizontal_items":len(items),
-        "horizontally_overflowing":bool(horizontal.get("horizontally_overflowing"))}
+        "container_overflowing":bool(horizontal.get("container_overflowing",horizontal.get("horizontally_overflowing"))),
+        "visual_viewport_clipped":bool(horizontal.get("visual_viewport_clipped")),
+        "clipped_item_count":int(horizontal.get("clipped_item_count",0) or 0)}
 
 
 def classify_main_menu_attempt(before_url: str, after_url: str, before_labels: list[str],
@@ -158,10 +164,25 @@ async def discover_horizontal_navigation_candidates(page) -> dict:
           controls:el.getAttribute('aria-controls')||'',has_child_panel:!!child,
           rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}});
       }
-      const r=root.getBoundingClientRect();
+      const r=root.getBoundingClientRect(),v=window.visualViewport;
+      const viewport={x:v?v.offsetLeft:0,y:v?v.offsetTop:0,
+        width:v?v.width:innerWidth,height:v?v.height:innerHeight};
+      const right=viewport.x+viewport.width,bottom=viewport.y+viewport.height;
+      const rootClipped={left:r.left<viewport.x-2,right:r.right>right+2,
+        top:r.top<viewport.y-2,bottom:r.bottom>bottom+2};
+      const itemClipping=items.map(item=>{
+        const q=item.rect,il=q.x<viewport.x-2,ir=q.x+q.width>right+2;
+        return {label:item.label,left_clipped:il,right_clipped:ir,
+          clipped:il||ir,visible_width:Math.max(0,Math.min(q.x+q.width,right)-Math.max(q.x,viewport.x))};
+      });
+      const clippedItems=itemClipping.filter(x=>x.clipped);
       return {root:root.tagName+'#'+(root.id||'')+'.'+String(root.className||'').slice(0,100),
         bounds:{x:r.x,y:r.y,width:r.width,height:r.height},scroll_width:root.scrollWidth,
-        client_width:root.clientWidth,horizontally_overflowing:root.scrollWidth>root.clientWidth+2,items};
+        client_width:root.clientWidth,
+        container_overflowing:root.scrollWidth>root.clientWidth+2,
+        visual_viewport:viewport,root_clipped_by_visual_viewport:rootClipped,
+        visual_viewport_clipped:rootClipped.left||rootClipped.right||clippedItems.length>0,
+        clipped_item_count:clippedItems.length,item_clipping:itemClipping,items};
     }""")
 
 async def controlled_panel_visible(page, candidate: dict) -> bool:
