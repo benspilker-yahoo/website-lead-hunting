@@ -324,7 +324,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
               st.display!=='none'&&st.visibility!=='hidden'&&
               /^(close|dismiss|collapse)(\\b|\\s)/i.test(label);
-          }).map(el=>({label:(el.innerText||el.getAttribute('aria-label')||el.title||'').trim()}))""")
+          }).map(el=>({label:(el.getAttribute('aria-label')||el.title||el.innerText||'').trim()}))""")
         if close_controls:
             try:
                 close=page.get_by_role("button",name=close_controls[0]["label"],exact=True)
