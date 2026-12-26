@@ -308,7 +308,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                       r.bottom>0&&r.top<innerHeight&&s.display!=='none'&&s.visibility!=='hidden'&&
                       Number(s.opacity||1)>0&&!el.disabled;};
                   return [...document.querySelectorAll('button,[role="button"],summary,[aria-expanded="false"],[aria-haspopup],[aria-controls],[onclick],[tabindex]')]
-                    .filter(el=>visible(el)&&el.getAttribute('aria-expanded')!=='true'&&
+                    .filter(el=>visible(el)&&!el.hasAttribute('data-chatgpt-nav-probe')&&el.getAttribute('aria-expanded')!=='true'&&
                       (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
                        el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||
                        el.hasAttribute('onclick')||getComputedStyle(el).cursor==='pointer'))
@@ -335,7 +335,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
             const r=el.getBoundingClientRect(),s=getComputedStyle(el);
             return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
               s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&
-              !el.disabled&&el.getAttribute('aria-expanded')!=='true'&&
+              !el.disabled&&!el.hasAttribute('data-chatgpt-nav-probe')&&el.getAttribute('aria-expanded')!=='true'&&
               (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
                el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||el.hasAttribute('onclick')||
                getComputedStyle(el).cursor==='pointer');
