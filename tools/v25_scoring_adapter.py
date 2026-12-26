@@ -192,6 +192,11 @@ def assess_nested_mobile_navigation(audit: dict | None) -> dict:
         "touch_interaction", "panel_screenshot_dom_evidence", "human_visual_confirmation"
     }
     issue_id = str(review.get("issue_id") or "").strip()
+    expected_path = [str(label).strip().casefold() for label in (review.get("menu_path") or [])]
+    observed_paths = [
+        [str(label).strip().casefold() for label in (item.get("path") or [])]
+        for item in (interaction.get("verified_nested_paths") or []) if isinstance(item, dict)
+    ]
     impact = str(review.get("impact_evidence") or "").strip()
     dedup = review.get("deduplication_review") or {}
 
@@ -199,6 +204,9 @@ def assess_nested_mobile_navigation(audit: dict | None) -> dict:
         "dom_nested_path": (
             str(nested.get("state") or "").casefold() == "yes"
             and depth >= 2 and nested_items > 0
+        ),
+        "reviewed_menu_path_matches_touch_capture": (
+            len(expected_path) >= 3 and expected_path in observed_paths
         ),
         "same_session_touch_expansion": (
             str(interaction.get("status") or "").casefold() == "verified"
@@ -239,7 +247,7 @@ def assess_nested_mobile_navigation(audit: dict | None) -> dict:
         "evidence_refs": evidence_refs,
         "checks": checks,
         "reason": (
-            "All independent touch, OCR/DOM, human-impact, and root-cause checks passed."
+            "All independent touch, screenshot/DOM, human-impact, and root-cause checks passed."
             if confirmed else "Nested-navigation deduction withheld; one or more independent evidence or deduplication checks failed."
         ),
         "deduplication": "At most one five-point contribution per issue_id; viewport scaling and touch-target sizing must be independently identified root causes.",
