@@ -330,7 +330,7 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                       const legacyAnchor=tag==='A'&&(href.startsWith('#')||!!raw||handler)&&
                         /menu|back|previous|return|more|submenu|services|portfolio|projects|about/i.test(label);
                       return el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
-                        el.hasAttribute('aria-haspopup')||tag==='SUMMARY'||handler||
+                        el.hasAttribute('aria-haspopup')||tag==='SUMMARY'||
                         (handler&&tag!=='A')||getComputedStyle(el).cursor==='pointer'||legacyAnchor;
                     })
                     .map((el,index)=>{
@@ -349,7 +349,8 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
                         await expand_branch(child,depth+1,parent_labels+[item.get("label","")])
                 # Restore the parent state after all descendants have been inspected.
                 current=await locator.get_attribute("aria-expanded")
-                if current in {"true","1"}:
+                if current in {"true","1"} or (item.get("probe_id") and
+                    (panel_visible or links_changed) and item.get("label")):
                     await locator.click(timeout=2500); await page.wait_for_timeout(150)
             except Exception as exc:
                 result["submenu_states"].append({"label":item.get("label"),"depth":depth,
@@ -360,12 +361,16 @@ async def capture_mobile_navigation_interaction(page, output_dir: Path) -> dict:
         first_level=await page.evaluate("""() => [...document.querySelectorAll(
           'button,[role="button"],summary,[aria-expanded="false"],[aria-haspopup],[aria-controls],[onclick],[tabindex],a[href^="#"],a[data-target],a[data-bs-target]')].filter(el=>{
             const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+            const label=(el.innerText||el.getAttribute('aria-label')||el.title||'').trim();
+            const href=el.getAttribute('href')||'';
+            const legacyAnchor=el.tagName==='A'&&href.startsWith('#')&&
+              /menu|back|previous|return|more|submenu|services|portfolio|projects|about/i.test(label);
             return r.width>1&&r.height>1&&r.bottom>0&&r.top<innerHeight&&
               s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0&&
               !el.disabled&&!el.hasAttribute('data-chatgpt-nav-probe')&&el.getAttribute('aria-expanded')!=='true'&&
               (el.hasAttribute('aria-controls')||el.hasAttribute('aria-expanded')||
                el.hasAttribute('aria-haspopup')||el.tagName==='SUMMARY'||el.hasAttribute('onclick')||
-               getComputedStyle(el).cursor==='pointer');
+               getComputedStyle(el).cursor==='pointer'||legacyAnchor);
           }).filter(el=>{
             const tag=el.tagName,href=el.getAttribute('href')||'';
             const raw=el.getAttribute('aria-controls')||el.getAttribute('data-target')||
