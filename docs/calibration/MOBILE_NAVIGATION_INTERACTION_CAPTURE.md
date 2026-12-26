@@ -31,12 +31,7 @@ The capture fingerprint is calculated over the baseline screenshot inventory plu
 
 ## Scoring and model boundary
 
-All navigation interaction evidence and screenshots are diagnostic-only:
-- `provider_prompt_inclusion=false`
-- `score_aggregation_inclusion=false`
-- `scoring_eligibility=diagnostic_only`
-
-Screenshots remain local artifacts for human inspection. No screenshots or image bytes are sent to NIM. No score, factor, weight, severity mapping, cap, verdict threshold, qualification rule, or queue behavior is changed. A nested submenu or measured depth alone is not a confirmed usability defect.
+Raw navigation interaction captures remain diagnostic-only and are not sent to NIM as images. A separate human-reviewed issue record may be supplied to the `fixed-factors-v25-nav5` adapter. The adapter adds five points to `layout_mobile` only when touch expansion, independent capture evidence, screenshot/DOM corroboration, human-confirmed visitor impact, and explicit root-cause deduplication all pass. A DOM-only hierarchy, failed or inconclusive touch probe, or viewport-scaling observation alone never scores. The base pinned v25 evaluator and its factor weights remain unchanged. The existing `layout_mobile` cap applies, and crossing a qualification band requires review rather than silent promotion.
 
 ## Regression coverage
 
