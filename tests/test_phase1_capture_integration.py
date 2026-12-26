@@ -97,6 +97,9 @@ def test_real_capture_workflow_binds_phase1_to_capture_run_and_writes_per_replic
     runner_source = (root / "tools/run_website_ocr_assessment.py").read_text()
     assert "collect_phase1_layout_diagnostics(page, phase1_profile)" in capture_source
     assert "collect_intermediate_profiles(browser" in capture_source
+    diagnostic_source = (root / "tools/phase1_capture_diagnostics.py").read_text()
+    assert "all_rendered_document_controls" in diagnostic_source
+    assert "interactive_target_inventory_total" in diagnostic_source
     assert '"capture_fingerprint":capture_fingerprint' in capture_source
     assert 'phase1-layout-diagnostics/' in runner_source
     assert 'artifact_name=f"replicate-{replicate_id}.json"' in runner_source
