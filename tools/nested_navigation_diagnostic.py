@@ -147,7 +147,7 @@ async def run(args) -> dict:
       "url":args.url,"submenu_states":[],"candidate_inventory":[],"status":"inconclusive",
       "viewport":{"expected":EXPECTED_VIEWPORT,"configured":None,"actual":None,"verification":None},
       "main_menu":{"status":"not_attempted","candidate_inventory":[],"attempts":[]},"limits":[
-      "The diagnostic verifies a 390 x 844 responsive layout viewport; if the site lacks a viewport meta tag, it records that fact and injects one only in the isolated browser.",
+      "The diagnostic verifies a 390 x 844 responsive layout viewport; the site's original viewport declaration is recorded, then normalized only in the isolated browser (including explicit fixed-width declarations).",
       "Main-menu activation must be verified before submenu discovery begins.",
       "URL changes are rejected as ordinary navigation; submenu expansion requires panel-scoped evidence.",
       "OCR is cropped to the verified navigation panel; repeated panel observations are deduplicated."]}
@@ -185,16 +185,23 @@ async def run(args) -> dict:
         await page.goto(args.url,wait_until="domcontentloaded",timeout=args.navigation_timeout*1000)
         await page.set_viewport_size(EXPECTED_VIEWPORT)
         await page.wait_for_function("() => !!document.querySelector('meta[name=viewport]')",timeout=3000)
+        await page.wait_for_timeout(250)
+        # The target page explicitly sets width=1160. Preserve that original
+        # declaration as evidence, then override it only in this isolated page
+        # so Chromium evaluates the responsive layout at the emulated device width.
+        native_meta=await page.locator('meta[name="viewport"]').get_attribute("content")
+        await page.locator('meta[name="viewport"]').evaluate(
+          "(el) => { el.setAttribute('content','width=device-width, initial-scale=1'); }")
         await page.wait_for_timeout(700)
         configured=page.viewport_size
-        metrics=await page.evaluate("""() => ({
+        metrics=await page.evaluate("""(nativeContent) => ({
           layout:{width:innerWidth,height:innerHeight},
           visual:window.visualViewport?{width:Math.round(window.visualViewport.width),height:Math.round(window.visualViewport.height),scale:window.visualViewport.scale}:null,
-          original:window.__navdiagViewportMetaOriginal||null,
+          original:{meta_content:nativeContent},
           meta:{present:!!document.querySelector('meta[name="viewport"]'),
             content:document.querySelector('meta[name="viewport"]')?.getAttribute('content')||null,
-            injected_for_diagnostic:!!window.__navdiagViewportMetaInjected}
-        })""")
+            injected_for_diagnostic:false,overridden_for_diagnostic:true}
+        })""",native_meta)
         actual=metrics["layout"]
         report["viewport"]={"expected":EXPECTED_VIEWPORT,"configured":configured,"actual":actual,
           "device_visual_viewport":metrics["visual"],"native_before_normalization":metrics["original"],
