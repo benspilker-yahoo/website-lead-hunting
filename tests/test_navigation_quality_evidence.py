@@ -30,12 +30,18 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
             "navigation_depth":2,
             "capture_fingerprint":"abc123",
             "capture_binding":"same mobile capture session",
-            "ocr_dom_crosscheck":{"status":"reconciled"},
+            "ocr_dom_crosscheck":{"status":"observed","capture_fingerprint":"abc123",
+              "screenshots":[
+                {"screenshot":"mobile_navigation_submenu_1_1_Services.png","status":"matching",
+                 "parent_path":[],"matching_label_count":2,"dom_only_label_count":0},
+                {"screenshot":"mobile_navigation_submenu_2_2_Pavers.png","status":"matching",
+                 "parent_path":["Services"],"matching_label_count":2,"dom_only_label_count":0}]},
             "submenu_states":[
                 {"label":"Services","depth":1,"parent_path":[],"status":"expanded",
                  "visible_navigation_labels":["Pavers","Retaining walls"],
                  "controlled_panel":{"id":"services-panel","visible":True,
                    "labels":["Pavers","Retaining walls"],"bounds":{"x":0,"y":100,"width":390,"height":300}},
+                 "screenshot":"mobile_navigation_submenu_1_1_Services.png",
                  "expansion_evidence":{"url_unchanged":True,"aria_expanded_transition":True,
                    "controlled_panel_visibility_transition":True,"page_wide_link_delta_used_as_proof":False}},
                 {"label":"Pavers","depth":2,"parent_path":["Services"],"status":"expanded",
@@ -55,6 +61,7 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         self.assertTrue(verified["provider_prompt_inclusion"])
         self.assertEqual(verified["replicate_consistency"]["status"],"pending")
         self.assertEqual(verified["verified_nested_paths"][0]["controlled_panel_id"],"pavers-panel")
+        self.assertEqual(verified["verified_nested_paths"][0]["panel_ocr_reconciliation"]["status"],"reconciled")
 
     def test_click_only_or_unverified_navigation_does_not_become_touch_verified(self):
         interaction={"activation_method":"playwright_locator_click",
@@ -100,6 +107,25 @@ class NavigationQualityEvidenceTests(unittest.TestCase):
         verified=result["mobile_nested_navigation"]["interaction_verification"]
         self.assertEqual(verified["status"],"inconclusive")
         self.assertFalse(verified["nested_expansion_verified"])
+
+
+    def test_panel_ocr_mismatch_keeps_touch_expansion_inconclusive(self):
+        interaction={
+            "activation_method":"playwright_touchscreen_tap","capture_fingerprint":"fp",
+            "ocr_dom_crosscheck":{"status":"observed","capture_fingerprint":"fp",
+              "screenshots":[{"screenshot":"nested.png","status":"partial_match",
+                "parent_path":["Services"]}]},
+            "submenu_states":[{"label":"Pavers","depth":2,"parent_path":["Services"],
+              "status":"expanded","screenshot":"nested.png",
+              "controlled_panel":{"id":"pavers-panel","visible":True,"labels":["Permeable Pavers"]},
+              "expansion_evidence":{"url_unchanged":True,"aria_expanded_transition":True,
+                "controlled_panel_visibility_transition":True,
+                "page_wide_link_delta_used_as_proof":False}}]}
+        result=collect_navigation_quality_evidence({}, {}, interaction)
+        verified=result["mobile_nested_navigation"]["interaction_verification"]
+        self.assertEqual(verified["status"],"inconclusive")
+        self.assertFalse(verified["nested_expansion_verified"])
+        self.assertEqual(verified["rejected_unreconciled_panel_ocr_count"],1)
 
     def test_flat_menu_is_not_automatically_flagged_as_nested_or_dated(self):
         dom={"mobile":{"viewport":{"width":390,"height":844},"navigation_inventory":[{
