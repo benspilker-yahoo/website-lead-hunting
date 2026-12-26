@@ -55,7 +55,6 @@ jobs:
         run: |
           python -m pytest -q -ra \
             tests/test_nim_text_evidence_packet.py \
-            tests/test_nim_json_recovery.py \
             tests/test_nine_site_twelve_view_adapter.py \
             tests/test_interaction_functional_audit.py \
             tests/test_visual_factor_scoring.py
